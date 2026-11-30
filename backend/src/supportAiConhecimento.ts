@@ -77,6 +77,7 @@ Tokens (menu Tokens)
 - Dá para presentear tokens a outro usuário. Existe ranking por tipo de perfil.
 
 Convites (menu Gerar/Gerenciar convites)
+- Onde fica: no CELULAR, toque na sua foto no canto de cima da tela › "Gerar/Gerenciar convites". No COMPUTADOR, no menu da esquerda, item "Gerar/Gerenciar convites". Endereço direto: nosigilo.net/invites. Lá a pessoa toca em "Gerar link de convite", copia o link e manda pelo WhatsApp. Não invente outro caminho: se a pessoa não achar, mande o endereço direto.
 - Cada pessoa tem link de convite. O convite só conta quando o convidado, em até 7 dias do cadastro, faz pelo menos 2 destas 3 coisas: completar pelo menos metade do perfil, mandar uma mensagem, curtir um perfil. Convites que não cumprem isso expiram.
 - Recompensas por convites validados: 1º e 2º convite dão 10 dias de Premium cada; no 3º a pessoa vira Embaixador(a) e ganha mais 10 dias; com 10 vira Embaixador(a) Gold (100 dias); com 30, Embaixador(a) Elite (300 dias).
 

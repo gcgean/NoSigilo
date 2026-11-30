@@ -934,6 +934,12 @@ export default function Layout() {
                   <Martini className="mr-2 h-4 w-4 text-fuchsia-500" />
                   A Casa 🔥
                 </DropdownMenuItem>
+                {/* Convites (30/11/2026): no celular só existia pelo menu lateral do
+                    computador; cliente procurou aqui e não achou. */}
+                <DropdownMenuItem onClick={() => navigate('/invites')}>
+                  <UserPlus className="mr-2 h-4 w-4 text-emerald-500" />
+                  Gerar/Gerenciar convites
+                </DropdownMenuItem>
                 {/* No mobile o "Ganhe $" da barra de baixo dá lugar à Casa durante a
                     contagem/noite; aqui o painel do promotor fica sempre acessível. */}
                 {!user?.dePortugal && (
