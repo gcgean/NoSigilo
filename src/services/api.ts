@@ -713,6 +713,12 @@ export const chatService = {
     return response.data;
   },
 
+  /** "Pedir foto agora" (30/11/2026): pedir, enviar a foto tirada na câmera ou recusar. */
+  provaReal: async (conversationId: string, data: { acao: 'pedir' | 'enviar' | 'recusar'; pedidoId?: string; mediaId?: string }) => {
+    const response = await apiClient.post(`/conversations/${conversationId}/prova-real`, data);
+    return response.data as { id: string; createdAt: string; provaReal: 'pedido' | 'foto' | 'recusou' };
+  },
+
   markMessageAsViewed: async (messageId: string) => {
     const response = await apiClient.post(`/messages/${messageId}/view`);
     return response.data;

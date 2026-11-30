@@ -16676,7 +16676,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       db,
       `
       SELECT m.id, m.conversation_id, m.sender_id, m.content, m.media_id, m.is_view_once, m.is_viewed, m.is_delivered, m.created_at, m.is_read,
-             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente,
+             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente, m.prova_real,
              med.filename as media_filename, med.mime_type as media_mime_type,
              smed.filename as story_media_filename, smed.mime_type as story_media_mime_type,
              s.text as story_text, s.background as story_background,
@@ -16711,6 +16711,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           mediaMimeType: deletedForMe ? null : (m.is_view_once && m.is_viewed ? null : m.media_mime_type),
           // Presente aparece para quem recebe mesmo sem assinatura (é dele).
           presente: deletedForMe || !m.presente ? null : String(m.presente),
+          provaReal: deletedForMe || !m.prova_real ? null : String(m.prova_real),
           isViewOnce: !!m.is_view_once,
           isViewed: !!m.is_viewed,
           isDelivered: !!m.is_delivered,
@@ -17060,6 +17061,96 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       void responderNaContaOficial(req.auth!.userId, String(parsed.data.content || '')).catch((e) => console.error('[dicasChat] resposta', e));
     }
     res.json({ id });
+  });
+
+  // "Pedir foto agora" (30/11/2026): prova de que a pessoa do chat é real.
+  // Quem pede manda um cartão; a outra pessoa tira a foto NA CÂMERA do app
+  // (sem galeria) e ela chega como visualização única, ou recusa ("preferiu
+  // não enviar agora"). Mesmas regras de quem pode mandar mensagem. Essas
+  // fotos nunca passam por IA (mesma regra das fotos de verificação).
+  app.post('/api/conversations/:conversationId/prova-real', requireAuth(env, db), async (req, res) => {
+    const eu = req.auth!.userId;
+    const parsed = z.object({
+      acao: z.enum(['pedir', 'enviar', 'recusar']),
+      pedidoId: z.string().max(100).optional(),
+      mediaId: z.string().max(100).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input' }); return; }
+    const conversationId = String(req.params.conversationId);
+    const conv = (await queryOne(db, 'SELECT id, user_a_id, user_b_id FROM conversations WHERE id = ?', [conversationId])) as any;
+    if (!conv || (conv.user_a_id !== eu && conv.user_b_id !== eu)) { res.status(404).json({ error: 'not_found' }); return; }
+    const outro = conv.user_a_id === eu ? String(conv.user_b_id) : String(conv.user_a_id);
+    if (contaOficialId && outro === contaOficialId) { res.status(400).json({ error: 'invalid_input' }); return; }
+    if (!(await userHasPremiumAccess(db, eu)) && !(await casalPodeResponder(db, eu, conversationId))) {
+      res.status(403).json({ error: 'premium_required' }); return;
+    }
+    if (!(await canSendMessage({ db }, { fromUserId: eu, toUserId: outro }))) {
+      res.status(403).json({ error: 'message_not_allowed', message: await motivoMensagemBloqueada(db, eu, outro) }); return;
+    }
+    const { acao } = parsed.data;
+    let pedido: any = null;
+    if (acao === 'pedir') {
+      // Um pedido por vez: enquanto o último não for respondido (ou fizer 30 min), não repete.
+      const aberto = (await queryOne(db,
+        `SELECT p.id FROM messages p
+          WHERE p.conversation_id = ? AND p.sender_id = ? AND p.prova_real = 'pedido' AND p.created_at > ?
+            AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to_message_id = p.id AND r.prova_real IN ('foto', 'recusou'))
+          LIMIT 1`, [conversationId, eu, new Date(Date.now() - 30 * 60_000).toISOString()])) as any;
+      if (aberto) { res.status(429).json({ error: 'pedido_aberto', message: 'Você já pediu uma foto. Espere a resposta antes de pedir de novo.' }); return; }
+      // Discreto para quem é pedido (30/11): depois de um "Agora não", só pode pedir de novo no dia seguinte.
+      const recusou = await queryOne(db,
+        `SELECT 1 AS x FROM messages r JOIN messages p ON p.id = r.reply_to_message_id
+          WHERE r.conversation_id = ? AND r.prova_real = 'recusou' AND p.sender_id = ? AND r.created_at > ? LIMIT 1`,
+        [conversationId, eu, new Date(Date.now() - 24 * 3600_000).toISOString()]);
+      if (recusou) { res.status(429).json({ error: 'recusou_recente', message: 'A pessoa preferiu não enviar agora. Você pode pedir de novo amanhã.' }); return; }
+    } else {
+      pedido = (await queryOne(db, "SELECT id, sender_id FROM messages WHERE id = ? AND conversation_id = ? AND prova_real = 'pedido' LIMIT 1",
+        [String(parsed.data.pedidoId || ''), conversationId])) as any;
+      if (!pedido || String(pedido.sender_id) === eu) { res.status(404).json({ error: 'not_found' }); return; }
+      const respondido = await queryOne(db, "SELECT 1 AS x FROM messages WHERE reply_to_message_id = ? AND prova_real IN ('foto', 'recusou') LIMIT 1", [String(pedido.id)]);
+      if (respondido) { res.status(409).json({ error: 'ja_respondido', message: 'Esse pedido já foi respondido.' }); return; }
+    }
+    let med: any = null;
+    if (acao === 'enviar') {
+      med = (await queryOne(db, 'SELECT id, user_id, filename, mime_type FROM media WHERE id = ? LIMIT 1', [String(parsed.data.mediaId || '')])) as any;
+      if (!med || String(med.user_id) !== eu || !String(med.mime_type || '').startsWith('image/')) { res.status(400).json({ error: 'invalid_media' }); return; }
+    }
+
+    const id = randomUUID();
+    const createdAt = nowIso();
+    const content = acao === 'pedir' ? '📸 Pediu uma foto agora (opcional)' : acao === 'recusar' ? 'Preferiu não enviar agora' : null;
+    const provaReal = acao === 'pedir' ? 'pedido' : acao === 'enviar' ? 'foto' : 'recusou';
+    await run(db,
+      'INSERT INTO messages (id, conversation_id, sender_id, content, media_id, is_view_once, is_delivered, created_at, reply_to_message_id, prova_real) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, conversationId, eu, content, med ? String(med.id) : null, med ? 1 : 0, 1, createdAt, pedido ? String(pedido.id) : null, provaReal]);
+    // Mandar a foto é responder: aceita o pedido de contato, como uma mensagem normal.
+    if (acao === 'enviar') {
+      await run(db, 'UPDATE conversations SET pedido_aceito_em = ? WHERE id = ? AND pedido_para = ? AND pedido_aceito_em IS NULL', [createdAt, conversationId, eu]);
+      await persist();
+    }
+    await persist();
+    const replyTo = pedido ? { id: String(pedido.id), senderId: String(pedido.sender_id), content: '📸 Pediu uma foto agora', hasMedia: false } : null;
+    const io = req.app.get('io') as SocketIOServer | undefined;
+    io?.to(conversationId).emit('message.created', {
+      id, conversationId, senderId: eu, content,
+      mediaId: med ? String(med.id) : null,
+      mediaUrl: med ? `/uploads/${med.filename}` : null,
+      mediaMimeType: med ? String(med.mime_type) : null,
+      clientId: null, isViewOnce: !!med, isDelivered: true, createdAt, replyTo, provaReal,
+    });
+    // Pedido e recusa não geram notificação (discreto: aparece só dentro da conversa).
+    // Só a foto avisa, porque quem pediu está esperando.
+    if (acao === 'enviar') await sendPushToUser({ db, env }, {
+      userId: outro,
+      payload: {
+        title: String(((await queryOne(db, 'SELECT name FROM users WHERE id = ? LIMIT 1', [eu])) as any)?.name || 'Alguém'),
+        body: '📸 Mandou a foto que você pediu (visualização única).',
+        url: `/chat?conversationId=${encodeURIComponent(conversationId)}`,
+        tag: `chat:${conversationId}`,
+        data: { conversationId, senderId: eu },
+      },
+    });
+    res.json({ id, createdAt, provaReal });
   });
 
   // Admin: roda a fila de dicas agora (para testar e acompanhar).

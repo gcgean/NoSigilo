@@ -1978,6 +1978,47 @@ describe('nosigilo backend', () => {
     expect(list.body.some((c: any) => c.id === conversationId && c.user?.id === idA)).toBe(true);
   });
 
+  it('pedir foto agora: pedido, foto de visualização única ou recusa, um pedido por vez', async () => {
+    const regH = await registerInvitedUser(ctx, sponsorToken, { name: 'ProvaH', email: 'provah@example.com', password: 'senha123', gender: 'Homem' });
+    const regM = await registerInvitedUser(ctx, sponsorToken, { name: 'ProvaM', email: 'provam@example.com', password: 'senha123', gender: 'Mulher' });
+    await grantPremium(ctx, regH.user.id as string);
+    await grantPremium(ctx, regM.user.id as string);
+    const h = { Authorization: `Bearer ${regH.token}` };
+    const m = { Authorization: `Bearer ${regM.token}` };
+    const conversa = (await request(ctx.app).post('/api/conversations').set(h).send({ userId: regM.user.id }).expect(200)).body.id as string;
+    const rota = `/api/conversations/${conversa}/prova-real`;
+
+    const p1 = (await request(ctx.app).post(rota).set(h).send({ acao: 'pedir' }).expect(200)).body;
+    expect(p1.provaReal).toBe('pedido');
+    await request(ctx.app).post(rota).set(h).send({ acao: 'pedir' }).expect(429); // um por vez
+    await request(ctx.app).post(rota).set(h).send({ acao: 'recusar', pedidoId: p1.id }).expect(404); // quem pediu não responde
+
+    // Foto: só imagem dela mesma; chega como visualização única ligada ao pedido.
+    const agora = new Date().toISOString();
+    await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, source, created_at) VALUES ('prova-h', ?, 'h.jpg', 'image/jpeg', 0, 0, 'chat', ?)", [regH.user.id, agora]);
+    await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, source, created_at) VALUES ('prova-m', ?, 'm.jpg', 'image/jpeg', 0, 0, 'chat', ?)", [regM.user.id, agora]);
+    await request(ctx.app).post(rota).set(m).send({ acao: 'enviar', pedidoId: p1.id, mediaId: 'prova-h' }).expect(400);
+    const foto = (await request(ctx.app).post(rota).set(m).send({ acao: 'enviar', pedidoId: p1.id, mediaId: 'prova-m' }).expect(200)).body;
+    await request(ctx.app).post(rota).set(m).send({ acao: 'recusar', pedidoId: p1.id }).expect(409); // já respondido
+
+    const lista = (await request(ctx.app).get(`/api/conversations/${conversa}/messages`).set(h).expect(200)).body as any[];
+    expect(lista.find((x) => x.id === p1.id)).toMatchObject({ provaReal: 'pedido' });
+    expect(lista.find((x) => x.id === foto.id)).toMatchObject({ provaReal: 'foto', isViewOnce: true, mediaUrl: '/uploads/m.jpg', replyTo: { id: p1.id } });
+    await request(ctx.app).post(`/api/messages/${foto.id}/view`).set(h).expect(200);
+    const depois = (await request(ctx.app).get(`/api/conversations/${conversa}/messages`).set(h).expect(200)).body as any[];
+    expect(depois.find((x) => x.id === foto.id)).toMatchObject({ isViewed: true, mediaUrl: null });
+
+    // Respondido: pode pedir de novo; e recusar vira "preferiu não enviar agora".
+    const p2 = (await request(ctx.app).post(rota).set(h).send({ acao: 'pedir' }).expect(200)).body;
+    const nao = (await request(ctx.app).post(rota).set(m).send({ acao: 'recusar', pedidoId: p2.id }).expect(200)).body;
+    const fim = (await request(ctx.app).get(`/api/conversations/${conversa}/messages`).set(h).expect(200)).body as any[];
+    expect(fim.find((x) => x.id === nao.id)).toMatchObject({ provaReal: 'recusou', content: 'Preferiu não enviar agora', replyTo: { id: p2.id } });
+    // Depois de "Agora não", não insiste no mesmo dia.
+    expect((await request(ctx.app).post(rota).set(h).send({ acao: 'pedir' }).expect(429)).body.error).toBe('recusou_recente');
+    // Ela continua podendo pedir a dele.
+    await request(ctx.app).post(rota).set(m).send({ acao: 'pedir' }).expect(200);
+  });
+
   it('bloquear fora do interesse cede para curtida mutua e para quem foi chamado', async () => {
     const reg = async (name: string) => {
       const r = await registerInvitedUser(ctx, sponsorToken, {

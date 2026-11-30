@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState, useRef, useCallback, Suspense, lazy } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { textoDistancia } from '@/utils/distancia';
-import { ArrowLeft, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowLeft, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { ToastAction } from '@/components/ui/toast';
 import { authService, chatService, groupsService, regiaoService, profileService, matchService, storiesService, usersService, usosTokensService, type GroupSummary } from '@/services/api';
 import SemTokensDialog from '@/components/SemTokensDialog';
+import ProvaRealCamera from '@/components/ProvaRealCamera';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -192,6 +193,8 @@ type Message = {
   clientId?: string;
   /** Presente pago em tokens (rosa, champanhe...): vira cartão animado. */
   presente?: string | null;
+  /** "Pedir foto agora": pedido, foto tirada na câmera do app ou recusa. */
+  provaReal?: 'pedido' | 'foto' | 'recusou' | null;
 };
 
 // Presentes do chat: mesma lista de PRESENTES_CHAT no backend.
@@ -318,6 +321,52 @@ export default function Chat() {
       }
     } finally {
       setEnviandoPresente(null);
+    }
+  };
+  // 📸 "Pedir foto agora" (30/11/2026): prova de que a pessoa do chat é real.
+  const [pedindoProva, setPedindoProva] = useState(false);
+  const [provaRespondendo, setProvaRespondendo] = useState<string | null>(null); // id do pedido
+  const [recusandoProva, setRecusandoProva] = useState<string | null>(null);
+  const juntarMensagem = (m: Message) => setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+  const erroDaProva = (e: any, titulo: string) =>
+    toast({ title: titulo, description: e?.response?.data?.message || 'Tente de novo em instantes.', variant: 'destructive' });
+  const pedirProva = async () => {
+    if (!selectedChat || !user?.id || pedindoProva) return;
+    if (!podeConversar) { redirectToPlans(); return; }
+    setPedindoProva(true);
+    try {
+      const r = await chatService.provaReal(selectedChat, { acao: 'pedir' });
+      juntarMensagem({ id: r.id, conversationId: selectedChat, senderId: user.id, content: '📸 Pediu uma foto agora (opcional)', provaReal: 'pedido', isDelivered: true, createdAt: r.createdAt });
+      setAcoesAbertas(false);
+      toast({ title: '📸 Pedido enviado', description: 'Quando a pessoa tirar a foto, ela chega aqui como visualização única.' });
+    } catch (e: any) {
+      erroDaProva(e, 'Não foi possível pedir a foto');
+    } finally {
+      setPedindoProva(false);
+    }
+  };
+  const enviarProva = async (foto: File) => {
+    const pedidoId = provaRespondendo;
+    if (!selectedChat || !user?.id || !pedidoId) return;
+    try {
+      const { id: mediaId } = await profileService.uploadMedia(foto, { source: 'chat' });
+      const r = await chatService.provaReal(selectedChat, { acao: 'enviar', pedidoId, mediaId });
+      juntarMensagem({ id: r.id, conversationId: selectedChat, senderId: user.id, content: null, mediaId, mediaUrl: URL.createObjectURL(foto), mediaMimeType: 'image/jpeg', isViewOnce: true, provaReal: 'foto', isDelivered: true, createdAt: r.createdAt, replyTo: { id: pedidoId, senderId: '', content: '📸 Pediu uma foto agora', hasMedia: false } });
+      setProvaRespondendo(null);
+    } catch (e: any) {
+      erroDaProva(e, 'Não foi possível enviar a foto');
+    }
+  };
+  const recusarProva = async (pedidoId: string) => {
+    if (!selectedChat || !user?.id) return;
+    setRecusandoProva(pedidoId);
+    try {
+      const r = await chatService.provaReal(selectedChat, { acao: 'recusar', pedidoId });
+      juntarMensagem({ id: r.id, conversationId: selectedChat, senderId: user.id, content: 'Preferiu não enviar agora', provaReal: 'recusou', isDelivered: true, createdAt: r.createdAt, replyTo: { id: pedidoId, senderId: '', content: '📸 Pediu uma foto agora', hasMedia: false } });
+    } catch (e: any) {
+      erroDaProva(e, 'Não foi possível responder');
+    } finally {
+      setRecusandoProva(null);
     }
   };
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null);
@@ -1865,6 +1914,17 @@ export default function Chat() {
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9 rounded-full"
+                onClick={() => void pedirProva()}
+                disabled={pedindoProva}
+                aria-label="Pedir foto agora"
+                title="Pedir foto agora: saiba que a pessoa é real"
+              >
+                <ScanFace className="h-5 w-5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 rounded-full"
                 onClick={() => toast({ title: '🎙️ Em breve', description: 'Chamadas de voz estão chegando em breve.' })}
                 aria-label="Chamada de voz"
               >
@@ -2297,7 +2357,43 @@ export default function Chat() {
                               </p>
                             </div>
                           )}
-                          {msg.presente ? (() => {
+                          {msg.provaReal === 'foto' && (
+                            <p className="text-[11px] font-medium opacity-80">📸 Tirada agora pela câmera do NoSigilo</p>
+                          )}
+                          {msg.provaReal === 'pedido' ? (() => {
+                            const resposta = messages.find((m) => m.replyTo?.id === msg.id && (m.provaReal === 'foto' || m.provaReal === 'recusou'));
+                            const quem = activeConversation?.user?.name || 'A pessoa';
+                            return (
+                              /* Discreto (30/11): cartão pequeno, "opcional", sem notificação. */
+                              <div className="flex flex-col gap-1.5">
+                                <p className="text-[14px] font-medium leading-5">
+                                  <ScanFace className="-mt-0.5 mr-1.5 inline h-4 w-4 opacity-80" />
+                                  {isMine ? 'Você pediu uma foto agora' : `${quem} pediu uma foto agora`}
+                                  <span className="ml-1 text-[11px] font-normal opacity-70">· opcional</span>
+                                </p>
+                                {resposta ? (
+                                  <p className="text-[12px] opacity-80">
+                                    {resposta.provaReal === 'foto' ? '✅ Foto enviada' : 'Preferiu não enviar agora'}
+                                  </p>
+                                ) : isMine ? (
+                                  <p className="text-[12px] opacity-80">Só pela câmera do app, visualização única.</p>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button type="button" onClick={() => setProvaRespondendo(msg.id)}
+                                      className="rounded-full bg-foreground/10 px-3 py-1 text-[12px] font-semibold hover:bg-foreground/15">
+                                      📸 Tirar foto
+                                    </button>
+                                    <button type="button" disabled={recusandoProva === msg.id} onClick={() => void recusarProva(msg.id)}
+                                      className="rounded-full px-3 py-1 text-[12px] opacity-75 hover:bg-foreground/5 hover:opacity-100 disabled:opacity-50">
+                                      Agora não
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })() : msg.provaReal === 'recusou' ? (
+                            <p className="text-[14px] italic opacity-80">{isMine ? 'Você preferiu não enviar agora' : 'Preferiu não enviar a foto agora'}</p>
+                          ) : msg.presente ? (() => {
                             const p = PRESENTES_CHAT.find((x) => x.id === msg.presente);
                             if (!p) return null;
                             return (
@@ -2571,6 +2667,18 @@ export default function Chat() {
                     )}
                   <span className="text-[11px] leading-none md:hidden">Foto</span>
                     </Button>
+
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => void pedirProva()}
+                    disabled={pedindoProva}
+                    className="h-11 w-9 rounded-xl md:hidden"
+                    aria-label="Pedir foto agora"
+                  >
+                    <ScanFace className="w-5 h-5" />
+                    <span className="text-[11px] leading-none">É real?</span>
+                  </Button>
 
                   {/* z-[70] nas janelas do chat: no celular a conversa fica numa camada fixa z-60
                       e o padrão (z-50) abria por trás — o 🎁 "não fazia nada". */}
@@ -2947,6 +3055,12 @@ export default function Chat() {
         </div>
       )}
 
+      <ProvaRealCamera
+        aberto={!!provaRespondendo}
+        nomeDeQuemPediu={activeConversation?.user?.name || 'a pessoa'}
+        onFechar={() => setProvaRespondendo(null)}
+        onEnviar={enviarProva}
+      />
       <SemTokensDialog open={!!semTokensPresente} onOpenChange={(v) => { if (!v) setSemTokensPresente(null); }} custo={semTokensPresente?.custo || 0} recurso="Esse presente" />
       <ReferralPaywallModal open={paywallStories} onClose={() => setPaywallStories(false)} contexto="stories" />
     </div>
