@@ -20598,6 +20598,59 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     res.json({ ok: true });
   });
 
+  // ── Admin muda o tipo do perfil direto (01/12/2026), contra fakes: homem que se
+  // cadastrou como mulher/casal aparece na verificação ou na denúncia e o admin
+  // corrige ali mesmo. Mesma regra da aprovação de pedido (perde o selo) e, por
+  // ser correção, o prazo grátis nunca aumenta: fica o menor entre o que já
+  // tinha e o que o tipo novo teria desde o cadastro. Fica registrado como um
+  // pedido aprovado (aparece no histórico e marca "era Homem" na verificação).
+  app.post('/api/admin/users/:id/gender', requireAuth(env, db), requireAdmin(), async (req, res) => {
+    const parsed = z.object({ gender: z.enum(TIPOS_DE_PERFIL) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input', message: 'Tipo de perfil inválido.' }); return; }
+    const userId = String(req.params.id);
+    const u = (await queryOne(db, 'SELECT id, gender, is_verified, trial_ends_at, created_at FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+    if (!u) { res.status(404).json({ error: 'not_found', message: 'Usuário não encontrado.' }); return; }
+    const novo = parsed.data.gender;
+    const antigo = u.gender ? String(u.gender) : null;
+    if (antigo === novo) { res.status(400).json({ error: 'same_gender', message: `O perfil já é "${novo}".` }); return; }
+    const agora = nowIso();
+    const perdeuVerificacao = Number(u.is_verified || 0) === 1;
+    if (perdeuVerificacao) {
+      await run(db, 'UPDATE users SET is_verified = 0 WHERE id = ?', [userId]);
+      await run(
+        db,
+        "UPDATE verificacoes_perfil SET status = 'recusada', motivo = ? WHERE user_id = ? AND status = 'aprovada'",
+        ['O tipo do seu perfil foi corrigido pela equipe. Verifique de novo para recuperar o selo.', userId]
+      );
+    }
+    const prazoAtual = String(u.trial_ends_at || '');
+    const prazoDoTipoNovo = trialEndForGender(String(u.created_at || agora), novo, env.TRIAL_DAYS);
+    const novoPrazo = !prazoAtual || prazoAtual === ACESSO_SEM_PRAZO_ATE || prazoDoTipoNovo < prazoAtual ? prazoDoTipoNovo : prazoAtual;
+    await run(db, 'UPDATE users SET gender = ?, trial_ends_at = ? WHERE id = ?', [novo, novoPrazo, userId]);
+    // Pedido pendente da própria pessoa perde o sentido: fecha como recusado.
+    await run(
+      db,
+      "UPDATE gender_change_requests SET status = 'rejected', reviewed_at = ?, reviewed_by = ?, review_note = ? WHERE user_id = ? AND status = 'pending'",
+      [agora, req.auth!.userId, 'Tipo corrigido pela equipe.', userId]
+    );
+    await run(
+      db,
+      "INSERT INTO gender_change_requests (id, user_id, current_gender, requested_gender, reason, status, created_at, reviewed_at, reviewed_by, review_note) VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?)",
+      [randomUUID(), userId, antigo, novo, 'Corrigido pelo admin', agora, agora, req.auth!.userId, 'Corrigido pelo admin']
+    );
+    await persist();
+    try {
+      await createNotification({ db, io: req.app.get('io') }, {
+        userId,
+        type: 'gender_change.approved',
+        title: 'Tipo de perfil atualizado',
+        description: `A equipe atualizou o tipo do seu perfil para "${novo}".${perdeuVerificacao ? ' Verifique de novo para recuperar o selo.' : ''} Se acha que foi engano, fale com o suporte.`,
+        dataJson: { url: '/settings' },
+      });
+    } catch { /* não impede a troca */ }
+    res.json({ ok: true, gender: novo, perdeuVerificacao });
+  });
+
   // ── Solicitações de mudança de nome (histórico; desde 07/10/2026 a troca é na hora) ──
   app.get('/api/admin/name-change-requests', requireAuth(env, db), requireAdmin(), async (_req, res) => {
     try {

@@ -4833,6 +4833,22 @@ describe('nosigilo backend', () => {
     // Decidido não decide de novo; usuário comum não acessa o admin.
     await request(ctx.app).post(`/api/admin/gender-change-requests/${segundo.id}/reject`).set(admAuth).expect(404);
     await request(ctx.app).get('/api/admin/gender-change-requests').set(auth).expect(403);
+
+    // Admin corrige o tipo direto (fake): perde o selo e o prazo grátis não aumenta.
+    const fake = await registerInvitedUser(ctx, sponsorToken, { name: 'Fake Mulher', email: 'fake-mulher@example.com', password: 'senha123', gender: 'Mulher' });
+    const fakeId = String(fake.user.id);
+    await run(ctx.db, 'UPDATE users SET is_verified = 1, trial_ends_at = ? WHERE id = ?', ['2099-12-31T23:59:59.000Z', fakeId]);
+    await request(ctx.app).post(`/api/admin/users/${fakeId}/gender`).set(auth).send({ gender: 'Homem' }).expect(403);
+    await request(ctx.app).post(`/api/admin/users/${fakeId}/gender`).set(admAuth).send({ gender: 'Alien' }).expect(400);
+    await request(ctx.app).post(`/api/admin/users/${fakeId}/gender`).set(admAuth).send({ gender: 'Mulher' }).expect(400);
+    const mud = await request(ctx.app).post(`/api/admin/users/${fakeId}/gender`).set(admAuth).send({ gender: 'Homem' }).expect(200);
+    expect(mud.body).toMatchObject({ ok: true, gender: 'Homem', perdeuVerificacao: true });
+    const depois = (await ctx.db.queryOne('SELECT gender, is_verified, trial_ends_at FROM users WHERE id = ?', [fakeId])) as any;
+    expect(depois.gender).toBe('Homem');
+    expect(Number(depois.is_verified)).toBe(0);
+    expect(Date.parse(String(depois.trial_ends_at))).toBeLessThanOrEqual(Date.now());
+    expect(((await ctx.db.queryOne("SELECT status, requested_gender FROM gender_change_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", [fakeId])) as any))
+      .toMatchObject({ status: 'approved', requested_gender: 'Homem' });
     await run(ctx.db, 'UPDATE users SET is_admin = 0 WHERE id = ?', [String(adm.user.id)]);
   });
 

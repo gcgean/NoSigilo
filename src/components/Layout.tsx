@@ -1522,13 +1522,19 @@ export default function Layout() {
         // Sem backdrop-blur de propósito: desfocar um elemento fixo sobre
         // conteúdo em movimento faz o Safari recalcular o embaçado a cada quadro
         // e falhar durante a rolagem.
-        "fixed bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 rounded-2xl border bg-background shadow-lg transition-[left,right,border-radius] duration-300 ease-out md:hidden",
-        menuCompacto ? "inset-x-10 rounded-full" : "inset-x-3",
+        // 01/12/2026 (iPhone/Safari): a barra aparecia no meio da tela ao rolar.
+        // O Safari se perde quando um elemento fixo muda de tamanho/posição
+        // durante a rolagem com inércia (o modo compacto mexia no left/right da
+        // própria barra). Agora a caixa fixa nunca muda de geometria (largura
+        // toda, camada própria com translateZ) e quem encolhe é o miolo, por
+        // padding. Cliques passam pelas laterais vazias (pointer-events-none).
+        "pointer-events-none fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 [-webkit-backface-visibility:hidden] [transform:translate3d(0,0,0)] transition-[padding] duration-300 ease-out md:hidden",
+        menuCompacto ? "px-10" : "px-3",
         shouldHideMobileNav && "hidden"
       )}>
         {/* px-2 (era px-1): com os cantos arredondados da barra flutuante, os
             itens das pontas encostariam na curva. */}
-        <div className={cn("flex items-center justify-around px-2 transition-[height] duration-300 ease-out", menuCompacto ? "h-11" : "h-14")}>
+        <div className={cn("pointer-events-auto flex items-center justify-around border bg-background px-2 shadow-lg transition-[height,border-radius] duration-300 ease-out", menuCompacto ? "h-11 rounded-full" : "h-14 rounded-2xl")}>
           {mobileNavItems.map((item) => {
             const isActive = location.pathname === item.path;
             return (

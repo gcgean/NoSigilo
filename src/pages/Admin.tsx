@@ -45,6 +45,7 @@ import AdminRitmo from '@/components/AdminRitmo';
 import AdminNotas from '@/components/AdminNotas';
 import { usePublicarPainel } from '@/utils/paineisParaIa';
 import AdminVerificacoes from '@/components/AdminVerificacoes';
+import MudarTipoDoPerfil from '@/components/MudarTipoDoPerfil';
 import { separarLinks } from '@/utils/linksDoSuporte';
 import PerfilNaCasa from '@/components/PerfilNaCasa';
 
@@ -2041,6 +2042,10 @@ export default function Admin() {
                       <Eye className="w-3 h-3" />
                       {entry.reports} denúncias
                     </Badge>
+                    {!entry.isAdmin && (
+                      <MudarTipoDoPerfil userId={entry.id} nome={entry.name} generoAtual={entry.gender}
+                        onMudou={(novo) => setUsers((prev) => prev.map((u) => (u.id === entry.id ? { ...u, gender: novo } : u)))} />
+                    )}
                     {entry.isDeactivated ? (
                       <Button
                         variant="outline"
@@ -2266,6 +2271,9 @@ export default function Admin() {
                             <Trash2 className="w-4 h-4 mr-1" />
                             Remover conteúdo
                           </Button>
+                        )}
+                        {report.perfilId && (
+                          <MudarTipoDoPerfil userId={report.perfilId} nome={report.targetName || 'o denunciado'} className="py-1.5" />
                         )}
                         <Button
                           variant="ghost"

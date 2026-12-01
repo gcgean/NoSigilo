@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BadgeCheck, ChevronLeft, ChevronRight, Loader2, Lock, Sparkles, X } from 'lucide-react';
+import MudarTipoDoPerfil from '@/components/MudarTipoDoPerfil';
 import PerfilNaCasa from '@/components/PerfilNaCasa';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -171,6 +172,8 @@ export default function AdminVerificacoes() {
                 onClick={() => { if (window.confirm(`Recusar ${p.nome}: o número no papel não é ${p.codigo}?`)) void decidir(p, 'recusar', RECUSA_CODIGO_DIFERENTE); }}>
                 🔢 Recusar: código diferente
               </Button>
+              {/* Fake (ex.: homem cadastrado como mulher): corrige o tipo e o pedido continua aqui com o tipo novo. */}
+              <MudarTipoDoPerfil userId={p.userId} nome={p.nome} generoAtual={p.genero} onMudou={() => void carregar()} />
             </div>
             {recusando === p.id && (
               <div className="mt-2 space-y-2">

@@ -1498,6 +1498,11 @@ export const trocaGeneroService = {
     const response = await apiClient.get('/profile/gender-change-request');
     return response.data;
   },
+  /** Admin corrige o tipo do perfil na hora (fakes): perde o selo, prazo grátis nunca aumenta. */
+  mudarPeloAdmin: async (userId: string, gender: string): Promise<{ ok: boolean; gender: string; perdeuVerificacao: boolean }> => {
+    const response = await apiClient.post(`/admin/users/${encodeURIComponent(userId)}/gender`, { gender });
+    return response.data;
+  },
   listarPendentes: async (): Promise<{ requests: PedidoTrocaGenero[] }> => {
     const response = await apiClient.get('/admin/gender-change-requests');
     return response.data;
