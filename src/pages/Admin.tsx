@@ -2365,8 +2365,18 @@ export default function Admin() {
                       const daysElapsed = Math.min(now.getDate(), daysInMonth);
                       const tokensMesCents = tkMes(current.month);
                       const realizadoCents = current.revenueCents + tokensMesCents;
-                      const dailyAvgCents = daysElapsed > 0 ? realizadoCents / daysElapsed : 0;
-                      const projectedCents = dailyAvgCents * daysInMonth;
+                      // Média dos últimos 7 dias COMPLETOS (01/12/2026): antes era realizado ÷
+                      // dias corridos, e no dia 1 o dia ainda em andamento × 31 dava uma
+                      // previsão sem sentido. Previsto = realizado + média × o que falta
+                      // (o resto de hoje e os dias seguintes).
+                      const hojeChave = new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+                      const completos = (a.daily ?? []).filter((d) => d.day < hojeChave).slice(-7);
+                      const dailyAvgCents = completos.length > 0
+                        ? completos.reduce((n, d) => n + d.revenueCents + tkDia(d.day), 0) / completos.length
+                        : (daysElapsed > 0 ? realizadoCents / daysElapsed : 0);
+                      const horaBr = (now.getUTCHours() + 21) % 24 + now.getUTCMinutes() / 60;
+                      const faltaDias = (daysInMonth - daysElapsed) + Math.max(0, 1 - horaBr / 24);
+                      const projectedCents = realizadoCents + dailyAvgCents * faltaDias;
                       // Crescimento projetado vs mês anterior — compara mês completo com mês
                       // completo (previsto de fim de mês vs. total já fechado do mês passado),
                       // já que o mês atual ainda está em andamento.
@@ -2385,11 +2395,11 @@ export default function Admin() {
                             )}
                           </div>
                           <div className="border-l border-border/40 pl-4">
-                            <p className="text-[11px] text-muted-foreground">Média de faturamento por dia</p>
+                            <p className="text-[11px] text-muted-foreground">Média por dia (últimos 7 dias completos)</p>
                             <p className="text-sm font-bold text-foreground">{brl(dailyAvgCents)}</p>
                           </div>
                           <div className="border-l border-border/40 pl-4">
-                            <p className="text-[11px] text-muted-foreground">Previsto até o fim do mês (pela média diária)</p>
+                            <p className="text-[11px] text-muted-foreground">Previsto até o fim do mês (realizado + média × dias que faltam)</p>
                             <p className="text-sm font-bold text-brand-pink">{brl(projectedCents)}</p>
                           </div>
                           {growthPct !== null && (
