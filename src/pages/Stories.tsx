@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import {
   Camera, Eye, MessageCircle, Trash2, X, Send, Heart,
   Lock, Crown, Sparkles, ImageIcon, Volume2, VolumeX,
-  Star, Pin, Search, Check, Globe, MoreHorizontal, EyeOff, Flag, Music2,
+  Star, Pin, Search, Check, Globe, MoreHorizontal, EyeOff, Flag, Music2, Flame,
 } from 'lucide-react';
 import DenunciaStoryPainel from '@/components/DenunciaStoryPainel';
 import { Button } from '@/components/ui/button';
@@ -58,7 +58,12 @@ const ganhaPorConteudo = (gender: unknown) => {
 //                                da minha fileira; ninguém fica sabendo.
 //   Curtidos                   — quem eu curti. É o "seguir" deste app, e é
 //                                de onde saem os candidatos a favorito.
-type FiltroStories = 'todos' | 'fixados' | 'curtidos';
+//   Mais curtidos              — os perfis cujos stories do momento têm mais
+//                                curtidas (sugestão de cliente, 30/11/2026).
+type FiltroStories = 'todos' | 'tops' | 'fixados' | 'curtidos';
+
+/** Quantos perfis entram na aba "Mais curtidos". */
+const LIMITE_TOPS = 20;
 
 const CHAVE_FILTRO = 'nosigilo:stories-filtro';
 
@@ -68,7 +73,7 @@ const CHAVE_FILTRO = 'nosigilo:stories-filtro';
 function leFiltroSalvo(): FiltroStories {
   try {
     const v = localStorage.getItem(CHAVE_FILTRO);
-    return v === 'fixados' || v === 'curtidos' ? v : 'todos';
+    return v === 'fixados' || v === 'curtidos' || v === 'tops' ? v : 'todos';
   } catch {
     return 'todos';
   }
@@ -1823,10 +1828,26 @@ export default function Stories() {
 
   // A fileira que está na tela. O viewer recebe ESTA lista, não a completa —
   // senão avançar dentro do story pularia para perfis que o filtro escondeu.
-  const feedVisivel = feed.filter((s) => (
-    filtro === 'fixados'  ? !!s.author.pinnedByMe :
-    filtro === 'curtidos' ? !!s.author.likedByMe  : true
-  ));
+  // "Mais curtidos": o perfil vale pela curtida do seu story mais curtido no ar.
+  // Só entra quem tem ao menos 1 curtida; os stories de cada perfil seguem
+  // juntos (o viewer avança perfil a perfil), na ordem do ranking.
+  const rankingTops = useMemo(() => {
+    const melhor = new Map<string, number>();
+    feed.forEach((s) => melhor.set(s.author.id, Math.max(melhor.get(s.author.id) ?? 0, s.likeCount ?? 0)));
+    const ordem = [...melhor.entries()].filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1]).slice(0, LIMITE_TOPS);
+    return new Map(ordem.map(([id, n], pos) => [id, { pos, curtidas: n }]));
+  }, [feed]);
+  const feedVisivel = useMemo(() => (
+    filtro === 'tops'
+      ? feed.map((s, k) => ({ s, k })).filter(({ s }) => rankingTops.has(s.author.id))
+          .sort((a, b) => rankingTops.get(a.s.author.id)!.pos - rankingTops.get(b.s.author.id)!.pos || a.k - b.k)
+          .map(({ s }) => s)
+      : feed.filter((s) => (
+          filtro === 'fixados'  ? !!s.author.pinnedByMe :
+          filtro === 'curtidos' ? !!s.author.likedByMe  : true
+        ))
+  ), [feed, filtro, rankingTops]);
   // Um quadro por perfil (como no Instagram): a capa é o primeiro story que
   // falta ver (ou o mais novo, se já viu todos) e o selo mostra novos/vistos.
   const quadrosPorPerfil = useMemo(() => {
@@ -1837,11 +1858,17 @@ export default function Stories() {
     });
     return [...porAutor.values()].map((lista) => {
       const ordenada = [...lista].sort((a, b) => a.st.createdAt.localeCompare(b.st.createdAt));
-      const capa = ordenada.find((x) => !x.st.viewed) ?? ordenada[ordenada.length - 1];
+      // Em "Mais curtidos" a capa (e o story que abre) é o campeão de curtidas.
+      const capa = filtro === 'tops'
+        ? [...lista].sort((a, b) => (b.st.likeCount ?? 0) - (a.st.likeCount ?? 0))[0]
+        : ordenada.find((x) => !x.st.viewed) ?? ordenada[ordenada.length - 1];
       const novos = lista.filter((x) => !x.st.viewed).length;
       return { story: capa.st, i: capa.i, novos, vistos: lista.length - novos };
-    }).sort((a, b) => Number(b.novos > 0) - Number(a.novos > 0)); // quem tem story novo primeiro
-  }, [feedVisivel]);
+    }).sort((a, b) => filtro === 'tops'
+      ? rankingTops.get(a.story.author.id)!.pos - rankingTops.get(b.story.author.id)!.pos
+      : Number(b.novos > 0) - Number(a.novos > 0)); // quem tem story novo primeiro
+  }, [feedVisivel, filtro, rankingTops]);
+  const totalTops = useMemo(() => feed.filter((s) => rankingTops.has(s.author.id)).length, [feed, rankingTops]);
   const totalFixados  = feed.filter((s) => s.author.pinnedByMe).length;
   const totalCurtidos = feed.filter((s) => s.author.likedByMe).length;
 
@@ -2328,6 +2355,7 @@ export default function Stories() {
           <div className="mb-3 flex flex-wrap gap-2">
             {([
               { id: 'todos'    as const, rotulo: 'Todos',        icone: Globe, total: feed.length },
+              { id: 'tops'     as const, rotulo: 'Mais curtidos', icone: Flame, total: totalTops },
               { id: 'fixados'  as const, rotulo: 'Fixados',      icone: Pin,   total: totalFixados },
               { id: 'curtidos' as const, rotulo: 'Que eu curti', icone: Heart, total: totalCurtidos },
             ]).map(({ id, rotulo, icone: Icone, total }) => (
@@ -2356,6 +2384,8 @@ export default function Stories() {
             <p className="text-sm text-muted-foreground">
               {filtro === 'fixados' ? (
                 <>Você ainda não fixou nenhum perfil.<br />Abra um story e toque no 📌 para acompanhar como fã.</>
+              ) : filtro === 'tops' ? (
+                <>Nenhum story no ar recebeu curtida ainda.<br />Curta os que você gostar e eles sobem para cá.</>
               ) : filtro === 'curtidos' ? (
                 <>Ninguém que você curtiu tem story agora.<br />Curta perfis para acompanhar só eles por aqui.</>
               ) : (
@@ -2401,6 +2431,14 @@ export default function Stories() {
                       <Eye className="h-4 w-4 text-white" />
                     </div>
                     <span className="text-[10px] font-semibold leading-tight text-white/90 drop-shadow">Toque para ver</span>
+                  </div>
+                )}
+
+                {/* Mais curtidos: posição no ranking e curtidas do story da capa. */}
+                {filtro === 'tops' && rankingTops.has(story.author.id) && (
+                  <div className="pointer-events-none absolute left-2 top-11 z-[1] flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    <span className={cn(rankingTops.get(story.author.id)!.pos < 3 && 'text-amber-300')}>#{rankingTops.get(story.author.id)!.pos + 1}</span>
+                    <Heart className="h-2.5 w-2.5 fill-current text-brand-pink" />{story.likeCount ?? 0}
                   </div>
                 )}
 
