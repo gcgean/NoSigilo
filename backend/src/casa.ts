@@ -390,6 +390,16 @@ export function noiteDePortugal(d = new Date()): { chave: string; tema: 'sexta' 
   return null;
 }
 
+/**
+ * Nome como aparece n'A Casa. Tem gente que cadastrou o e-mail como nome e, em
+ * 28/11/2026, a Lola anunciou o sorteio com o e-mail inteiro: aqui só sai a
+ * parte antes do @ (o e-mail de verdade nunca vai para a sala).
+ */
+export function nomeNaCasa(nome: unknown): string {
+  const limpo = String(nome ?? '').replace(/([^\s@]+)@[^\s@]+\.[^\s@]+/g, '$1').trim();
+  return limpo || 'Alguém';
+}
+
 function categoria(genero: unknown): Categoria {
   const g = String(genero || '').trim().toLowerCase();
   if (g.startsWith('casal')) return 'casal';
@@ -660,6 +670,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     vistoEm: Map<string, number>;
     /** Os dois que abriram a cabine: só eles aprovam quem entra (31/10/2026). */
     fundadores: Set<string>;
+    /** Último aviso de "espiando pela porta" (no máximo 1 a cada 10 min; o resto aparece na faixa 👀). */
+    avisoEspiadaEm?: number;
     /** Último nível que a Lola anunciou (0 esquentando, 1 preliminares, 2 transa). */
     nivelAnunciado: number;
     /** A Lola já mandou o convite com as ações leves (uma vez por cabine). */
@@ -2375,14 +2387,20 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     for (const hora of HORAS_DO_SORTEIO) {
       if (br.hora !== hora) continue;
       const chave = `casa_sorteio:${noite.chave}:${hora}`;
-      const valor = await tokensDoSorteio();
-      if (!valor) return;
+      const base = await tokensDoSorteio();
+      if (!base) return;
+      // 0h30 vale o dobro: a noite esvaziava depois da meia-noite (28/11/2026: 1.281 mensagens às 22h, 403 à 1h).
+      const valor = hora === 0 ? base * 2 : base;
       const rotulo = hora === 0 ? '0h30' : `${hora}h30`;
       if (minuto >= 15 && minuto < 30 && (await umaVez(`${chave}:aviso`))) {
         for (const sala of salas.values()) {
           if (falantes(sala).length === 0) continue;
-          lola(sala, `🎁 Às ${rotulo} tem SORTEIO DA CASA: ${GANHADORES_DO_SORTEIO} pessoas levam ${valor} tokens cada! Concorre quem estiver numa sala e mandar mensagem nos 15 minutos antes. Fica e conversa 😈`);
+          lola(sala, `🎁 Às ${rotulo} tem SORTEIO DA CASA${hora === 0 ? ' DOBRADO' : ''}: ${GANHADORES_DO_SORTEIO} pessoas levam ${valor} tokens cada! Concorre quem estiver numa sala e mandar mensagem nos 15 minutos antes. Fica e conversa 😈`);
         }
+      }
+      // 0h10: chama de volta quem passou pela Casa hoje e saiu, e quem reservou e não veio.
+      if (hora === 0 && minuto >= 10 && minuto < 25 && (await umaVez(`${chave}:volta`))) {
+        void chamarDeVoltaProSorteio(noite.chave, valor).catch((err) => console.error('[casa] chamada do sorteio falhou', err));
       }
       if (minuto >= 30 && minuto < 40 && (await umaVez(chave))) {
         const agora = Date.now();
@@ -2398,7 +2416,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           pontuar(g.id, 5, 'sorteio');
           avisarSeFora(g.id, '🎁 Você ganhou o sorteio da Casa!', `+${valor} tokens pra você. Volta pra comemorar 😈`);
         }
-        const proximo = hora === 23 ? ' Próximo sorteio à 0h30: fica e conversa 😉' : '';
+        const proximo = hora === 23 ? ' Próximo sorteio à 0h30 vale o DOBRO: fica e conversa 😉' : '';
         const texto = ganhadores.length
           ? `🎁🎉 SORTEIO DA CASA! ${ganhadores.map((g) => g.nome).join(' e ')} ${ganhadores.length > 1 ? 'levaram' : 'levou'} ${valor} tokens${ganhadores.length > 1 ? ' cada' : ''}! Parabéns 🔥${proximo}`
           : `🎁 Sorteio da Casa: ninguém mandou mensagem nos últimos 15 minutos, então o prêmio ficou comigo 😏${proximo}`;
@@ -2406,6 +2424,22 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         console.log(`[casa] sorteio ${rotulo}: ${concorrentes.size} concorrentes, ${ganhadores.length} ganhador(es)`);
       }
     }
+  };
+  const chamarDeVoltaProSorteio = async (chaveNoite: string, valor: number) => {
+    const aqui = new Set<string>();
+    for (const sl of salas.values()) { for (const id of sl.presentes.keys()) aqui.add(id); for (const id of sl.espiando.keys()) aqui.add(id); }
+    const naoQuerem = await naoQueremConvite();
+    const ids = ((await db.queryAll(
+      `SELECT DISTINCT user_id FROM casa_eventos WHERE noite = ? AND tipo = 'entrou' AND user_id IS NOT NULL
+       UNION
+       SELECT r.user_id FROM casa_reservas r WHERE r.noite = ? AND r.lembrete = 1`,
+      [chaveNoite, chaveNoite],
+    )) as any[]).map((r) => String(r.user_id)).filter((id) => !aqui.has(id) && !naoQuerem.has(id));
+    for (const id of ids.slice(0, 800)) {
+      await deps.push(id, { title: '🎁 Sorteio DOBRADO à 0h30 n\'A Casa', body: `${GANHADORES_DO_SORTEIO} pessoas levam ${valor} tokens cada. Volta e manda uma mensagem numa sala para concorrer 😈`, url: '/casa', tag: 'casa-sorteio' }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    console.log(`[casa] chamada do sorteio da 0h30 para ${Math.min(ids.length, 800)} pessoa(s)`);
   };
   const tokensDoSorteio = async () => {
     const v = String(((await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_sorteio_tokens' LIMIT 1", [])) as any)?.value ?? '').trim();
@@ -2651,7 +2685,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     try { const v = JSON.parse(String(u.looking_for_json || '[]')); if (Array.isArray(v)) procura = v.map(String); } catch { /* vazio */ }
     return {
       id: String(u.id),
-      nome: String(u.name || 'Alguém'),
+      nome: nomeNaCasa(u.name),
       genero: String(u.gender || ''),
       cat: categoria(u.gender),
       procura,
@@ -3315,18 +3349,33 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
 
   // ─── Admin: tudo o que aconteceu na Casa, noite por noite ─────────────────
   // Quanto tempo as pessoas ficam, noite a noite (só existe a partir de quando a saída é registrada).
-  // ─── Avaliação d'A Casa (nota 1 a 5 + sugestão), pedida ao sair a quem nunca avaliou ───
+  // ─── Avaliação d'A Casa (nota 1 a 5 + sugestão), pedida ao sair a quem ficou 20+ min (uma por noite) ───
+  // Desde 30/11/2026: uma avaliação por NOITE (antes era uma na vida, e só 13 de 247 avaliaram em 28/11),
+  // e só pergunta a quem ficou 20 minutos ou mais (quem saiu em 2 min não tem o que avaliar).
+  const noiteDaAvaliacao = async (userId: string) => {
+    const desde = new Date(Date.now() - 8 * 3600_000).toISOString();
+    const r = (await db.queryOne(
+      `SELECT noite, MIN(created_at) AS ini, MAX(created_at) AS fim FROM casa_eventos
+        WHERE user_id = ? AND created_at >= ? AND noite NOT LIKE 'teste-%'
+        GROUP BY noite ORDER BY MAX(created_at) DESC LIMIT 1`,
+      [userId, desde],
+    )) as any;
+    if (!r) return null;
+    return { noite: String(r.noite), minutos: (Date.parse(String(r.fim)) - Date.parse(String(r.ini))) / 60_000 };
+  };
   app.get('/api/casa/avaliacao', deps.requireAuth, async (req, res) => {
-    const ja = await db.queryOne('SELECT 1 AS x FROM casa_avaliacoes WHERE user_id = ? LIMIT 1', [userDe(req)]);
-    res.json({ jaAvaliou: !!ja });
+    const userId = userDe(req);
+    const n = await noiteDaAvaliacao(userId);
+    const ja = n ? await db.queryOne('SELECT 1 AS x FROM casa_avaliacoes WHERE user_id = ? AND noite = ? LIMIT 1', [userId, n.noite]) : null;
+    res.json({ jaAvaliou: !!ja, perguntar: !!n && !ja && n.minutos >= 20 });
   });
   app.post('/api/casa/avaliacao', deps.requireAuth, async (req, res) => {
     const userId = userDe(req);
     const nota = Number((req.body as any)?.nota);
     const sugestao = String((req.body as any)?.sugestao ?? '').trim().slice(0, 1000) || null;
     if (!Number.isInteger(nota) || nota < 1 || nota > 5) { res.status(400).json({ error: 'nota_invalida' }); return; }
-    if (await db.queryOne('SELECT 1 AS x FROM casa_avaliacoes WHERE user_id = ? LIMIT 1', [userId])) { res.json({ ok: true, jaAvaliou: true }); return; }
-    const noite = (await noiteAtual())?.chave ?? chaveDaNoite ?? null;
+    const noite = (await noiteDaAvaliacao(userId))?.noite ?? (await noiteAtual())?.chave ?? (chaveDaNoite || null);
+    if (await db.queryOne("SELECT 1 AS x FROM casa_avaliacoes WHERE user_id = ? AND COALESCE(noite, '') = COALESCE(?, '') LIMIT 1", [userId, noite])) { res.json({ ok: true, jaAvaliou: true }); return; }
     await db.run('INSERT INTO casa_avaliacoes (id, user_id, noite, nota, sugestao, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [randomUUID(), userId, noite, nota, sugestao, new Date().toISOString()]);
     await db.persist();
@@ -3772,7 +3821,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     res.json({
       periodo,
       ranking: rows.map((r, i) => ({
-        posicao: i + 1, id: String(r.user_id), nome: String(r.name || '?'), cat: categoria(r.gender),
+        posicao: i + 1, id: String(r.user_id), nome: nomeNaCasa(r.name), cat: categoria(r.gender),
         avatar: r.foto ? `/uploads/${r.foto}` : null, pontos: Number(r.pontos || 0),
       })),
     });
@@ -3866,7 +3915,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   app.get('/api/casa/admin/negocio', deps.requireAuth, async (req, res) => {
     if (!(await souAdmin(req))) { res.status(403).json({ error: 'forbidden' }); return; }
     const noites = (await db.queryAll(
-      `SELECT noite, MIN(created_at) AS inicio, MAX(created_at) AS fim FROM casa_eventos GROUP BY noite ORDER BY noite DESC LIMIT 30`, [],
+      // Aberturas de teste do admin (teste-AAAA-MM-DD) não são noite de verdade: ficam fora do painel.
+      `SELECT noite, MIN(created_at) AS inicio, MAX(created_at) AS fim FROM casa_eventos WHERE noite NOT LIKE 'teste-%' GROUP BY noite ORDER BY noite DESC LIMIT 30`, [],
     )) as any[];
     let assinaturas: Array<{ userId: string; valorCents: number; pagoEm: string }> = [];
     let extratoIndisponivel = false;
@@ -3908,6 +3958,27 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         [noite],
       )) as any;
       const dia = noite.replace(/^(extra|pt)-/, '');
+      // Para o "está melhorando?": quanto tempo ficaram, quem é quem e se voltaram.
+      const tempos = (await db.queryAll(
+        `SELECT user_id, MIN(created_at) AS ini, MAX(created_at) AS fim FROM casa_eventos WHERE noite = ? AND user_id IS NOT NULL GROUP BY user_id`,
+        [noite],
+      )) as any[];
+      const minutos = tempos.map((t) => (Date.parse(String(t.fim)) - Date.parse(String(t.ini))) / 60_000).filter(Number.isFinite).sort((a, b) => a - b);
+      const permanenciaMediana = minutos.length ? Math.round(minutos[Math.floor(minutos.length / 2)]) : 0;
+      const ficaram20 = minutos.filter((x) => x >= 20).length;
+      const perfis = (await db.queryAll(
+        `SELECT u.gender AS g, COUNT(DISTINCT e.user_id) AS n FROM casa_eventos e JOIN users u ON u.id = e.user_id
+          WHERE e.noite = ? AND e.tipo = 'entrou' GROUP BY u.gender`,
+        [noite],
+      )) as any[];
+      const porPerfil = (f: (g: string) => boolean) => perfis.filter((x) => f(String(x.g || ''))).reduce((s2, x) => s2 + Number(x.n || 0), 0);
+      const voltaram = Number(((await db.queryOne(
+        `SELECT COUNT(DISTINCT e.user_id) AS c FROM casa_eventos e WHERE e.noite = ? AND e.tipo = 'entrou'
+           AND EXISTS (SELECT 1 FROM casa_eventos e2 WHERE e2.user_id = e.user_id AND e2.tipo = 'entrou' AND e2.noite < ?
+                         AND e2.noite NOT LIKE 'teste-%' AND e2.noite NOT LIKE 'pt-%' AND e2.noite NOT LIKE 'extra-%')`,
+        [noite, dia],
+      )) as any)?.c || 0);
+      const nota = (await db.queryOne(`SELECT COUNT(*) AS c, AVG(nota) AS m FROM casa_avaliacoes WHERE noite = ?`, [noite])) as any;
       const cadastros = Number(((await db.queryOne(
         `SELECT COUNT(*) AS c FROM users WHERE origem_canal LIKE 'A Casa%' AND created_at >= ? AND created_at <= ?`,
         [inicio, fim],
@@ -3916,7 +3987,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       const receitaAssinaturas = assinNaNoite.reduce((s2, a) => s2 + a.valorCents, 0);
       const receitaTokens = compras.reduce((s2, c) => s2 + Number(c.valor_cents || 0), 0);
       resultado.push({
-        noite, dia, extra: noite.startsWith('extra-'),
+        noite, dia, extra: noite.startsWith('extra-'), portugal: noite.startsWith('pt-'),
+        permanenciaMediana, ficaram20, voltaram,
+        homens: porPerfil((g) => g === 'Homem'), mulheres: porPerfil((g) => g === 'Mulher'), casais: porPerfil((g) => g.startsWith('Casal')),
+        avaliacoes: Number(nota?.c || 0), notaMedia: nota?.m == null ? null : Math.round(Number(nota.m) * 10) / 10,
         pessoas: ids.size, entraram: ids.size - soEspiaram.size, soEspiaram: soEspiaram.size, pico,
         falaram: Number(m?.falaram || 0), mensagens: Number(m?.msgs || 0), midias: Number(m?.midias || 0),
         cabines: Number(ev?.cabines || 0), expulsos: Number(ev?.expulsos || 0), denuncias: Number(ev?.denuncias || 0),
@@ -3937,6 +4011,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const pelaCasa = (await db.queryAll("SELECT id FROM users WHERE origem_canal LIKE 'A Casa%'", [])) as any[];
     const idsPelaCasa = new Set(pelaCasa.map((u) => String(u.id)));
     const receitaPelaCasa = assinaturas.filter((a) => idsPelaCasa.has(a.userId)).reduce((s2, a) => s2 + a.valorCents, 0);
+    // Pela data da noite (a chave "pt-..." ficava no topo na ordem de texto); no mesmo dia, Brasil antes de Portugal.
+    resultado.sort((x, y) => y.dia.localeCompare(x.dia) || Number(x.portugal) - Number(y.portugal));
     res.json({ noites: resultado, extratoIndisponivel, cadastrosPelaCasa: idsPelaCasa.size, receitaDeQuemVeioPelaCasaCents: receitaPelaCasa });
   });
 
@@ -4217,7 +4293,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const quebrarGeloDeQuemChegou = (sala: Sala, agora: number, chaveNoite: string) => {
     if (sala.anonima) return;
     for (const p of sala.presentes.values()) {
-      if (!p.podeFalar || p.ultimaMsg > 0 || p.ultimaMidia > 0 || p.foraDaTela || agora - p.entrouEm < 2 * 60_000) continue;
+      // 45 s (era 2 min): em 28/11/2026 metade dos homens saiu antes dos 2 minutos, sem ver a Lola.
+      if (!p.podeFalar || p.ultimaMsg > 0 || p.ultimaMidia > 0 || p.foraDaTela || agora - p.entrouEm < 45_000) continue;
       const chave = `${chaveNoite}:${p.id}`;
       if (quebraGeloEnviado.has(chave)) continue;
       quebraGeloEnviado.add(chave);
@@ -4765,10 +4842,14 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     for (const m of c.membros.keys()) if (await bloqueados(userId, m)) { res.status(404).json({ error: 'fora' }); return; }
     if (!c.membros.has(userId) && !c.espectadores.has(userId)) {
       c.espectadores.set(userId, Date.now());
+      // 28/11/2026: um aviso por pessoa encheu cabines de "fulano está espiando" (até 43 numa só).
+      // Agora é uma linha a cada 10 min no máximo; quem está dentro vê os nomes na faixa 👀.
       const chaveAviso = `${c.id}:${userId}`;
-      if (Date.now() - (ultimoAvisoEspiando.get(chaveAviso) ?? 0) > 15 * 60_000) {
+      if (Date.now() - (ultimoAvisoEspiando.get(chaveAviso) ?? 0) > 15 * 60_000 && Date.now() - (c.avisoEspiadaEm ?? 0) > 10 * 60_000) {
         ultimoAvisoEspiando.set(chaveAviso, Date.now());
-        msgCabine(c, { tipo: 'sistema', texto: `👀 ${p.nome} está espiando pela porta` });
+        c.avisoEspiadaEm = Date.now();
+        const n = c.espectadores.size;
+        msgCabine(c, { tipo: 'sistema', texto: n <= 1 ? `👀 ${p.nome} está espiando pela porta` : `👀 ${n} pessoas espiando pela porta` });
       }
       avisarCabine(c);
     }

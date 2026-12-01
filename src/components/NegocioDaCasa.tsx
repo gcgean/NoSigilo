@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import apiClient from '@/utils/apiClient';
+import EvolucaoDaCasa from '@/components/EvolucaoDaCasa';
 
 /**
  * Admin › A Casa › Negócio: quanto cada noite fatura e como a economia de
@@ -8,7 +9,9 @@ import apiClient from '@/utils/apiClient';
  * dentro da Casa passam de um usuário para outro: são movimento, não caixa.
  */
 type Noite = {
-  noite: string; dia: string; extra: boolean;
+  noite: string; dia: string; extra: boolean; portugal?: boolean;
+  permanenciaMediana?: number; ficaram20?: number; voltaram?: number;
+  homens?: number; mulheres?: number; casais?: number; avaliacoes?: number; notaMedia?: number | null;
   pessoas: number; entraram: number; soEspiaram: number; pico: number;
   falaram: number; mensagens: number; midias: number; cabines: number; expulsos: number; denuncias: number;
   cadastrosPelaCasa: number;
@@ -21,7 +24,7 @@ const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency'
 const dataNoite = (n: Noite) => {
   const [a, m, d] = n.dia.split('-');
   const dt = new Date(Number(a), Number(m) - 1, Number(d));
-  return `${dt.toLocaleDateString('pt-BR', { weekday: 'short' })} ${d}/${m}${n.extra ? ' (extra)' : ''}`;
+  return `${n.portugal ? '🇵🇹 ' : ''}${dt.toLocaleDateString('pt-BR', { weekday: 'short' })} ${d}/${m}${n.extra ? ' (extra)' : ''}`;
 };
 
 function Cartao({ titulo, valor, detalhe }: { titulo: string; valor: string; detalhe?: string }) {
@@ -44,7 +47,8 @@ export default function NegocioDaCasa() {
   if (erro) return <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Não foi possível carregar o painel de negócio agora.</div>;
   if (!dados) return <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">Calculando o faturamento da Casa…</div>;
 
-  const reais = dados.noites.filter((n) => !n.extra);
+  // Aberturas de teste já não vêm do servidor. Os cartões somam só as noites do Brasil.
+  const reais = dados.noites.filter((n) => !n.extra && !n.portugal);
   const total = reais.reduce((s, n) => s + n.receita.totalCents, 0);
   const assin = reais.reduce((s, n) => s + n.receita.assinaturasCents, 0);
   const tokensR = reais.reduce((s, n) => s + n.receita.tokensCents, 0);
@@ -55,6 +59,10 @@ export default function NegocioDaCasa() {
   const premios = reais.reduce((s, n) => s + n.tokens.premiosDaCasa, 0);
 
   return (
+    <>
+    <div className="rounded-2xl border bg-card p-4">
+      <EvolucaoDaCasa noites={dados.noites} />
+    </div>
     <div className="space-y-3 rounded-2xl border bg-card p-4">
       <div>
         <p className="font-semibold">💰 A Casa como negócio</p>
@@ -119,5 +127,6 @@ export default function NegocioDaCasa() {
         </div>
       )}
     </div>
+    </>
   );
 }

@@ -6,7 +6,7 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
 /**
- * Ao sair d'A Casa, quem nunca avaliou dá uma nota de 1 a 5 e, se quiser, uma
+ * Ao sair d'A Casa, quem ficou 20+ min dá uma nota de 1 a 5 e, se quiser, uma
  * sugestão. O admin vê a média e as sugestões na aba A Casa. "Agora não" só
  * adia: pergunta de novo em outra noite, até a pessoa avaliar.
  */
@@ -40,8 +40,8 @@ export default function AvaliacaoDaCasa({ aberto, onFechar }: { aberto: boolean;
     <Dialog open={aberto} onOpenChange={(v) => { if (!v) fechar(); }}>
       <DialogContent className="z-[9996] max-w-sm">
         <DialogHeader>
-          <DialogTitle>Como foi A Casa pra você?</DialogTitle>
-          <DialogDescription>Leva 10 segundos e ajuda a gente a deixar as próximas noites melhores.</DialogDescription>
+          <DialogTitle>O que faltou hoje n'A Casa?</DialogTitle>
+          <DialogDescription>Uma nota e, se quiser, uma frase. Leva 10 segundos.</DialogDescription>
         </DialogHeader>
         <div className="flex justify-center gap-1.5" role="radiogroup" aria-label="Nota de 1 a 5">
           {[1, 2, 3, 4, 5].map((n) => (
@@ -58,7 +58,7 @@ export default function AvaliacaoDaCasa({ aberto, onFechar }: { aberto: boolean;
           onChange={(e) => setSugestao(e.target.value)}
           maxLength={1000}
           rows={3}
-          placeholder={nota && nota <= 3 ? 'O que faltou? O que podemos melhorar?' : 'Alguma sugestão? Brincadeira, sala, música… (opcional)'}
+          placeholder="O que faltou hoje? (opcional)"
           className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-base sm:text-sm"
           aria-label="Sugestão para A Casa"
         />
@@ -73,7 +73,7 @@ export default function AvaliacaoDaCasa({ aberto, onFechar }: { aberto: boolean;
 
 /**
  * Fica no Layout: quem esteve numa sala d'A Casa e foi para outra página do
- * NoSigilo recebe a avaliação lá, se nunca avaliou (no máximo 1x por noite).
+ * NoSigilo recebe a avaliação lá, se ficou 20+ min e ainda não avaliou essa noite.
  */
 export function AvaliacaoAoSairDaCasa({ pathname }: { pathname: string }) {
   const [aberto, setAberto] = useState(false);
@@ -88,7 +88,8 @@ export function AvaliacaoAoSairDaCasa({ pathname }: { pathname: string }) {
     } catch { /* sem armazenamento */ }
     if (!pendente || perguntouHoje) return;
     let vivo = true;
-    apiClient.get('/casa/avaliacao').then((r) => { if (vivo && !r.data?.jaAvaliou) setAberto(true); }).catch(() => {});
+    // O servidor só manda perguntar a quem ficou 20+ min na noite e ainda não avaliou ESTA noite.
+    apiClient.get('/casa/avaliacao').then((r) => { if (vivo && r.data?.perguntar) setAberto(true); }).catch(() => {});
     return () => { vivo = false; };
   }, [pathname]);
   return <AvaliacaoDaCasa aberto={aberto} onFechar={() => setAberto(false)} />;

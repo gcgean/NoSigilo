@@ -4506,7 +4506,7 @@ describe('nosigilo backend', () => {
     expect(r).toEqual({ pessoas: 4, medianaMin: 10, ate2Min: 1, de2a10Min: 1, de10a30Min: 1, mais30Min: 1, voltaram: 1 });
   });
 
-  it('A Casa: sair da tela não tira da sala; avaliação 1x por pessoa; minha reserva', async () => {
+  it('A Casa: sair da tela não tira da sala; avaliação 1x por noite; minha reserva', async () => {
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
     const terca = new Date();
     do terca.setUTCDate(terca.getUTCDate() + 1); while ([5, 6, 0].includes(terca.getUTCDay()));
@@ -4549,12 +4549,16 @@ describe('nosigilo backend', () => {
       expect((await request(ctx.app).get('/api/casa/minha-reserva').set(auth(casal.token)).expect(200)).body.naCasa).toBe(false);
       await vi.waitFor(async () => expect(await saidas()).toBe(1));
 
-      // Avaliação: nota de 1 a 5, uma vez só por pessoa; o admin vê a média e a sugestão.
-      expect((await request(ctx.app).get('/api/casa/avaliacao').set(auth(casal.token)).expect(200)).body.jaAvaliou).toBe(false);
+      // Avaliação: nota de 1 a 5, uma por noite; só pergunta a quem ficou 20+ min; o admin vê a média e a sugestão.
+      expect((await request(ctx.app).get('/api/casa/avaliacao').set(auth(casal.token)).expect(200)).body).toMatchObject({ jaAvaliou: false, perguntar: false });
+      const noiteDoCasal = String(((await queryOne(ctx.db, "SELECT noite FROM casa_eventos WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", [String(casal.user.id)])) as any).noite);
+      await run(ctx.db, "INSERT INTO casa_eventos (id, noite, sala, tipo, user_id, created_at) VALUES (?, ?, 'salao', 'entrou', ?, ?)",
+        [`ev-20min-${Date.now()}`, noiteDoCasal, String(casal.user.id), new Date(Date.now() - 25 * 60_000).toISOString()]);
+      expect((await request(ctx.app).get('/api/casa/avaliacao').set(auth(casal.token)).expect(200)).body).toMatchObject({ jaAvaliou: false, perguntar: true });
       await request(ctx.app).post('/api/casa/avaliacao').set(auth(casal.token)).send({ nota: 7 }).expect(400);
       await request(ctx.app).post('/api/casa/avaliacao').set(auth(casal.token)).send({ nota: 4, sugestao: 'Mais brincadeiras na cabine' }).expect(200);
       await request(ctx.app).post('/api/casa/avaliacao').set(auth(casal.token)).send({ nota: 1 }).expect(200);
-      expect((await request(ctx.app).get('/api/casa/avaliacao').set(auth(casal.token)).expect(200)).body.jaAvaliou).toBe(true);
+      expect((await request(ctx.app).get('/api/casa/avaliacao').set(auth(casal.token)).expect(200)).body).toMatchObject({ jaAvaliou: true, perguntar: false });
       await request(ctx.app).get('/api/casa/admin/avaliacoes').set(auth(casal.token)).expect(403);
       const painel = (await request(ctx.app).get('/api/casa/admin/avaliacoes').set(auth(admin.token)).expect(200)).body;
       expect(painel.total).toBe(1);
