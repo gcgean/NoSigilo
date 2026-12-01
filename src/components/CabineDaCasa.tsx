@@ -17,6 +17,7 @@ import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
 import { ArrastaParaResponder, BotoesDeNovas, Citacao, LinhaNaoLidas, SugestoesDeMencao, TextoComMencoes } from '@/components/ChatDaCasaUi';
 import { useRolagemDoChat } from '@/hooks/useRolagemDoChat';
+import TutorialDaCabine, { tutorialDaCabineVisto } from '@/components/TutorialDaCabine';
 
 /**
  * Cabine d'A Casa (backend: rotas /api/casa/cabine/*).
@@ -39,7 +40,7 @@ const ACOES: { id: string; emoji: string; rotulo: string; etapa: 0 | 1 | 2 }[] =
   { id: 'pescoco', emoji: '😮‍💨', rotulo: 'Pescoço', etapa: 0 },
   { id: 'mao', emoji: '🤚', rotulo: 'Passar a mão', etapa: 0 },
   { id: 'roupa', emoji: '👙', rotulo: 'Tirar a roupa', etapa: 0 },
-  { id: 'colo', emoji: '🍑', rotulo: 'Sentar no colo', etapa: 1 },
+  { id: 'colo', emoji: '🍑', rotulo: 'Sentar gostoso', etapa: 1 },
   { id: 'tocar', emoji: '🤤', rotulo: 'Tocar', etapa: 1 },
   { id: 'chupar', emoji: '👅', rotulo: 'Cair de boca', etapa: 1 },
   { id: 'chupar_buceta', emoji: '👅', rotulo: 'Chupar buceta', etapa: 1 },
@@ -75,7 +76,26 @@ const CENAS: { id: string; emoji: string; rotulo: string; etapa: 0 | 1 | 2; quem
   { id: 'mc_da_pro_marido', emoji: '🔥', rotulo: 'Dar pro marido', etapa: 2, quem: 'mulher', alvo: 'casal' },
   { id: 'cm_marido_come', emoji: '🔥', rotulo: 'Marido come ela', etapa: 2, quem: 'casal', alvo: 'mulher' },
   { id: 'cm_vice_versa', emoji: '🔄', rotulo: 'Vice-versa', etapa: 2, quem: 'casal', alvo: 'mulher' },
+  { id: 'mc_duas_chupam', emoji: '🍆', rotulo: 'Duas chupam o marido', etapa: 1, quem: 'mulher', alvo: 'casal' },
+  { id: 'cm_duas_chupam', emoji: '🍆', rotulo: 'Duas chupam o marido', etapa: 1, quem: 'casal', alvo: 'mulher' },
+  { id: 'mc_marido_reveza', emoji: '🔄', rotulo: 'Marido reveza as duas', etapa: 2, quem: 'mulher', alvo: 'casal' },
+  { id: 'cm_marido_reveza', emoji: '🔄', rotulo: 'Marido reveza as duas', etapa: 2, quem: 'casal', alvo: 'mulher' },
+  { id: 'mc_mete_e_chupa', emoji: '🔥', rotulo: 'Marido mete, ela te chupa', etapa: 2, quem: 'mulher', alvo: 'casal' },
+  { id: 'cm_mete_e_chupa', emoji: '🔥', rotulo: 'Marido mete, ela chupa ela', etapa: 2, quem: 'casal', alvo: 'mulher' },
+  { id: 'hc_mete_e_chupa', emoji: '🔥', rotulo: 'Marido mete, ela te chupa', etapa: 2, quem: 'homem', alvo: 'casal' },
+  { id: 'ch_mete_e_chupa', emoji: '🔥', rotulo: 'Marido mete, ela chupa ele', etapa: 2, quem: 'casal', alvo: 'homem' },
+  { id: 'hc_da_e_chupa', emoji: '😈', rotulo: 'Ela dá e chupa o marido', etapa: 2, quem: 'homem', alvo: 'casal' },
+  { id: 'ch_da_e_chupa', emoji: '😈', rotulo: 'Ela dá e chupa o marido', etapa: 2, quem: 'casal', alvo: 'homem' },
+  { id: 'hc_olha_amor', emoji: '👀', rotulo: '"Olha, amor…"', etapa: 2, quem: 'homem', alvo: 'casal' },
+  { id: 'hc_esposa_quatro', emoji: '🍑', rotulo: 'Esposa de quatro', etapa: 2, quem: 'homem', alvo: 'casal' },
+  { id: 'ch_esposa_quatro', emoji: '🍑', rotulo: 'Esposa de quatro', etapa: 2, quem: 'casal', alvo: 'homem' },
 ];
+// Ações que dependem do corpo de quem recebe (o backend confere igual): mulher não recebe "Chupar pica".
+const PRECISA_DO_ALVO: Record<string, string[]> = {
+  chupar_pica: ['homem', 'casal', 'outros'],
+  chupar_buceta: ['mulher', 'casal', 'outros'],
+};
+const combinaCom = (acaoId: string, cat?: string) => !cat || !PRECISA_DO_ALVO[acaoId] || PRECISA_DO_ALVO[acaoId].includes(cat);
 const TITULO_CENA: Record<string, string> = { 'casal-casal': 'Troca de casais', 'casal-homem': 'Casal + solteiro', 'homem-casal': 'Casal + solteiro', 'casal-mulher': 'Casal + solteira', 'mulher-casal': 'Casal + solteira' };
 type Entrada = Pessoa & { tipo: 'pedido' | 'convite'; aprovei: boolean; aprovados: number; convidadoAceitou: boolean };
 type Cabine = {
@@ -107,7 +127,7 @@ export default function CabineDaCasa({
   cabineId, modo, meuIdPublico: meuIdDaSala, convidaveis, onVoltar, onSaiu, outrasCabines = [], onTrocar, onVerPerfil, onChamarParaOutra,
 }: {
   /** Outras cabines em que estou (para alternar). */
-  outrasCabines?: { id: string; nomes: string }[];
+  outrasCabines?: { id: string; nomes: string; novas?: number }[];
   onTrocar?: (id: string) => void;
   onVerPerfil?: (id: string) => void;
   /** Chamar quem está espiando para uma conversa privada nova (outra cabine). */
@@ -147,6 +167,8 @@ export default function CabineDaCasa({
   // Mídia "para todos": a miniatura aparece direto na conversa.
   const [urlsLivres, setUrlsLivres] = useState<Record<string, { url: string; mime: string | null }>>({});
   const [acoesAbertas, setAcoesAbertas] = useState(false);
+  // Tutorial guiado: só na primeira vez que a pessoa entra numa cabine como membro.
+  const [tutorial, setTutorial] = useState(() => !tutorialDaCabineVisto());
   // Alguém de dentro quer liberar: pergunta na hora para quem ainda não topou.
   const [pedidoEsquentar, setPedidoEsquentar] = useState<string | null>(null);
   // Aba do painel de ações; quando a Lola libera um nível novo, a aba pula para ele.
@@ -394,7 +416,7 @@ export default function CabineDaCasa({
       <div className="relative bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 py-1 text-center text-[11px] font-black uppercase tracking-[0.3em] shadow-[0_0_20px_rgba(225,29,72,0.6)]">
         {cab.aberta ? '👀 Cabine · porta aberta, a sala pode espiar' : '🔒 Cabine privada · só vocês'}
       </div>
-      <div className="relative flex items-center gap-2 border-b border-rose-500/30 px-3 py-2">
+      <div data-tour="sair" className="relative flex items-center gap-2 border-b border-rose-500/30 px-3 py-2">
         <button type="button" onClick={onVoltar} className="rounded-full p-2 hover:bg-white/10" aria-label="Voltar à sala"><ArrowLeft className="h-5 w-5" /></button>
         <div className="flex -space-x-2">
           {cab.membros.slice(0, 4).map((m) => (
@@ -438,7 +460,12 @@ export default function CabineDaCasa({
           <span className="shrink-0 py-1 text-[11px] text-white/60">Suas cabines:</span>
           <span className="shrink-0 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-bold">Esta</span>
           {outrasCabines.map((o) => (
-            <button key={o.id} type="button" onClick={() => onTrocar(o.id)} className="max-w-[10rem] shrink-0 truncate rounded-full bg-white/10 px-2.5 py-1 text-[11px] hover:bg-white/20">🚪 {o.nomes}</button>
+            <button key={o.id} type="button" onClick={() => onTrocar(o.id)}
+              aria-label={o.novas ? `${o.nomes}: ${o.novas} novidade${o.novas === 1 ? '' : 's'}` : o.nomes}
+              className={cn('flex max-w-[11rem] shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] hover:bg-white/20', o.novas ? 'bg-rose-500/25 font-bold ring-1 ring-rose-400' : 'bg-white/10')}>
+              <span className="truncate">🚪 {o.nomes}</span>
+              {!!o.novas && <span className="shrink-0 rounded-full bg-rose-500 px-1.5 text-[10px] font-bold leading-4 text-white">{o.novas > 9 ? '9+' : o.novas}</span>}
+            </button>
           ))}
         </div>
       )}
@@ -456,7 +483,7 @@ export default function CabineDaCasa({
         <div className="space-y-2 border-b border-white/10 px-3 py-1.5">
           {/* Uma linha só (rola para o lado no celular) para sobrar tela para a conversa. */}
           <div className="flex gap-1.5 overflow-x-auto">
-            <button type="button" title="A porta só abre quando todos aqui dentro querem. Qualquer um pode fechar."
+            <button type="button" data-tour="porta" title="A porta só abre quando todos aqui dentro querem. Qualquer um pode fechar."
               onClick={() => void post('porta', { abrir: !cab.voteiPorta })}
               className={cn('shrink-0 rounded-full border px-2.5 py-1 text-[11px]', cab.voteiPorta ? 'border-amber-400 text-amber-200' : 'border-white/20')}>
               {cab.aberta ? '🔒 Fechar porta' : cab.voteiPorta ? `👀 Porta ✓ ${cab.votosPorta}/${cab.membros.length}` : `👀 Abrir porta ${cab.votosPorta}/${cab.membros.length}`}
@@ -619,7 +646,7 @@ export default function CabineDaCasa({
         const outros = cab.membros.filter((m) => m.id !== meuIdPublico);
         return (
           <div className="relative max-h-[38vh] space-y-2 overflow-y-auto border-t border-rose-500/30 bg-black/50 px-3 py-2">
-            <div className="flex items-center gap-2 text-[11px]">
+            <div data-tour="tesao" className="flex items-center gap-2 text-[11px]">
               <span className="font-bold text-rose-200">Tesão</span>
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-gradient-to-r from-amber-400 via-rose-500 to-red-600 transition-all" style={{ width: `${calor}%` }} />
@@ -700,7 +727,7 @@ export default function CabineDaCasa({
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
-                    {ACOES.filter((a) => a.etapa === etapa).map((a) => (
+                    {ACOES.filter((a) => a.etapa === etapa && combinaCom(a.id, com?.cat)).map((a) => (
                       <button key={a.id} type="button" disabled={travada} onClick={() => void agir(a.id)}
                         className={cn('rounded-full px-2.5 py-1.5 text-xs font-semibold', travada ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-rose-600 to-red-700 active:scale-95')}>
                         {a.emoji} {a.rotulo}
@@ -721,8 +748,8 @@ export default function CabineDaCasa({
         </div>
       )}
       {cab.souMembro ? (
-        <form className="relative flex items-center gap-2 border-t border-rose-500/30 px-3 py-2" onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
-          <button type="button" onClick={() => { setAcoesAbertas((v) => !v); setFogoPiscando(false); }}
+        <form data-tour="conversa" className="relative flex items-center gap-2 border-t border-rose-500/30 px-3 py-2" onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
+          <button type="button" data-tour="fogo" onClick={() => { setAcoesAbertas((v) => !v); setFogoPiscando(false); }}
             className={cn('flex h-10 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold', acoesAbertas ? 'bg-rose-600' : 'bg-gradient-to-r from-rose-700 to-red-700', fogoPiscando && !acoesAbertas && 'animate-pulse ring-2 ring-amber-300')}
             aria-label={acoesAbertas ? 'Fechar as ações' : 'Abrir as ações na cabine'}>{acoesAbertas ? <X className="h-5 w-5" /> : '🔥'}</button>
           <input ref={camera} type="file" accept="image/*,video/*" capture="user" className="hidden" onChange={(e) => void enviarMidia(e.target.files?.[0])} />
@@ -877,6 +904,12 @@ export default function CabineDaCasa({
             {!vendo.msg.midia?.livre && <p className="text-center text-[11px] text-white/60">Visualização única: ao fechar, não abre de novo.</p>}
           </div>
         </div>
+      )}
+      {tutorial && cab.souMembro && (
+        <TutorialDaCabine
+          onPasso={(p) => { if (p.precisaAcoes) setAcoesAbertas(true); }}
+          onFim={() => { setTutorial(false); setAcoesAbertas(false); }}
+        />
       )}
     </div>
   );

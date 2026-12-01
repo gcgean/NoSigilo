@@ -5353,6 +5353,8 @@ describe('nosigilo backend', () => {
     // Cena de troca de casais não vale entre casal e solteiro.
     expect((await request(ctx.app).post(`/api/casa/cabine/${cabMapa.cabineId}/acao`).set(auth(casal.token)).send({ acao: 'cc_troca' }).expect(400)).body.error).toBe('cena');
     await request(ctx.app).post(`/api/casa/cabine/${cabMapa.cabineId}/acao`).set(auth(casal.token)).send({ acao: 'inventada' }).expect(400);
+    // Ação que não combina com o corpo de quem recebe: homem não recebe "Chupar buceta".
+    expect((await request(ctx.app).post(`/api/casa/cabine/${cabMapa.cabineId}/acao`).set(auth(casal.token)).send({ acao: 'chupar_buceta' }).expect(400)).body.error).toBe('cena');
     const estadoAcoes = (await request(ctx.app).post(`/api/casa/cabine/${cabMapa.cabineId}/estado`).set(auth(casal.token)).expect(200)).body.cabine;
     expect(estadoAcoes.calor).toBe(39);
     expect(estadoAcoes.nivelLiberado).toBe(1);

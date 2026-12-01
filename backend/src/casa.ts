@@ -2933,6 +2933,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
             tipos: c.aberta ? [...c.membros.values()].map((m) => m.cat) : [],
             // Só o clima, sem dizer quem está dentro nem o que está acontecendo.
             nivel: nivelPeloCalor(c),
+            // Última mensagem de gente (a Lola não conta): mostra quais estão rolando de verdade.
+            ultimaFala: new Date(c.ultimaFala).toISOString(),
           })),
         };
       }),
@@ -4852,9 +4854,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!REACOES_DA_CASA.includes(emoji) || !msg || msg.tipo === 'sistema') { res.status(400).json({ error: 'reacao' }); return; }
     msg.reacoes ??= {};
     const lista = msg.reacoes[emoji] ?? [];
-    msg.reacoes[emoji] = lista.includes(m.idPublico) ? lista.filter((x) => x !== m.idPublico) : [...lista, m.idPublico];
+    const adicionou = !lista.includes(m.idPublico);
+    msg.reacoes[emoji] = adicionou ? [...lista, m.idPublico] : lista.filter((x) => x !== m.idPublico);
     if (msg.reacoes[emoji].length === 0) delete msg.reacoes[emoji];
-    for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.reacao', { cabineId: c.id, mensagemId: msg.id, reacoes: msg.reacoes });
+    // "de" e "adicionou": a Casa marca a cabine com 🔴 para quem está em outra cabine.
+    for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.reacao', { cabineId: c.id, mensagemId: msg.id, reacoes: msg.reacoes, de: m.idPublico, adicionou });
     res.json({ ok: true, reacoes: msg.reacoes });
   });
 
@@ -4979,7 +4983,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     pescoco: { etapa: 0, calor: 6, texto: '😮‍💨 {eu} mordeu o pescoço de {alvo} e sussurrou uma safadeza no ouvido' },
     mao: { etapa: 0, calor: 7, texto: '🤚 {eu} passou a mão no corpo inteiro de {alvo}, sem pressa' },
     roupa: { etapa: 0, calor: 9, texto: '👙 {eu} tirou a roupa de {alvo} peça por peça' },
-    colo: { etapa: 1, calor: 10, texto: '🍑 {eu} sentou no colo de {alvo} e rebolou devagar' },
+    colo: { etapa: 1, calor: 10, texto: '🍑 {eu} sentou gostoso em {alvo} e rebolou devagar' },
     tocar: { etapa: 1, calor: 11, texto: '🤤 {eu} tocou {alvo} bem onde mais gosta, até arrepiar' },
     chupar: { etapa: 1, calor: 13, texto: '👅 {eu} caiu de boca em {alvo} e não parou mais' },
     chupar_buceta: { etapa: 1, calor: 14, texto: '👅 {eu} chupou a buceta de {alvo} devagar, até as pernas tremerem' },
@@ -5018,6 +5022,26 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     mc_da_pro_marido: { etapa: 2, calor: 16, quem: 'mulher', alvo: 'casal', efeito: 'cavalgar', texto: '🔥 {eu} está dando pro marido de {alvo} e beijando a esposa' },
     cm_marido_come: { etapa: 2, calor: 16, quem: 'casal', alvo: 'mulher', efeito: 'quatro', texto: '🔥 O marido de {eu} está comendo {alvo} enquanto ela beija a esposa' },
     cm_vice_versa: { etapa: 2, calor: 16, quem: 'casal', alvo: 'mulher', efeito: 'chupar_buceta', texto: '🔄 Agora é a esposa de {eu} por cima de {alvo}, e o marido assistindo 😈' },
+    // Pedidos do dono (30/11/2026): mais cenas de casal + solteira e casal + solteiro.
+    mc_duas_chupam: { etapa: 1, calor: 14, quem: 'mulher', alvo: 'casal', efeito: 'chupar_pica', texto: '🍆 {eu} e a esposa de {alvo} de joelhos, as duas chupando o pau do marido juntas' },
+    cm_duas_chupam: { etapa: 1, calor: 14, quem: 'casal', alvo: 'mulher', efeito: 'chupar_pica', texto: '🍆 A esposa de {eu} e {alvo} de joelhos, as duas chupando o pau do marido juntas' },
+    mc_marido_reveza: { etapa: 2, calor: 17, quem: 'mulher', alvo: 'casal', efeito: 'quatro', texto: '🔄 O marido de {alvo} mete na esposa, tira e mete em {eu}, revezando as duas' },
+    cm_marido_reveza: { etapa: 2, calor: 17, quem: 'casal', alvo: 'mulher', efeito: 'quatro', texto: '🔄 O marido de {eu} mete na esposa, tira e mete em {alvo}, revezando as duas' },
+    mc_mete_e_chupa: { etapa: 2, calor: 16, quem: 'mulher', alvo: 'casal', efeito: 'chupar_buceta', texto: '🔥 O marido de {alvo} está metendo na esposa enquanto ela chupa {eu}' },
+    cm_mete_e_chupa: { etapa: 2, calor: 16, quem: 'casal', alvo: 'mulher', efeito: 'chupar_buceta', texto: '🔥 O marido de {eu} está metendo na esposa enquanto ela chupa {alvo}' },
+    hc_mete_e_chupa: { etapa: 2, calor: 16, quem: 'homem', alvo: 'casal', efeito: 'chupar_pica', texto: '🔥 O marido de {alvo} está metendo na esposa enquanto ela chupa {eu}' },
+    ch_mete_e_chupa: { etapa: 2, calor: 16, quem: 'casal', alvo: 'homem', efeito: 'chupar_pica', texto: '🔥 O marido de {eu} está metendo na esposa enquanto ela chupa {alvo}' },
+    hc_da_e_chupa: { etapa: 2, calor: 17, quem: 'homem', alvo: 'casal', efeito: 'quatro', texto: '😈 A esposa de {alvo} está dando pra {eu} e chupando o marido ao mesmo tempo' },
+    ch_da_e_chupa: { etapa: 2, calor: 17, quem: 'casal', alvo: 'homem', efeito: 'quatro', texto: '😈 A esposa de {eu} está dando pra {alvo} e chupando o marido ao mesmo tempo' },
+    hc_olha_amor: { etapa: 2, calor: 16, quem: 'homem', alvo: 'casal', efeito: 'cavalgar', texto: '👀 {eu} está comendo a esposa de {alvo} e ela provoca o marido: "olha, amor…"' },
+    hc_esposa_quatro: { etapa: 2, calor: 16, quem: 'homem', alvo: 'casal', efeito: 'quatro', texto: '🍑 A esposa de {alvo} ficou de quatro pra {eu}, com o marido olhando' },
+    ch_esposa_quatro: { etapa: 2, calor: 16, quem: 'casal', alvo: 'homem', efeito: 'quatro', texto: '🍑 A esposa de {eu} ficou de quatro pra {alvo}, com o marido olhando' },
+  };
+  // Ações que dependem do corpo de quem recebe (30/11/2026: "mulher não tem pica").
+  // Casal tem os dois; "outros" (trans, CD…) fica liberado.
+  const PRECISA_DO_ALVO: Record<string, Categoria[]> = {
+    chupar_pica: ['homem', 'casal', 'outros'],
+    chupar_buceta: ['mulher', 'casal', 'outros'],
   };
   app.post('/api/casa/cabine/:id/acao', deps.requireAuth, async (req, res) => {
     const c = cabineDe(req);
@@ -5032,6 +5056,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const alvo = outros.find((m) => m.idPublico === String((req.body as any)?.alvo || '')) ?? (outros.length === 1 ? outros[0] : undefined);
     if (!alvo) { res.status(400).json({ error: 'alvo', message: 'Escolha com quem.' }); return; }
     if (cena && (cena.quem !== eu.cat || cena.alvo !== alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa cena não combina com quem está na cabine.' }); return; }
+    if (!cena && PRECISA_DO_ALVO[id] && !PRECISA_DO_ALVO[id].includes(alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa ação não combina com essa pessoa.' }); return; }
     // Nível: a Lola libera conforme o clima; e preliminares/transa pedem que todos topem.
     if (acao.etapa > nivelPeloCalor(c)) { res.status(409).json({ error: 'cedo', message: 'A Lola ainda não liberou esse nível: esquentem a conversa 😈' }); return; }
     if (acao.etapa >= 1 && !c.quente) { res.status(409).json({ error: 'fria', message: 'Para liberar, todos aqui dentro tocam em "Liberar" 🔥' }); return; }
@@ -5139,7 +5164,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   // Cabines fechadas com conversa rolando, para quem está fora pedir para entrar.
   // Só os tipos de perfil aparecem (nada de nome ou foto de quem está dentro).
   const cabinesFechadasPara = async (userId: string, cat: Categoria | undefined) => {
-    const lista: Array<{ id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean }> = [];
+    const lista: Array<{ id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean; nivel: number; ultimaFala: string }> = [];
     for (const c of cabines.values()) {
       if (c.aberta || c.semPedidos || c.membros.has(userId) || c.membros.size < 2 || c.membros.size >= MAX_NA_CABINE) continue;
       if (Date.now() - c.ultimaFala > CABINE_CONVERSANDO_MS) continue;
@@ -5151,9 +5176,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       lista.push({
         id: c.id, sala: s.id, salaNome: s.nome, salaEmoji: s.emoji,
         tipos: [...c.membros.values()].map((m) => m.cat), desde: new Date(c.criadaEm).toISOString(), pedi: c.entradas.has(userId),
+        nivel: nivelPeloCalor(c), ultimaFala: new Date(c.ultimaFala).toISOString(),
       });
     }
-    return lista.sort((a, b) => b.tipos.length - a.tipos.length).slice(0, 12);
+    // As mais quentes primeiro; no mesmo clima, a que falou por último (30/11/2026).
+    return lista.sort((a, b) => b.nivel - a.nivel || b.ultimaFala.localeCompare(a.ultimaFala)).slice(0, 12);
   };
 
   // Quem está dentro convida alguém da sala: os outros de dentro aprovam e o convidado aceita.

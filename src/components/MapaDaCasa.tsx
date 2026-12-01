@@ -11,7 +11,7 @@ import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
  */
 type Cat = 'casal' | 'mulher' | 'homem' | 'outros';
 /** nivel: 0 conversando, 1 preliminares, 2 pegando fogo (sem dizer quem está dentro). */
-export type CabineDoMapa = { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: Cat[]; nivel?: number };
+export type CabineDoMapa = { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: Cat[]; nivel?: number; ultimaFala?: string };
 /** Quem está na sala, com foto (só para quem pode falar na Casa). destaque = o mais ativo agora. */
 export type PessoaDoMapa = {
   id: string; nome: string; avatar: string | null; cat: Cat; destaque?: boolean;

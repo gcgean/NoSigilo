@@ -1194,9 +1194,16 @@ export default function Casa() {
       if (!minha || !contaComoNovaNaCabine(d.msg, minha.eu)) return;
       setNaoLidasCabine((n) => ({ ...n, [d.cabineId]: (n[d.cabineId] ?? 0) + 1 }));
     };
+    // Reação nova de outra pessoa numa cabine que não está na tela também conta como novidade.
+    const aoReacao = (d: { cabineId: string; de?: string; adicionou?: boolean }) => {
+      if (!d.adicionou || cabineAbertaRef.current?.id === d.cabineId) return;
+      const minha = dadosCabinesRef.current[d.cabineId];
+      if (!minha || !d.de || d.de === minha.eu) return;
+      setNaoLidasCabine((n) => ({ ...n, [d.cabineId]: (n[d.cabineId] ?? 0) + 1 }));
+    };
     const aoFechou = (d: { cabineId: string }) => tirarCabine(d.cabineId);
-    on('casa.cabine.estado', aoEstado); on('casa.cabine.mensagem', aoMensagem); on('casa.cabine.fechou', aoFechou);
-    return () => { off('casa.cabine.estado', aoEstado); off('casa.cabine.mensagem', aoMensagem); off('casa.cabine.fechou', aoFechou); };
+    on('casa.cabine.estado', aoEstado); on('casa.cabine.mensagem', aoMensagem); on('casa.cabine.reacao', aoReacao); on('casa.cabine.fechou', aoFechou);
+    return () => { off('casa.cabine.estado', aoEstado); off('casa.cabine.mensagem', aoMensagem); off('casa.cabine.reacao', aoReacao); off('casa.cabine.fechou', aoFechou); };
   }, [on, off, guardarCabine, tirarCabine]);
   useEffect(() => {
     const id = cabineAberta?.id;
@@ -2111,6 +2118,7 @@ export default function Casa() {
           // O convite só alcança quem está na sala onde a cabine nasceu.
           convidaveis={dadosCabines[cabineAberta.id]?.salaId && dadosCabines[cabineAberta.id].salaId !== estado.sala.id ? [] : estado.presentes}
           outrasCabines={minhasCabines.filter((id) => id !== cabineAberta.id).map((id) => ({
+            novas: naoLidasCabine[id] ?? 0,
             id, nomes: (dadosCabines[id]?.membros ?? []).filter((m) => m.id !== dadosCabines[id]?.eu).map((m) => m.nome).join(', ') || 'cabine',
           }))}
           onTrocar={(id) => setCabineAberta({ id, modo: 'membro' })}
