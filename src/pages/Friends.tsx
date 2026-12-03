@@ -205,7 +205,7 @@ export default function FriendsPage() {
         </div>
 
         {/* Bottom info */}
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 p-3">
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 p-3 [@media(hover:none)]:pr-24">
           <h3 className="truncate text-[0.95rem] font-semibold leading-tight text-white">
             {friend.name}{age ? `, ${age}` : ''}
           </h3>
@@ -218,6 +218,17 @@ export default function FriendsPage() {
             </div>
           )}
         </div>
+
+        {/* Celular/tablet (sem mouse): o overlay abaixo só aparece no hover,
+            então o "Remover" ficava escondido. Aqui ele fica sempre visível. */}
+        <button
+          type="button"
+          aria-label={`Remover ${friend.name} dos amigos`}
+          onClick={() => handleRemoveFriend(friend.id, friend.name)}
+          className="absolute bottom-2.5 right-2.5 z-10 hidden items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-md active:bg-black/75 [@media(hover:none)]:flex"
+        >
+          <UserX className="h-3.5 w-3.5" /> Remover
+        </button>
 
         {/* Hover overlay with actions */}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 opacity-0 transition-opacity group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto">

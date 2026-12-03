@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState, useRef, useCallback, Suspense, lazy } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { textoDistancia } from '@/utils/distancia';
-import { ArrowLeft, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -372,6 +372,8 @@ export default function Chat() {
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [confirmDeleteConv, setConfirmDeleteConv] = useState(false);
+  const [confirmBlockConv, setConfirmBlockConv] = useState(false);
+  const [bloqueando, setBloqueando] = useState(false);
   // Long-press menu na lista de conversas
   const [convListMenu, setConvListMenu] = useState<{ id: string; name: string } | null>(null);
   const convLongPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1363,6 +1365,26 @@ export default function Chat() {
     }
   };
 
+  // Bloquear pelo chat (opção discreta no menu ⋮): a pessoa não é avisada,
+  // não consegue mais mandar mensagem nem ver o perfil, e a conversa some.
+  const handleBlockFromChat = async () => {
+    const alvo = conversations.find(c => c.id === selectedChat)?.user;
+    if (!selectedChat || !alvo?.id || bloqueando) return;
+    setBloqueando(true);
+    try {
+      await usersService.blockUser(alvo.id);
+      setConversations(prev => prev.filter(c => c.id !== selectedChat));
+      setSelectedChat(null);
+      setMessages([]);
+      setConfirmBlockConv(false);
+      toast({ title: 'Perfil bloqueado', description: `${alvo.name} não pode mais te mandar mensagens. A pessoa não é avisada.` });
+    } catch {
+      toast({ title: 'Não foi possível bloquear agora', description: 'Tente de novo em instantes.', variant: 'destructive' });
+    } finally {
+      setBloqueando(false);
+    }
+  };
+
   // Long-press handlers para a lista de conversas
   const startConvLongPress = (conv: Conversation) => {
     convLongPressFired.current = false;
@@ -1973,6 +1995,10 @@ export default function Chat() {
                   <DropdownMenuItem onClick={() => void handleMarkConversationUnread()}>
                     <Mail className="w-4 h-4 mr-2" />
                     Marcar como não lida
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setConfirmBlockConv(true)}>
+                    <Ban className="w-4 h-4 mr-2" />
+                    Bloquear perfil
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
@@ -2946,6 +2972,30 @@ export default function Chat() {
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirmDeleteConv(false)}>Cancelar</Button>
               <Button variant="destructive" onClick={() => void handleDeleteConversation()}>Apagar</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmar bloqueio — mesmo overlay customizado (sem Radix Dialog) */}
+      {confirmBlockConv && (
+        <div
+          className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setConfirmBlockConv(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-border bg-background p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-base font-semibold">Bloquear {activeConversation?.user.name}?</h3>
+              <p className="text-sm text-muted-foreground">
+                Esse perfil não vai mais conseguir te mandar mensagens nem ver o seu perfil, e a conversa sai da sua lista. A pessoa não é avisada. Dá para desbloquear depois pelo perfil dela.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmBlockConv(false)}>Cancelar</Button>
+              <Button variant="destructive" disabled={bloqueando} onClick={() => void handleBlockFromChat()}>Bloquear</Button>
             </div>
           </div>
         </div>
