@@ -89,6 +89,7 @@ Match
 Radar (Premium)
 - Avisa quem está numa cidade que você vai estar ou está: escolhe cidade, mensagem (até 200 caracteres), para quais perfis (mulheres, homens, casais ou todos), raio de 5 a 100 km e duração de 1 a 72 horas. Pode ser anônimo.
 - Tem limite de uso por dia e por semana. Quem recebe pode entrar em contato pelo próprio Radar.
+- Para evitar spam: cada Radar chega no máximo às 300 pessoas mais perto; cada pessoa recebe no máximo 1 aviso de Radar por dia; o aviso de quem a pessoa não conhece cai em "Pedidos de contato" no Chat. Quem não quer receber nenhum desliga em Configurações › Privacidade › "Receber avisos do Radar".
 
 Stories
 - Assistir: os stories vêm separados por perfil (as barrinhas do topo são só da pessoa atual). Tocar no lado direito avança, no esquerdo volta; deslizar para o lado pula para o próximo perfil; deslizar para baixo fecha; segurar o dedo pausa. Começa sempre no primeiro story que a pessoa ainda não viu. No computador: setas, espaço pausa e Esc fecha.

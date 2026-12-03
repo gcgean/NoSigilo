@@ -163,6 +163,7 @@ export type PublicUser = {
   contactProfileTypes?: string[];
   pedidosContato?: boolean;
   pedidosDireto?: string[];
+  radarRecebe?: boolean;
   partnerName?: string | null;
   partnerSexualOrientation?: string | null;
   partnerEthnicity?: string | null;
@@ -271,6 +272,13 @@ function configureWebPush(env: Env) {
 
 const PROFILE_VISIT_NOTIFICATION_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const RADAR_AVISO_INTERVALO_MS = 6 * 60 * 60 * 1000;
+// Radar sem spam (03/12/2026, pedido do dono): um aviso chegava a até 2.850
+// pessoas numa hora e era a maior fonte de denúncias de spam. Agora cada aviso
+// chega no máximo às RADAR_MAX_DESTINATARIOS pessoas mais perto, cada pessoa
+// recebe no máximo 1 aviso de Radar a cada 24 h, o aviso de desconhecido cai em
+// "Pedidos de contato" e dá para desligar em Configurações › Privacidade.
+const RADAR_MAX_DESTINATARIOS = 300;
+const RADAR_INTERVALO_RECEBER_MS = 24 * 60 * 60 * 1000;
 
 function addMinutesIso(iso: string, minutes: number) {
   const d = new Date(iso);
@@ -2547,6 +2555,21 @@ async function donoQuerSaberDe(db: DbHandle, autorId: string, donoId: string): P
   return !!amigo;
 }
 
+// Radar: só vai direto para Conversas se já há conversa liberada, curtida de
+// quem recebe ou amizade. O resto vira pedido de contato.
+async function radarViraPedido(db: DbHandle, fromUserId: string, toUserId: string): Promise<boolean> {
+  if (await conversaLiberadaEntre(db, fromUserId, toUserId)) return false;
+  const curtiu = await queryOne(db, "SELECT 1 AS x FROM likes WHERE user_id = ? AND target_type = 'user' AND target_id = ? LIMIT 1", [toUserId, fromUserId]);
+  if (curtiu) return false;
+  const amigo = await queryOne(
+    db,
+    `SELECT 1 AS x FROM friend_requests WHERE status = 'accepted'
+       AND ((from_user_id = ? AND to_user_id = ?) OR (from_user_id = ? AND to_user_id = ?)) LIMIT 1`,
+    [fromUserId, toUserId, toUserId, fromUserId]
+  );
+  return !amigo;
+}
+
 // Boas-vindas da aba "Na região" para quem não procura o tipo de quem manda.
 async function boasVindasViraPedido(db: DbHandle, fromUserId: string, toUserId: string): Promise<boolean> {
   const destino = (await queryOne(db, 'SELECT looking_for_json FROM users WHERE id = ? LIMIT 1', [toUserId])) as any;
@@ -2794,6 +2817,7 @@ function rowToPublicUser(
     contactProfileTypes: safeJsonParse(row.contact_profile_types_json) ?? [],
     pedidosContato: configDePedidos(row).ativo,
     pedidosDireto: configDePedidos(row).direto,
+    radarRecebe: row.radar_recebe == null ? true : Number(row.radar_recebe) !== 0,
     createdAt: row.created_at ?? null,
     lastSeenAt: row.last_seen_at ?? null,
     isOnline: isOnline ?? false,
@@ -12136,6 +12160,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         allowMessages: z.enum(['everyone', 'matches', 'friends', 'nobody']).optional().nullable(),
         pedidosContato: z.boolean().optional().nullable(),
         pedidosDireto: z.array(z.enum(CATEGORIAS_PEDIDO)).max(4).optional().nullable(),
+        radarRecebe: z.boolean().optional().nullable(),
         blockOutsidePrefs: z.boolean().optional().nullable(),
         contactProfileTypes: z.array(z.enum(CONTACT_PROFILE_TYPES)).max(8).optional(),
         notificationVisits: z.boolean().optional().nullable(),
@@ -12315,6 +12340,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     if ('pedidosContato' in data) {
       setParts.push('pedidos_contato = ?');
       values.push(data.pedidosContato == null ? null : data.pedidosContato ? 'on' : 'off');
+    }
+    if ('radarRecebe' in data) {
+      setParts.push('radar_recebe = ?');
+      values.push(data.radarRecebe === false ? 0 : 1);
     }
     if ('pedidosDireto' in data) {
       setParts.push('pedidos_direto_json = ?');
@@ -15582,14 +15611,23 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
 
     const possibleRecipients = (await queryAll(
       db,
-      `SELECT id, name, gender, city, state, lat, lon, looking_for_json
+      `SELECT id, name, gender, city, state, lat, lon, looking_for_json, radar_recebe
        FROM users
-       WHERE id != ?`,
+       WHERE id != ? AND COALESCE(is_banned, 0) = 0 AND COALESCE(is_deactivated, 0) = 0`,
       [req.auth!.userId]
     )) as any[];
+    // Mais perto primeiro (sem GPS = mesma cidade, vai para o fim da fila).
+    const distanciaRadar = (c: any) =>
+      radarLat !== null && radarLon !== null && c.lat != null && c.lon != null
+        ? haversineKm({ lat: radarLat, lon: radarLon }, { lat: Number(c.lat), lon: Number(c.lon) })
+        : Number.POSITIVE_INFINITY;
+    possibleRecipients.sort((a, b) => distanciaRadar(a) - distanciaRadar(b));
+    const desdeRadarRecebido = new Date(Date.now() - RADAR_INTERVALO_RECEBER_MS).toISOString();
 
     let deliveredCount = 0;
     for (const candidate of possibleRecipients) {
+      if (deliveredCount >= RADAR_MAX_DESTINATARIOS) break;
+      if (candidate.radar_recebe != null && Number(candidate.radar_recebe) === 0) continue;
       if (!radarTargetsUser(normalizedTargetGender, candidate.gender ?? null)) continue;
       if (parsed.data.showOnlyOnline && presence?.isOnline && !presence.isOnline(String(candidate.id))) continue;
 
@@ -15619,6 +15657,15 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         [id, String(candidate.id)]
       );
       if (existingDelivery) continue;
+      // Bloqueio vale para tudo, inclusive Radar.
+      if (await isUserBlocked({ db }, { viewerId: req.auth!.userId, targetId: String(candidate.id) })) continue;
+      // No máximo 1 aviso de Radar por pessoa a cada 24 h (de qualquer remetente).
+      const recebeuRadarHoje = await queryOne(
+        db,
+        'SELECT 1 AS x FROM radar_broadcast_views WHERE viewer_user_id = ? AND delivered_at > ? LIMIT 1',
+        [String(candidate.id), desdeRadarRecebido]
+      );
+      if (recebeuRadarHoje) continue;
 
       const viewId = randomUUID();
       await run(
@@ -15633,6 +15680,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         const conversationId = randomUUID();
         await run(db, 'INSERT INTO conversations (id, user_a_id, user_b_id, created_at) VALUES (?, ?, ?, ?)', [conversationId, pair[0], pair[1], nowIso()]);
         conversation = { id: conversationId };
+      }
+      // Aviso de Radar de quem a pessoa não conhece cai em "Pedidos de contato",
+      // mesmo para quem deixa certos tipos entrarem direto.
+      if (await radarViraPedido(db, req.auth!.userId, String(candidate.id))) {
+        await run(db, 'UPDATE conversations SET pedido_para = ? WHERE id = ? AND pedido_para IS NULL', [String(candidate.id), String(conversation.id)]);
       }
       const messageId = randomUUID();
       const messageCreatedAt = nowIso();

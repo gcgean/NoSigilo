@@ -209,6 +209,7 @@ export default function Settings() {
     // Pedidos de contato: ligado por padrão, sem tipos liberados automaticamente.
     pedidosContato: (user as any)?.pedidosContato ?? true,
     pedidosDireto: ((user as any)?.pedidosDireto ?? []) as string[],
+    radarRecebe: (user as any)?.radarRecebe ?? true,
   });
 
   const [notifications, setNotifications] = useState({
@@ -336,6 +337,7 @@ export default function Settings() {
         contactProfileTypes: privacy.contactProfileTypes,
         pedidosContato: privacy.pedidosContato,
         pedidosDireto: privacy.pedidosDireto,
+        radarRecebe: privacy.radarRecebe,
       };
 
       if (privacy.blockOutsidePrefs && !privacy.contactProfileTypes.length) {
@@ -1642,6 +1644,20 @@ export default function Settings() {
               onEnabledChange={(enabled) => setPrivacy({ ...privacy, blockOutsidePrefs: enabled })}
               onSelectionChange={(selected) => setPrivacy({ ...privacy, contactProfileTypes: selected })}
             />
+
+            {/* Avisos do Radar: dá para não receber nenhum. */}
+            <div className="flex items-start justify-between gap-4 pt-2 border-t border-border/50">
+              <div>
+                <p className="font-medium">Receber avisos do Radar</p>
+                <SaibaMais resumo="Mensagens de quem ativou o Radar perto de você.">
+                  Quando alguém perto de você ativa o Radar, o aviso chega como pedido de contato no Chat (no máximo 1 por dia). Desligando, você não recebe mais nenhum.
+                </SaibaMais>
+              </div>
+              <Switch
+                checked={privacy.radarRecebe}
+                onCheckedChange={(v) => setPrivacy({ ...privacy, radarRecebe: v })}
+              />
+            </div>
 
             {/* Pedidos de contato: quem não é dos tipos marcados cai em "Pedidos". */}
             <div className="space-y-3 pt-2 border-t border-border/50">

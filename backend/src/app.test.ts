@@ -2312,6 +2312,31 @@ describe('nosigilo backend', () => {
     expect(
       mine.body.myBroadcasts[0].deliveries.some((entry: any) => entry.viewer.name === 'Viewer Radar' && !!entry.viewedAt && !!entry.contactedAt)
     ).toBe(true);
+
+    // Radar sem spam: cada pessoa recebe no máximo 1 aviso de Radar a cada 24 h,
+    // e quem desliga "Receber avisos do Radar" não recebe nenhum.
+    const outro = await registerInvitedUser(ctx, sponsorToken, {
+      name: 'Casal Radar Dois', email: 'radar-casal2@example.com', password: 'senha123',
+      gender: 'Casal (Ele/Ela)', city: 'Fortaleza', state: 'CE',
+    });
+    const optOut = await registerInvitedUser(ctx, sponsorToken, {
+      name: 'Sem Radar', email: 'radar-off@example.com', password: 'senha123',
+      gender: 'Homem', city: 'Fortaleza', state: 'CE',
+    });
+    await request(ctx.app).put('/api/profile').set('Authorization', `Bearer ${optOut.token}`).send({ radarRecebe: false }).expect(200);
+    const off = (await queryOne(ctx.db, 'SELECT radar_recebe FROM users WHERE id = ?', [optOut.user.id])) as any;
+    expect(Number(off?.radar_recebe)).toBe(0);
+    await request(ctx.app).post('/api/radar').set('Authorization', `Bearer ${outro.token}`).send({
+      city: 'Fortaleza', state: 'CE', message: 'Segundo radar do dia na cidade.', targetGender: ['male'],
+      radius: 25, durationHours: 1, isAnonymous: false, showOnlyOnline: false,
+    }).expect(200);
+    const entregas = (await queryAll(
+      ctx.db,
+      `SELECT v.viewer_user_id FROM radar_broadcast_views v JOIN radar_broadcasts b ON b.id = v.broadcast_id WHERE b.user_id = ?`,
+      [outro.user.id]
+    )) as any[];
+    expect(entregas.some((e) => e.viewer_user_id === viewer.user.id)).toBe(false);
+    expect(entregas.some((e) => e.viewer_user_id === optOut.user.id)).toBe(false);
   });
 
   it('returns radar highlights for nearby compatible users without needing to open the radar page', async () => {
