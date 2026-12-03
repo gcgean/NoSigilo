@@ -455,7 +455,9 @@ export const profileService = {
         headers: { 'Content-Type': 'multipart/form-data' },
         maxContentLength: Infinity,
         maxBodyLength: Infinity,
-        timeout: 10 * 60 * 1000,
+        // 15 min, igual ao servidor e ao nginx (03/12/2026: vídeo grande em
+        // internet lenta era cortado aos 5 min no servidor e a pessoa via "Erro").
+        timeout: 15 * 60 * 1000,
         onUploadProgress: (e) => {
           if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100));
         },
@@ -464,6 +466,11 @@ export const profileService = {
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 413) {
         throw new Error('O arquivo passou do limite de envio (500 MB). Grave em qualidade menor (720p) ou corte o vídeo e tente de novo.');
+      }
+      // Envio que demorou demais (internet lenta) ou caiu no meio do caminho.
+      if (axios.isAxiosError(error) && (error.response?.status === 408 || error.code === 'ECONNABORTED'
+        || (error.response?.status === 400 && !error.response?.data && rotaDoEnvio.startsWith('https://upload.')))) {
+        throw new Error('O vídeo é grande e o envio demorou demais. Conecte no Wi-Fi ou grave em qualidade menor (720p) e tente de novo.');
       }
       if (axios.isAxiosError(error) && !error.response && rotaDoEnvio.startsWith('https://upload.')) {
         throw new Error('Não conseguimos enviar esse vídeo grande agora. Tente um vídeo de até 90 MB (grave em 720p) ou tente de novo em alguns minutos.');

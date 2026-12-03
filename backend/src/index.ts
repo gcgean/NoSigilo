@@ -684,6 +684,14 @@ async function main() {
     });
   });
 
+  // O Node 18 corta qualquer requisição que leve mais de 5 min (requestTimeout
+  // padrão) com 408. O envio de vídeo vai direto pelo upload.nosigilo.net sem
+  // buffer no nginx (que espera até 15 min), então quem tem internet lenta no
+  // celular via "Erro" ao postar vídeo: 03/12/2026, kasal_furacao, 408 aos 5 min.
+  // Igual ao nginx: 15 min.
+  httpServer.requestTimeout = 15 * 60_000;
+  httpServer.headersTimeout = 60_000;
+
   httpServer.listen(env.PORT, () => {
     console.log(`nosigilo-backend listening on http://localhost:${env.PORT}`);
   });
