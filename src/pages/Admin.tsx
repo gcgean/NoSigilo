@@ -2391,7 +2391,7 @@ export default function Admin() {
                             <p className="text-[11px] text-muted-foreground">Realizado até agora ({daysElapsed}/{daysInMonth} dias)</p>
                             <p className="text-sm font-bold text-success">{brl(realizadoCents)}</p>
                             {a.tokens && (
-                              <p className="text-[10px] text-muted-foreground">{brl(current.revenueCents)} assinaturas{current.cardRevenueCents ? <> (<span className="text-sky-600 dark:text-sky-400">{brl(current.cardRevenueCents)} no cartão</span>)</> : null} + <span className="text-amber-500">{brl(tokensMesCents)} tokens</span></p>
+                              <p className="text-[10px] text-muted-foreground">{brl(current.revenueCents - (current.cardRevenueCents ?? 0))} Pix{current.cardRevenueCents ? <> + <span className="text-sky-600 dark:text-sky-400">{brl(current.cardRevenueCents)} cartão</span></> : null} + <span className="text-amber-500">{brl(tokensMesCents)} tokens</span></p>
                             )}
                           </div>
                           <div className="border-l border-border/40 pl-4">
@@ -2458,8 +2458,10 @@ export default function Admin() {
                             <thead>
                               <tr className="border-b border-border/50 text-left text-xs text-muted-foreground">
                                 <th className="py-2 pr-3">{porDia ? 'Dia' : 'Mês'}</th>
-                                <th className="px-3 py-2 text-right" title="Pix, boleto e cartão somados">Assinaturas</th>
-                                <th className="px-3 py-2 text-right" title="Parte das assinaturas paga no cartão (já somada em Assinaturas)">Cartão</th>
+                                {/* 03/12/2026: antes "Assinaturas" já trazia o cartão dentro e a coluna Cartão
+                                    parecia somar à parte. Agora Pix + Cartão + Tokens = Total. */}
+                                <th className="px-3 py-2 text-right" title="Assinaturas pagas por Pix ou boleto">Pix</th>
+                                <th className="px-3 py-2 text-right" title="Assinaturas pagas no cartão">Cartão</th>
                                 {a.tokens && <th className="px-3 py-2 text-right">Tokens</th>}
                                 {a.tokens && <th className="px-3 py-2 text-right">Total</th>}
                                 <th className="px-3 py-2 text-right">Novos</th>
@@ -2472,7 +2474,7 @@ export default function Admin() {
                               {linhas.map((m) => (
                                 <tr key={m.chave} className="border-b border-border/30">
                                   <td className="py-1.5 pr-3 whitespace-nowrap">{m.rotulo}</td>
-                                  <td className="px-3 py-1.5 text-right font-medium text-success">{brl(m.revenueCents)}</td>
+                                  <td className="px-3 py-1.5 text-right font-medium text-success">{brl(m.revenueCents - (m.cardRevenueCents ?? 0))}</td>
                                   <td className="px-3 py-1.5 text-right text-sky-600 dark:text-sky-400">{m.cardRevenueCents ? brl(m.cardRevenueCents) : '—'}</td>
                                   {a.tokens && <td className="px-3 py-1.5 text-right text-amber-500">{brl(porDia ? tkDia(m.chave) : tkMes(m.chave))}</td>}
                                   {a.tokens && <td className="px-3 py-1.5 text-right font-semibold">{brl(m.revenueCents + (porDia ? tkDia(m.chave) : tkMes(m.chave)))}</td>}
