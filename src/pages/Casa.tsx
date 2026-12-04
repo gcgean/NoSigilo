@@ -1255,8 +1255,10 @@ export default function Casa() {
     } catch (e) { toast({ title: erroDe(e, 'Não foi possível agora.') }); }
   };
 
+  // 04/12/2026: o botão daqui dizia "(teste)" mas abria para todo mundo. Agora é o
+  // teste invisível (só admins veem, ninguém é avisado); abrir para todos fica no Gerenciar.
   const abrirAgora = async (minutos: number) => {
-    try { await apiClient.post('/casa/abrir-agora', { minutos }); await carregar(); }
+    try { await apiClient.post('/casa/abrir-agora', minutos > 0 ? { minutos, teste: true } : { minutos }); await carregar(); }
     catch (e) { toast({ title: erroDe(e, 'Falhou.'), variant: 'destructive' }); }
   };
 
@@ -2469,8 +2471,8 @@ export default function Casa() {
           <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 p-3 text-xs text-white/80">
             <span className="font-semibold">Admin:</span>
             {info.abertaAte
-              ? <>aberta até {new Date(info.abertaAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => void abrirAgora(0)}>Fechar abertura extra</Button></>
-              : <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => void abrirAgora(60)}>Abrir agora por 1h (teste)</Button>}
+              ? <>{info.teste ? '🧪 teste invisível até' : 'aberta até'} {new Date(info.abertaAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => void abrirAgora(0)}>{info.teste ? 'Encerrar teste' : 'Fechar abertura extra'}</Button></>
+              : <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => void abrirAgora(60)}>🧪 Testar sozinho por 1h (invisível)</Button>}
             <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => navigate('/admin?aba=casa')}>⚙️ Gerenciar</Button>
           </div>
         )}
