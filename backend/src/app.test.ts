@@ -752,7 +752,7 @@ describe('nosigilo backend', () => {
     await request(ctx.app).post('/api/verificacao/codigo').set({ Authorization: `Bearer ${u.token}` }).expect(200);
   });
 
-  it('Portugal: só cartão, sem promotor e com ≈ € — Brasil igual a antes', async () => {
+  it('Portugal: cartão e Pix (sem boleto), sem promotor e com ≈ € — Brasil igual a antes', async () => {
     const br = await createBootstrapSponsor(ctx, { email: 'brasil-pt@example.com', name: 'Do Brasil' });
     const pt = await createBootstrapSponsor(ctx, { email: 'portugal-pt@example.com', name: 'De Portugal' });
     const hBr = { Authorization: `Bearer ${br.token}` };
@@ -768,7 +768,7 @@ describe('nosigilo backend', () => {
     const metodosBr = (await request(ctx.app).get('/api/subscriptions/payment-methods').set(hBr).expect(200)).body;
     const metodosPt = (await request(ctx.app).get('/api/subscriptions/payment-methods').set(hPt).expect(200)).body;
     expect(metodosBr.map((m: any) => m.method).sort()).toEqual(['BOLETO', 'CREDIT_CARD', 'PIX']);
-    expect(metodosPt.map((m: any) => m.method)).toEqual(['CREDIT_CARD']);
+    expect(metodosPt.map((m: any) => m.method).sort()).toEqual(['CREDIT_CARD', 'PIX']);
 
     const planosBr = (await request(ctx.app).get('/api/subscriptions/plans').set(hBr).expect(200)).body as any[];
     const planosPt = (await request(ctx.app).get('/api/subscriptions/plans').set(hPt).expect(200)).body as any[];

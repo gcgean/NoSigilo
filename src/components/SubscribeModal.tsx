@@ -487,12 +487,12 @@ export default function SubscribeModal({ open, onClose }: Props) {
                   )}
 
                   {/* Payment method selector */}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={user?.dePortugal ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
                     {([
                       { value: 'CREDIT_CARD' as const, label: 'Cartão', icon: CreditCard },
                       { value: 'PIX' as const, label: 'PIX', icon: QrCode },
                       { value: 'BOLETO' as const, label: 'Boleto', icon: FileText },
-                    ]).filter(({ value }) => !user?.dePortugal || value === 'CREDIT_CARD').map(({ value, label, icon: Icon }) => {
+                    ]).filter(({ value }) => !user?.dePortugal || value !== 'BOLETO').map(({ value, label, icon: Icon }) => {
                       const sel = billingMethod === value;
                       return (
                         <button

@@ -480,8 +480,9 @@ export async function visitasPor(db: DbHandle, coluna: 'device_type' | 'origin_t
 
 // ─── Portugal: preço e pagamento ────────────────────────────────────────────
 // Quem é de Portugal (acesso vindo de Portugal OU UF "PT" no perfil) assina o
-// plano do Hub cujo nome tem "Portugal" (R$ 29,90) e só paga no cartão: Pix
-// exige banco brasileiro e boleto exige CPF. Todo o resto vê os planos de
+// plano do Hub cujo nome tem "Portugal" (R$ 29,90) e paga no cartão ou no Pix
+// (Pix liberado em 04/12/2026, pedido do dono, para quem tem banco brasileiro;
+// sempre no valor de Portugal). Boleto não, porque exige CPF. Todo o resto vê os planos de
 // sempre — o plano de Portugal nunca aparece para o Brasil. Quem já assinava
 // antes do lançamento (lista em system_settings 'portugal_preco_antigo')
 // continua no plano normal.
@@ -11759,10 +11760,6 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const { produtoId, pacotes } = await configTokens();
     const pacote = pacotes.find((p) => p.id === parsed.data.pacote);
     if (!produtoId || !pacote || !shouldUseHubBilling(env)) { res.status(400).json({ error: 'indisponivel', message: 'Compra de tokens indisponível no momento.' }); return; }
-    if (parsed.data.metodo !== 'CREDIT_CARD' && (await situacaoPortugal(db, req, req.auth!.userId)).dePortugal) {
-      res.status(400).json({ error: 'so_cartao', message: 'Em Portugal o pagamento é só no cartão.' });
-      return;
-    }
     const user = (await queryOne(
       db,
       'SELECT id, email, name, billing_document, billing_legal_name, billing_person_type, hub_customer_id, city, state FROM users WHERE id = ? LIMIT 1',
@@ -18750,7 +18747,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   app.get('/api/subscriptions/payment-methods', requireAuth(env, db), async (req, res) => {
     const metodos = await carregarMetodosDePagamento();
     const portugal = await situacaoPortugal(db, req, req.auth!.userId);
-    res.json(portugal.dePortugal ? metodos.filter((m) => m.method === 'CREDIT_CARD') : metodos);
+    res.json(portugal.dePortugal ? metodos.filter((m) => m.method === 'CREDIT_CARD' || m.method === 'PIX') : metodos);
   });
 
   app.get('/api/subscriptions/discount', requireAuth(env, db), (_req, res) => {
@@ -18914,8 +18911,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         res.status(400).json({ error: 'plano_da_regiao', message: 'Esse plano não está disponível para a sua região. Recarregue a página.' });
         return;
       }
-      if (portugal.dePortugal && (parsed.data.billingType || 'PIX') !== 'CREDIT_CARD') {
-        res.status(400).json({ error: 'so_cartao', message: 'Em Portugal o pagamento é só no cartão.' });
+      if (portugal.dePortugal && parsed.data.billingType === 'BOLETO') {
+        res.status(400).json({ error: 'sem_boleto', message: 'Em Portugal o pagamento é no cartão ou no Pix.' });
         return;
       }
 
@@ -25006,6 +25003,21 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
   };
 
+  // Link de renovação vem do e-mail (sem cabeçalho do site): Portugal pela UF.
+  const usaPlanoPortugalPorUf = async (userId: string) => {
+    const u = (await queryOne(db, 'SELECT state FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+    if (String(u?.state || '').trim().toUpperCase() !== 'PT') return false;
+    const antigos = safeJsonParse(await getSystemSetting(db, 'portugal_preco_antigo'));
+    return !(Array.isArray(antigos) && antigos.map(String).includes(userId));
+  };
+  const precoPlanoPortugalCents = async (): Promise<number | null> => {
+    try {
+      const plans = await listHubPlans(getHubConfig(env));
+      const p = plans.find((x) => ehPlanoPortugal(x) && x.isActive !== false && String(x.status) === 'active');
+      return p?.amount ? Number(p.amount) : null;
+    } catch { return null; }
+  };
+
   // Dados para a página /renovar: quem é, até quando vale, preço.
   app.get('/api/public/renovar', async (req, res) => {
     const tk = lerTokenRenovar(req.query.t);
@@ -25017,7 +25029,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       nome: String(u.name || '').split(' ')[0],
       licencaAte: fim,
       ativo: Number(u.is_premium || 0) === 1 && !!fim && new Date(fim).getTime() > Date.now(),
-      precoCents: await precoDoPlanoCents(env),
+      precoCents: (await usaPlanoPortugalPorUf(tk.userId)) ? ((await precoPlanoPortugalCents()) ?? await precoDoPlanoCents(env)) : await precoDoPlanoCents(env),
       podePix: !!u.hub_customer_id,
       tokensCartao: TOKEN_RULES.pagou_cartao.points,
       tokensRenovar: TOKEN_RULES.assinatura_paga.points,
@@ -25048,7 +25060,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     try {
       const hubConfig = getHubConfig(env);
       const plans = await listHubPlans(hubConfig);
-      const plano = planoDoBrasil(plans.filter((p) => p.isActive !== false && String(p.status) === 'active'));
+      const ativos = plans.filter((p) => p.isActive !== false && String(p.status) === 'active');
+      // Quem é de Portugal renova no valor de Portugal (mesma regra do checkout).
+      const plano = (await usaPlanoPortugalPorUf(tk.userId)) ? (ativos.find(ehPlanoPortugal) ?? planoDoBrasil(ativos)) : planoDoBrasil(ativos);
       if (!plano) { res.status(404).json({ error: 'plan_not_found' }); return; }
       const order = await createHubOrder(hubConfig, { customerId, planId: String(plano.id), contractedAmount: Number(plano.amount || 0) });
       const orderId = String(order.id || order.orderId || '');
