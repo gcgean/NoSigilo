@@ -253,7 +253,14 @@ export default function Layout() {
   // Menu de baixo estilo Instagram: encolhe (só ícones, mais estreito) ao rolar
   // para baixo e volta ao rolar para cima ou no topo da página.
   const [menuCompacto, setMenuCompacto] = useState(false);
+  // 04/12/2026: no Safari do iPhone a barra ainda aparecia no meio da tela
+  // (A Casa, lista de cabines). O modo compacto muda a altura da caixa fixa
+  // durante a rolagem com inércia, e é isso que confunde o Safari. No iOS a
+  // barra fica sempre do mesmo tamanho.
+  const iosNoMenu = useMemo(() => typeof navigator !== 'undefined'
+    && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)), []);
   useEffect(() => {
+    if (iosNoMenu) return;
     let ultimoY = window.scrollY;
     const aoRolar = () => {
       const y = window.scrollY;
@@ -265,8 +272,41 @@ export default function Layout() {
     };
     window.addEventListener('scroll', aoRolar, { passive: true });
     return () => window.removeEventListener('scroll', aoRolar);
-  }, []);
+  }, [iosNoMenu]);
   useEffect(() => { setMenuCompacto(false); }, [location.pathname]);
+  // Rede de segurança (iOS): quando a rolagem para, confere se a barra está
+  // mesmo no fim da área visível. Se o Safari a deixou perdida no meio da tela,
+  // tira e põe de volta no próximo quadro, o que o obriga a reposicionar.
+  const menuBaixoRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!iosNoMenu) return;
+    let timer = 0;
+    const conferir = () => {
+      const el = menuBaixoRef.current;
+      const vv = window.visualViewport;
+      if (!el || !vv || vv.scale > 1.05 || el.offsetParent === null) return;
+      const fimVisivel = vv.offsetTop + vv.height;
+      const fimDaBarra = el.getBoundingClientRect().bottom;
+      // Folga: margem de 0.5rem + área segura do iPhone (até ~34px).
+      if (Math.abs(fimVisivel - fimDaBarra) > 60) {
+        el.style.display = 'none';
+        void el.offsetHeight;
+        requestAnimationFrame(() => { el.style.display = ''; });
+      }
+    };
+    const agendar = () => { window.clearTimeout(timer); timer = window.setTimeout(conferir, 180); };
+    window.addEventListener('scroll', agendar, { passive: true });
+    window.addEventListener('touchend', agendar, { passive: true });
+    window.visualViewport?.addEventListener('resize', agendar);
+    const intervalo = window.setInterval(conferir, 2000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(intervalo);
+      window.removeEventListener('scroll', agendar);
+      window.removeEventListener('touchend', agendar);
+      window.visualViewport?.removeEventListener('resize', agendar);
+    };
+  }, [iosNoMenu]);
   const shouldHideMobileNav = (isMobileChatRoute && isChatConvOpen) || isMobileGroupChatRoute || isMobileReelsMaximized || telaComZoom;
 
   // Track when Chat.tsx sets data-chat-open on body (conversation selected on mobile)
@@ -1505,7 +1545,7 @@ export default function Layout() {
       <OnboardingModal />
       <CityRequiredModal />
       <PrimeirosPassos />
-      <nav data-menu-baixo data-compacto={menuCompacto ? '' : undefined} className={cn(
+      <nav ref={menuBaixoRef} data-menu-baixo data-compacto={menuCompacto ? '' : undefined} className={cn(
         // fixed (e não sticky): o sticky depende da altura do container bater
         // com a área visível, e no iOS essa altura muda sozinha conforme a barra
         // do Safari aparece/some — quando não bate, a barra de navegação fica
