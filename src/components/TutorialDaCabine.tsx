@@ -17,13 +17,11 @@ function marcarVisto() {
 
 export type PassoDaCabine = { alvo: string | null; titulo: string; texto: string; precisaAcoes?: boolean };
 
+// 05/12/2026: eram 6 passos, longo demais para quem acabou de entrar. Agora 3, curtos.
 export const PASSOS_DA_CABINE: PassoDaCabine[] = [
-  { alvo: null, titulo: '🚪 Bem-vindo(a) à cabine', texto: 'Aqui é um cantinho só de quem está dentro. Vou te mostrar rapidinho como funciona.' },
-  { alvo: 'conversa', titulo: '💬 Conversem à vontade', texto: 'Escreva aqui embaixo. No 📷 você manda foto ou vídeo (dá para mandar de visualização única).' },
-  { alvo: 'porta', titulo: '👀 Porta aberta ou fechada', texto: 'Porta aberta: quem está na sala pode espiar. Quer privacidade? Toque em "Fechar porta".' },
-  { alvo: 'fogo', titulo: '🔥 Ações', texto: 'Toque no 🔥 para abrir as ações: beijar, tocar, provocar… Cada uma aparece na conversa.', precisaAcoes: true },
-  { alvo: 'tesao', titulo: '🌡️ Tesão da cabine', texto: 'Cada ação sobe o Tesão. Quando esquenta, a Lola libera Preliminares e depois Transa — só se todos aqui dentro toparem.', precisaAcoes: true },
-  { alvo: 'sair', titulo: '↩️ Voltar ou sair', texto: 'A seta volta para a sala sem sair da cabine. O botão do lado de lá sai de vez. Divirtam-se! 😈' },
+  { alvo: 'conversa', titulo: '💬 Só vocês aqui dentro', texto: 'Escreva aqui embaixo. No 📷 vai foto ou vídeo, até de visualização única.' },
+  { alvo: 'fogo', titulo: '🔥 Esquente a cabine', texto: 'No 🔥 tem beijar, provocar… Cada ação sobe o Tesão e libera mais, se todos toparem.', precisaAcoes: true },
+  { alvo: 'porta', titulo: '👀 Porta aberta', texto: 'A sala pode espiar. Quer privacidade? "Fechar porta". A seta ← volta para a sala. 😈' },
 ];
 
 export default function TutorialDaCabine({ onPasso, onFim }: { onPasso?: (p: PassoDaCabine) => void; onFim?: () => void }) {
