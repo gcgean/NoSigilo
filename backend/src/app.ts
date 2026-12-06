@@ -26025,7 +26025,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         // Só a próxima etapa que já venceu (uma por rodada, nunca duas no mesmo dia).
         const etapa = DIAS_DAS_BOAS_VINDAS.findIndex((_, i) => !feitas.has(i));
         if (etapa < 0 || Date.now() < ativadoMs + DIAS_DAS_BOAS_VINDAS[etapa] * 86_400_000) continue;
-        const token = p.token ? encodeURIComponent(String(p.token)) : '';
+        // 05/12/2026: promotor que ainda não gerou link recebia "gere o seu link em
+        // nosigilo.net/promoter" no lugar do link (e o mesmo endereço para A Casa).
+        // Agora o link é criado aqui, igual ao botão do painel.
+        let tokenCru = p.token ? String(p.token) : '';
+        if (!tokenCru) {
+          tokenCru = Array.from({ length: 10 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+          const agoraIso = nowIso();
+          await run(db, 'INSERT INTO invite_links (id, inviter_user_id, invite_token, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [randomUUID(), userId, tokenCru, 'created', agoraIso, agoraIso]);
+        }
+        const token = encodeURIComponent(tokenCru);
         const desde = new Date(Date.now() - 7 * 86_400_000);
         const cliques7d = Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM promoter_link_clicks WHERE inviter_user_id = ? AND dia >= ?', [userId, diaBrasilia(desde)])) as any)?.c || 0);
         const cadastros7d = Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM invite_link_entries e JOIN invite_links l ON l.id = e.invite_link_id WHERE l.inviter_user_id = ? AND e.created_at >= ?', [userId, desde.toISOString()])) as any)?.c || 0);

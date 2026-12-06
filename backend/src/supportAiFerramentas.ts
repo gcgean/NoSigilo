@@ -47,7 +47,7 @@ export const FERRAMENTAS = [
     function: {
       name: 'meus_convites',
       description:
-        'Programa de CONVITES (dias grátis de Premium, não comissão): quantas pessoas se cadastraram pelo convite e em que situação de validação estão (validado, aguardando, expirado ou recusado). Para promotor perguntando de dinheiro/comissão, use minhas_comissoes.',
+        'Programa de CONVITES (dias grátis de Premium, não comissão): quantas pessoas se cadastraram pelo convite e em que situação de validação estão (validado, aguardando, expirado ou recusado). Para promotor perguntando de dinheiro/comissão, use minhas_comissoes. Expirado/aguardando aqui NÃO afeta comissão: se o convidado assinar quando for, o promotor ganha.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
