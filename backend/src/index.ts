@@ -5,7 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { env } from './env.js';
 import { initDb, type DbHandle } from './db.js';
 import { runShowcaseRotation, seedInterestForNewUsers, runShowcaseFeedLikes, runShowcaseStoryEngagement, backfillOrphanShowcaseDMs, runShowcaseProfileLikes } from './showcase.js';
-import { createApp, premiarTopDoDia, ensureAdministrativeAccess, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler } from './app.js';
+import { createApp, premiarTopDoDia, ensureAdministrativeAccess, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler } from './app.js';
 import { seedBrazilianCities, seedPortugalCities } from './seedCities.js';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
@@ -578,6 +578,7 @@ async function main() {
     startRenewalReminderScheduler(db, env); // lembrete de renovação (e-mail + push) 3 dias antes e no dia, 10h (BRT)
     startVisitasRetention(db);
   }
+  startRespondeRapidoScheduler(db); // selo "Responde rápido" real (também no contêiner ponte)
   const httpServer = createServer(app);
   const onlineCounts = new Map<string, number>();
   const io = new SocketIOServer(httpServer, {

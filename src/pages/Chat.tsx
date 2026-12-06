@@ -140,33 +140,82 @@ function formatConvTime(iso?: string | null): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
-function generateIceBreakers(
-  partnerName: string,
-  partnerCity: string | null | undefined,
-  myCity: string | undefined,
-): string[] {
-  const first = partnerName.split(' ')[0];
-  const spicy = [
-    `Oi ${first}! Vi seu perfil e fiquei bem curioso(a)... posso te fazer algumas perguntas? 😏`,
-    `${first}, seu perfil me deixou com bastante vontade de te conhecer melhor 🔥`,
-    `Oi ${first}! Direto ao ponto: gostei muito do que vi e quero saber se a química existe 😈`,
-    `${first}, tenho algumas fantasias que adoraria compartilhar com alguém como você… topa? 🌶️`,
-    `Oi ${first}! Você parece exatamente o tipo de pessoa que eu estava procurando 😍`,
-    `${first}, o que você estaria disposto(a) a experimentar com alguém novo? Pergunto por curiosidade 😏`,
-  ];
-  const suggestions: string[] = [];
-  if (partnerCity && myCity && partnerCity.toLowerCase() === myCity.toLowerCase()) {
-    suggestions.push(`Oi ${first}! Somos da mesma cidade — acho que o destino quis que nos encontrássemos 😏`);
-  } else if (partnerCity) {
-    suggestions.push(`Oi ${first}! ${partnerCity} deve ser uma cidade boa para quem curte aventuras 🔥`);
+// 06/12/2026: as sugestões antigas (longas, "disposto(a)", "Casal, seu perfil…")
+// tinham 12% de resposta contra 19% de um simples "oi". Agora são curtas, naturais,
+// falam com o casal no plural e puxam algo do perfil (cidade, fetiche, intenção).
+const INTENCAO_TEXTO: Record<string, string> = {
+  mesmo_ambiente: 'sexo no mesmo ambiente',
+  exibicionismo: 'exibicionismo',
+  sexo_grupo: 'sexo em grupo',
+  troca_casal: 'troca de casal',
+  menage_f_com_bi: 'ménage',
+  menage_m_sem_bi: 'ménage',
+  menage_f_sem_bi: 'ménage',
+  menage_m_com_bi: 'ménage',
+};
+
+function sortear<T>(lista: T[]): T[] {
+  return [...lista].sort(() => Math.random() - 0.5);
+}
+
+/** "Oi, casal!", "Oi, Carla!" ou só "Oi!" quando o apelido não parece nome. */
+function saudacao(nome: string, ehCasal: boolean): string {
+  if (ehCasal) return 'Oi, casal!';
+  const primeiro = String(nome || '').trim().split(/\s+/)[0] ?? '';
+  const pareceNome = /^[A-Za-zÀ-ÿ]{3,12}$/.test(primeiro) && !/^(casal|sigilo|discreto|safad[oa]|hot|real)$/i.test(primeiro);
+  if (!pareceNome) return 'Oi!';
+  return `Oi, ${primeiro.charAt(0).toUpperCase()}${primeiro.slice(1).toLowerCase()}!`;
+}
+
+function generateIceBreakers(perfil: {
+  nome: string;
+  genero?: string | null;
+  cidade?: string | null;
+  minhaCidade?: string | null;
+  fetiches?: string[] | null;
+  intencoes?: string[] | null;
+}): string[] {
+  const ehCasal = /^casal/i.test(String(perfil.genero ?? ''));
+  const oi = saudacao(perfil.nome, ehCasal);
+  const voce = ehCasal ? 'vocês' : 'você';
+  const h = new Date().getHours();
+  const periodo = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+
+  const doPerfil: string[] = [];
+  const cidade = String(perfil.cidade ?? '').trim();
+  if (cidade && perfil.minhaCidade && cidade.toLowerCase() === String(perfil.minhaCidade).trim().toLowerCase()) {
+    doPerfil.push(`${oi} Também sou de ${cidade} 😏`);
+  } else if (cidade) {
+    doPerfil.push(`${oi} Como tá aí em ${cidade}?`);
   }
-  // fill remaining slots with spicy suggestions (shuffled)
-  const shuffled = spicy.sort(() => Math.random() - 0.5);
-  for (const s of shuffled) {
-    if (suggestions.length >= 4) break;
-    suggestions.push(s);
+  const fetiche = sortear((perfil.fetiches ?? []).filter((f) => typeof f === 'string' && f.length <= 20))[0];
+  if (fetiche) doPerfil.push(`${oi} Vi que ${ehCasal ? 'curtem' : 'curte'} ${fetiche.toLowerCase()} 😈`);
+  const intencao = sortear((perfil.intencoes ?? []).map((i) => INTENCAO_TEXTO[i]).filter(Boolean))[0];
+  if (intencao) doPerfil.push(`${oi} ${ehCasal ? 'Vocês curtem' : 'Curte'} ${intencao}? 🔥`);
+
+  const geral = ehCasal
+    ? [
+        `${oi} Tudo bem com vocês? 😊`,
+        `${oi} Curti o perfil de vocês 🔥`,
+        `${periodo}, casal! Bora conversar? 😏`,
+        `${oi} Gostei das fotos de vocês 😍`,
+        `${oi} O que vocês procuram por aqui?`,
+      ]
+    : [
+        `${oi} Tudo bem? 😊`,
+        `${oi} Curti seu perfil 🔥`,
+        `${periodo}! Bora conversar? 😏`,
+        `${oi} Gostei das suas fotos 😍`,
+        `${oi} O que ${voce} procura por aqui?`,
+      ];
+
+  // Até 2 do perfil (as mais pessoais) e o resto das gerais, sem repetir.
+  const escolhidas = sortear(doPerfil).slice(0, 2);
+  for (const g of sortear(geral)) {
+    if (escolhidas.length >= 4) break;
+    escolhidas.push(g);
   }
-  return suggestions.slice(0, 4);
+  return sortear(escolhidas);
 }
 
 type Message = {
@@ -400,6 +449,9 @@ export default function Chat() {
     isPremium?: boolean;
     followersCount?: number;
     profileVisitsCount?: number;
+    fetiches?: string[] | null;
+    intentions?: string[] | null;
+    badges?: string[] | null;
   };
   const [emptyStateProfile, setEmptyStateProfile] = useState<FichaDoOutro | null>(null);
   const [isFollowingFromChat, setIsFollowingFromChat] = useState(false);
@@ -760,6 +812,19 @@ export default function Chat() {
   useEffect(() => {
     adjustMessageInputHeight();
   }, [message]);
+
+  const sugestoesDaConversa = useMemo(() => {
+    if (!activeConversation) return [];
+    return generateIceBreakers({
+      nome: activeConversation.user.name,
+      genero: emptyStateProfile?.gender ?? activeConversation.user.gender,
+      cidade: emptyStateProfile?.city ?? activeConversation.user.city,
+      minhaCidade: user?.city,
+      fetiches: emptyStateProfile?.fetiches,
+      intencoes: emptyStateProfile?.intentions,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversation?.id, emptyStateProfile, user?.city]);
 
   const unreadConversationsCount = useMemo(() => {
     return conversations.filter(c => !c.pedido && (c.unreadCount || 0) > 0).length;
@@ -2089,6 +2154,12 @@ export default function Chat() {
                       ) : null;
                     })()}
 
+                    {emptyStateProfile?.badges?.includes('quick_reply') ? (
+                      <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-xs font-semibold text-violet-500">
+                        💬 Responde rápido
+                      </span>
+                    ) : null}
+
                     {emptyStateProfile ? (
                       <p className="text-sm text-muted-foreground">
                         {formatStatCount(Number(emptyStateProfile.followersCount || 0))} seguidores
@@ -2140,13 +2211,12 @@ export default function Chat() {
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Toque em uma sugestão ou escreva sua mensagem
                     </p>
+                    <p className="mt-1.5 inline-block rounded-full bg-brand-pink/10 px-3 py-1 text-xs font-medium text-brand-pink">
+                      💡 Mensagem curta ou foto recebe até 2x mais resposta
+                    </p>
                   </div>
                   <div className="flex flex-col gap-2 w-full max-w-sm">
-                    {generateIceBreakers(
-                      activeConversation.user.name,
-                      activeConversation.user.city,
-                      user?.city,
-                    ).map((suggestion) => (
+                    {sugestoesDaConversa.map((suggestion) => (
                       <button
                         key={suggestion}
                         type="button"

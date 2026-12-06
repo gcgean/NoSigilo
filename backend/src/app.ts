@@ -2717,6 +2717,39 @@ function embaixadorOficialVisivel(row: any): boolean {
   return !!row?.embaixador_oficial_em && Number(row?.embaixador_oficial_oculto || 0) !== 1;
 }
 
+// ─── Selo "Responde rápido" (06/12/2026) ─────────────────────────────────────
+// Antes bastava ter mandado 10 mensagens (quem disparava 90 "oi" ganhava o selo).
+// Agora é real: nos últimos 14 dias recebeu 3+ primeiras mensagens e respondeu
+// pelo menos metade em até 2 horas. Só GANHA o selo quem responde; quem não
+// responde fica como sempre esteve (sem selo, sem nenhum aviso negativo).
+// Lista recalculada a cada 30 min em segundo plano (a consulta leva ~3 s).
+const respondeRapido = new Set<string>();
+export async function atualizarRespondeRapido(db: DbHandle) {
+  try {
+    const rows = (await db.queryAll(
+      `WITH f AS (
+         SELECT DISTINCT ON (m.conversation_id) m.conversation_id, m.sender_id, m.created_at::timestamptz AS t
+         FROM messages m WHERE m.created_at::timestamptz > now() - interval '14 days'
+         ORDER BY m.conversation_id, m.created_at),
+       r AS (
+         SELECT CASE WHEN c.user_a_id = f.sender_id THEN c.user_b_id ELSE c.user_a_id END AS dono, f.t,
+           (SELECT min(m.created_at::timestamptz) FROM messages m WHERE m.conversation_id = f.conversation_id AND m.sender_id <> f.sender_id) AS resp
+         FROM f JOIN conversations c ON c.id = f.conversation_id)
+       SELECT dono FROM r GROUP BY dono
+       HAVING count(*) >= 3 AND sum(CASE WHEN resp IS NOT NULL AND resp - t < interval '2 hours' THEN 1 ELSE 0 END) * 2 >= count(*)`,
+      [],
+    )) as Array<{ dono: string }>;
+    respondeRapido.clear();
+    for (const r of rows) if (r?.dono) respondeRapido.add(String(r.dono));
+  } catch {
+    // SQLite (testes) não tem essa sintaxe: sem selo, sem erro.
+  }
+}
+export function startRespondeRapidoScheduler(db: DbHandle) {
+  void atualizarRespondeRapido(db);
+  setInterval(() => { void atualizarRespondeRapido(db); }, 30 * 60 * 1000);
+}
+
 function computeBadges(row: any): string[] {
   const badges: string[] = [];
   const now = Date.now();
@@ -2756,8 +2789,8 @@ function computeBadges(row: any): string[] {
     badges.push('event_goer');
   }
 
-  // 💨 Responde rápido — has sent messages (proxy for responsiveness)
-  if (Number(row.messages_sent_count || 0) >= 10) {
+  // 💬 Responde rápido — respondeu de verdade (ver atualizarRespondeRapido)
+  if (row.id && respondeRapido.has(String(row.id))) {
     badges.push('quick_reply');
   }
 

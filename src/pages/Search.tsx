@@ -598,6 +598,12 @@ export default function SearchPage() {
               💬 Online
             </Badge>
           )}
+          {/* Só aparece em quem responde de verdade (metade das 1ªs mensagens em até 2h). */}
+          {Array.isArray((profile as any).badges) && (profile as any).badges.includes('quick_reply') && (
+            <Badge className="h-5 w-fit gap-0.5 rounded-full bg-violet-500/90 px-2 text-[10px] font-semibold text-white">
+              💬 Responde rápido
+            </Badge>
+          )}
           {isNotLooking && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-zinc-500/80 px-2 text-[10px] font-medium text-white">
               🔒
