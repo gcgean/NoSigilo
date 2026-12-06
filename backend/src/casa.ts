@@ -660,6 +660,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     lembretesFrios: number;
     /** Tesão da cabine (0–100): sobe com as ações e libera a transa a partir de 40. */
     calor: number; liberouTransa: boolean; ultimaAcao: Map<string, number>;
+    /** Última mensagem quente de alguém de dentro (a Lola não interrompe cena rolando). */
+    ultimaFalaQuente?: number;
     /** Quem saiu da Casa (fechou o app) e desde quando (só o 📴 no topo, sem aviso da Lola). */
     ausentes: Map<string, { desde: number; avisado: boolean }>;
     /** "Não aceitar pedidos": some da lista de cabines fechadas e ninguém pede para entrar. */
@@ -785,6 +787,9 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   ];
   const apimentarCabineFria = (c: Cabine, agora: number) => {
     if (c.quente || c.membros.size < 2 || c.lembretesFrios >= 3) return;
+    // 05/12/2026: a cabine "fria" é a do consentimento, não a da conversa. Com a conversa
+    // já pegando fogo, a Lola não interrompe a cena com convite para apimentar.
+    if (c.calor >= 25 || agora - (c.ultimaFalaQuente ?? 0) < 5 * 60_000) return;
     if (agora - c.criadaEm < 3 * 60_000 || agora - c.ultimaProvocacao < 4 * 60_000) return;
     // Alguém fora (📴): não fala sozinha para quem não está vendo.
     if ([...c.membros.keys()].some((id) => c.ausentes.has(id))) return;
@@ -893,7 +898,9 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   // A Lola libera os níveis da cabine conforme o clima: ações e conversa quente sobem o tesão.
   // 25% abre as preliminares; 55%, a transa (e todos de dentro ainda precisam topar).
   const nivelPeloCalor = (c: Cabine) => (c.calor >= 55 ? 2 : c.calor >= 25 ? 1 : 0);
-  const PALAVRAS_QUENTES = /tes[aã]o|gostos|molhad|dur[oa]\b|\bpau\b|pica|buceta|xota|chup|fode|foder|transar|goz|meter|mete\b|peit|bunda|rabo|safad|del[ií]cia|gem[ei]|cavalg|quatro|lamb/i;
+  // 05/12/2026: ampliada com o vocabulário real das cabines (metendo, cuzinho, cabecinha…),
+  // que antes não contava e deixava cabine pegando fogo com Tesão baixo.
+  const PALAVRAS_QUENTES = /tes[aã]o|gostos|molhad|dur[oa]\b|\bpau\b|pica|piroca|\brola\b|caralho|pinto|buceta|xota|xoxota|\bcu\b|cuzinho|cabecinha|chup|\bmam[aeo]|fode|foder|fud|transar|goz|\bmete|\bmerte|enfi[ao]|enfiar|enfiando|\bsent[ae]\b|sentar|sentando|comendo|peit|bunda|rabo|safad|del[ií]cia|gem[ei]|cavalg|quatro|lamb|rebol|punhet|siririca/i;
   const aquecer = (c: Cabine, pontos: number) => {
     c.calor = Math.min(100, c.calor + pontos);
     const nivel = nivelPeloCalor(c);
@@ -4877,7 +4884,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     for (const id of c.membros.keys()) if (id !== userId) avisarSeFora(id, `💬 ${m.nome} falou com você na cabine`, 'Estão te esperando lá dentro. Toque para voltar 😏');
     // Conversa quente sobe o tesão da cabine (é o que a Lola usa para liberar os níveis).
     const antesDoCalor = c.calor;
-    aquecer(c, PALAVRAS_QUENTES.test(texto) ? 5 : 1);
+    const falaQuente = PALAVRAS_QUENTES.test(texto);
+    if (falaQuente) c.ultimaFalaQuente = Date.now();
+    aquecer(c, falaQuente ? 5 : 1);
     if (c.calor !== antesDoCalor) avisarCabine(c);
     moderarDepois(m.nome, texto, 'cabine', contextoDe(c.mensagens, publicada.id));
     res.json({ ok: true });
@@ -5059,7 +5068,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   // Ações da cabine: como numa casa de swing de verdade, do beijo à transa.
   // Etapa 0 sempre; preliminares só com a cabine esquentada (todos toparam);
   // transa quando o tesão da cabine passa de 40.
-  const ACOES_CABINE: Record<string, { etapa: 0 | 1 | 2; calor: number; texto: string }> = {
+  const ACOES_CABINE: Record<string, { etapa: 0 | 1 | 2; calor: number; texto: string; efeito?: string }> = {
     beijo: { etapa: 0, calor: 6, texto: '💋 {eu} puxou {alvo} e deu um beijo molhado, demorado' },
     pescoco: { etapa: 0, calor: 6, texto: '😮‍💨 {eu} mordeu o pescoço de {alvo} e sussurrou uma safadeza no ouvido' },
     mao: { etapa: 0, calor: 7, texto: '🤚 {eu} passou a mão no corpo inteiro de {alvo}, sem pressa' },
@@ -5073,6 +5082,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     quatro: { etapa: 2, calor: 15, texto: '🍑 {eu} e {alvo} foram de quatro, com força' },
     papai: { etapa: 2, calor: 14, texto: '🛏️ {eu} deitou {alvo} na cama e foram no papai e mamãe, olho no olho' },
     gozar: { etapa: 2, calor: 20, texto: '💦 {eu} gozou gostoso com {alvo}' },
+    // 05/12/2026: copiadas do que as pessoas faziam escrevendo nas cabines.
+    cabecinha: { etapa: 1, calor: 11, efeito: 'tocar', texto: '😏 {eu} esfregou só a cabecinha em {alvo}, provocando, sem colocar' },
+    anal: { etapa: 2, calor: 16, efeito: 'quatro', texto: '🍑 {eu} foi no cuzinho de {alvo}, devagarinho no começo e depois com vontade' },
+    devagar: { etapa: 2, calor: 8, efeito: 'papai', texto: '🐢 {eu} diminuiu o ritmo com {alvo}: devagarinho, sentindo cada pedacinho' },
+    forte: { etapa: 2, calor: 12, efeito: 'cavalgar', texto: '⚡ {eu} acelerou com {alvo}: mais forte, mais fundo, sem parar' },
   };
   // Cenas de casa de swing, conforme quem está na cabine (um perfil de casal é o casal todo).
   // quem = categoria de quem age; alvo = categoria do outro; efeito = animação.
@@ -5124,6 +5138,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     chupar_pica: ['homem', 'casal', 'outros'],
     chupar_buceta: ['mulher', 'casal', 'outros'],
   };
+  // Ações que dependem do corpo de quem faz: mulher não "esfrega a cabecinha".
+  const PRECISA_DE_QUEM: Record<string, Categoria[]> = {
+    cabecinha: ['homem', 'casal', 'outros'],
+  };
   app.post('/api/casa/cabine/:id/acao', deps.requireAuth, async (req, res) => {
     const c = cabineDe(req);
     const userId = userDe(req);
@@ -5138,13 +5156,14 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!alvo) { res.status(400).json({ error: 'alvo', message: 'Escolha com quem.' }); return; }
     if (cena && (cena.quem !== eu.cat || cena.alvo !== alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa cena não combina com quem está na cabine.' }); return; }
     if (!cena && PRECISA_DO_ALVO[id] && !PRECISA_DO_ALVO[id].includes(alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa ação não combina com essa pessoa.' }); return; }
+    if (!cena && PRECISA_DE_QUEM[id] && !PRECISA_DE_QUEM[id].includes(eu.cat)) { res.status(400).json({ error: 'cena', message: 'Essa ação não combina com você.' }); return; }
     // Nível: a Lola libera conforme o clima; e preliminares/transa pedem que todos topem.
     if (acao.etapa > nivelPeloCalor(c)) { res.status(409).json({ error: 'cedo', message: 'A Lola ainda não liberou esse nível: esquentem a conversa 😈' }); return; }
     if (acao.etapa >= 1 && !c.quente) { res.status(409).json({ error: 'fria', message: 'Para liberar, todos aqui dentro tocam em "Liberar" 🔥' }); return; }
     if (Date.now() - (c.ultimaAcao.get(userId) ?? 0) < 2500) { res.status(429).json({ error: 'devagar' }); return; }
     c.ultimaAcao.set(userId, Date.now());
     msgCabine(c, {
-      tipo: 'acao', efeito: cena ? cena.efeito : id,
+      tipo: 'acao', efeito: cena ? cena.efeito : (ACOES_CABINE[id]?.efeito ?? id),
       autor: { id: eu.idPublico, nome: eu.nome, avatar: eu.avatar, cat: eu.cat },
       texto: acao.texto.replace('{eu}', eu.nome).replace('{alvo}', alvo.nome),
     });

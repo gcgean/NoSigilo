@@ -45,9 +45,13 @@ const ACOES: { id: string; emoji: string; rotulo: string; etapa: 0 | 1 | 2 }[] =
   { id: 'chupar', emoji: '👅', rotulo: 'Cair de boca', etapa: 1 },
   { id: 'chupar_buceta', emoji: '👅', rotulo: 'Chupar buceta', etapa: 1 },
   { id: 'chupar_pica', emoji: '🍆', rotulo: 'Chupar pica', etapa: 1 },
+  { id: 'cabecinha', emoji: '😏', rotulo: 'Só a cabecinha', etapa: 1 },
   { id: 'cavalgar', emoji: '🔥', rotulo: 'Cavalgar', etapa: 2 },
   { id: 'quatro', emoji: '🍑', rotulo: 'De quatro', etapa: 2 },
   { id: 'papai', emoji: '🛏️', rotulo: 'Papai e mamãe', etapa: 2 },
+  { id: 'anal', emoji: '🍑', rotulo: 'Anal', etapa: 2 },
+  { id: 'devagar', emoji: '🐢', rotulo: 'Mais devagar', etapa: 2 },
+  { id: 'forte', emoji: '⚡', rotulo: 'Mais forte', etapa: 2 },
   { id: 'gozar', emoji: '💦', rotulo: 'Gozar', etapa: 2 },
 ];
 const ETAPAS = ['😏 Esquentando', '🔥 Preliminares', '💦 Transa'];
@@ -96,6 +100,12 @@ const PRECISA_DO_ALVO: Record<string, string[]> = {
   chupar_buceta: ['mulher', 'casal', 'outros'],
 };
 const combinaCom = (acaoId: string, cat?: string) => !cat || !PRECISA_DO_ALVO[acaoId] || PRECISA_DO_ALVO[acaoId].includes(cat);
+// E as que dependem do corpo de quem faz (mulher não "esfrega a cabecinha").
+const PRECISA_DE_QUEM: Record<string, string[]> = { cabecinha: ['homem', 'casal', 'outros'] };
+const combinaComigo = (acaoId: string, cat?: string) => !cat || !PRECISA_DE_QUEM[acaoId] || PRECISA_DE_QUEM[acaoId].includes(cat);
+// 05/12/2026: respostas de um toque, copiadas do jeito que as pessoas falam nas cabines.
+// Só aparecem quando a conversa já esquentou.
+const RESPOSTAS_QUENTES = ['Vem 😈', 'Não para', 'Devagarinho', 'Mais forte', 'Que delícia 🔥', 'Tô quase 💦'];
 const TITULO_CENA: Record<string, string> = { 'casal-casal': 'Troca de casais', 'casal-homem': 'Casal + solteiro', 'homem-casal': 'Casal + solteiro', 'casal-mulher': 'Casal + solteira', 'mulher-casal': 'Casal + solteira' };
 type Entrada = Pessoa & { tipo: 'pedido' | 'convite'; aprovei: boolean; aprovados: number; convidadoAceitou: boolean };
 type Cabine = {
@@ -727,7 +737,7 @@ export default function CabineDaCasa({
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
-                    {ACOES.filter((a) => a.etapa === etapa && combinaCom(a.id, com?.cat)).map((a) => (
+                    {ACOES.filter((a) => a.etapa === etapa && combinaCom(a.id, com?.cat) && combinaComigo(a.id, eu?.cat)).map((a) => (
                       <button key={a.id} type="button" disabled={travada} onClick={() => void agir(a.id)}
                         className={cn('rounded-full px-2.5 py-1.5 text-xs font-semibold', travada ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-rose-600 to-red-700 active:scale-95')}>
                         {a.emoji} {a.rotulo}
@@ -745,6 +755,14 @@ export default function CabineDaCasa({
           <p className="min-w-0 flex-1 text-sm font-semibold">🔥 <b>{pedidoEsquentar}</b> quer esquentar. Topa?</p>
           <button type="button" onClick={() => { setPedidoEsquentar(null); void post('esquentar', { quer: false }); }} className="shrink-0 rounded-full px-3 py-1.5 text-xs text-white/70">Agora não</button>
           <button type="button" onClick={() => { setPedidoEsquentar(null); setAcoesAbertas(true); void post('esquentar', { quer: true }); }} className="shrink-0 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 px-3 py-1.5 text-xs font-bold active:scale-95">Topo 🔥</button>
+        </div>
+      )}
+      {cab.souMembro && !acoesAbertas && !respondendo && enviando === null && (cab.calor ?? 0) >= 25 && (
+        <div className="flex gap-1.5 overflow-x-auto border-t border-rose-500/20 px-3 py-1.5" data-testid="respostas-quentes">
+          {RESPOSTAS_QUENTES.map((r) => (
+            <button key={r} type="button" onClick={() => void post('mensagem', { texto: r })}
+              className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold ring-1 ring-rose-400/30 active:scale-95">{r}</button>
+          ))}
         </div>
       )}
       {cab.souMembro ? (
