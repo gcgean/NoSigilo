@@ -1186,8 +1186,19 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   const salaAnimada = (sala: Sala) => falasDeGenteRecentes(sala, 5 * 60_000) >= SALA_ANIMADA_MSGS;
   const salaQuieta = (sala: Sala) => falasDeGenteRecentes(sala, 2 * 60_000) === 0;
+  // 06/12/2026: robô (Lola/anfitrião) foi o último a falar, ignorando avisos do sistema.
+  const roboFoiOUltimo = (sala: Sala) => {
+    for (let i = sala.mensagens.length - 1; i >= 0; i -= 1) {
+      const t = sala.mensagens[i].tipo;
+      if (t === 'sistema') continue;
+      return t === 'lola' || t === 'anfitriao';
+    }
+    return false;
+  };
   const lolaTemVez = (sala: Sala) => {
     if (salaAnimada(sala)) return false;
+    // Nunca duas falas opcionais da Lola seguidas: espera alguém falar no meio.
+    if (roboFoiOUltimo(sala)) return false;
     const agora = Date.now();
     const ultimas = sala.mensagens.slice(-2);
     const roboFalouPorUltimo = ultimas.length === 2 && ultimas.every((m) => m.tipo === 'lola' || m.tipo === 'anfitriao' || m.tipo === 'sistema');
@@ -1745,7 +1756,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     return { a, b, falas: 0, proximaEm: agora, cena: cenaDaDupla(a, b) };
   };
   // Quanto mais fria a sala, mais duplas conversando (até 3); some quando o público engrena.
-  const duplasQueASalaPede = (reais: number) => (reais === 0 ? 3 : reais <= 1 ? 2 : reais <= 3 ? 1 : 0);
+  // 06/12/2026: na Glory os promotores tinham 3x mais falas que as pessoas. Agora com
+  // 2 pessoas conversando já saem todos; sala vazia tem no máximo 2 duplas.
+  const duplasQueASalaPede = (reais: number) => (reais === 0 ? 2 : reais === 1 ? 1 : 0);
   const animarComPromotores = async (sala: Sala, agora: number, chaveNoite: string) => {
     if (sala.anonima || guardada(sala) || sala.jogo || !SALAS_DOS_PROMOTORES.includes(sala.id)) return;
     if (SALAS_EXTRAS.includes(sala.id) && !liberadas.has(`${chaveNoite}:${sala.id}`)) return;
@@ -1883,8 +1896,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (agora - oi.em < OI_ESPERA_MS) continue;
       const autor = sala.presentes.get(autorId);
       if (!autor || !sala.mensagens.some((m) => m.id === oi.msgId) || agora - oi.em > 4 * 60_000) { pendentes.delete(autorId); continue; }
-      // Um por vez, para a Lola não encher a sala.
-      if (agora - (ultimoOiAtendido.get(sala.id) ?? 0) < 45_000) return;
+      // Um por vez, para a Lola não encher a sala (e nunca logo depois de outra fala dela).
+      if (agora - (ultimoOiAtendido.get(sala.id) ?? 0) < 45_000 || roboFoiOUltimo(sala)) return;
       pendentes.delete(autorId);
       ultimoOiAtendido.set(sala.id, agora);
       const ordem = ordenarParaResponder(autor, falantes(sala), procuraAceita, agora, (id) => chamadoParaResponder.get(id) ?? 0);
@@ -1907,11 +1920,43 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     }
   };
 
+  // ─── Ponte por cidade (06/12/2026) ─────────────────────────────────────────
+  // "Sou de X, alguém perto? 📍" aparecia ~50 vezes por noite sem resposta. Na hora,
+  // a Lola marca até 2 pessoas da sala da mesma cidade (ou, sem ninguém, do mesmo estado).
+  const PEDE_GENTE_PERTO = /\bsou de\b|algu[eé]m (de )?perto|tem algu[eé]m d[eaio]s? |📍/i;
+  const pontesFeitas = new Set<string>();
+  const ponteDaCidade = async (sala: Sala, autor: Presente, msgId: string, texto: string) => {
+    if (sala.anonima || !PEDE_GENTE_PERTO.test(texto) || (!autor.cidade && !autor.uf)) return false;
+    const chave = `${chaveDaNoite}:${autor.id}`;
+    if (pontesFeitas.has(chave)) return false;
+    const outros = falantes(sala).filter((o) => o.id !== autor.id && o.pulseira !== 'vermelha' && procuraAceita(autor, o) && procuraAceita(o, autor));
+    const daCidade = autor.cidade ? outros.filter((o) => o.cidade === autor.cidade && o.uf === autor.uf) : [];
+    const doEstado = autor.uf ? outros.filter((o) => o.uf === autor.uf && !daCidade.includes(o)) : [];
+    const lista = (daCidade.length ? daCidade : doEstado).sort((a, b) => b.ultimaMsg - a.ultimaMsg);
+    const escolhidos: Presente[] = [];
+    for (const o of lista) {
+      if (escolhidos.length >= 2) break;
+      if (!(await bloqueados(autor.id, o.id))) escolhidos.push(o);
+    }
+    if (!escolhidos.length) return false;
+    pontesFeitas.add(chave);
+    const lugar = daCidade.length ? autor.cidade : autor.uf;
+    const nomes = escolhidos.map((o) => `@${o.nome}`).join(' e ');
+    publicarMsg(sala, {
+      tipo: 'lola',
+      texto: `📍 ${nomes} ${escolhidos.length > 1 ? 'também são' : 'também é'} de ${lugar}! ${autor.nome} tá procurando gente perto, puxa papo 😏`,
+      resposta: { id: msgId, nome: autor.nome, trecho: texto.slice(0, 80) },
+    });
+    // A ponte já atendeu: o "oi sem resposta" não precisa chamar mais ninguém.
+    oisPendentes.get(sala.id)?.delete(autor.id);
+    return true;
+  };
+
   // ─── Lola casamenteira: apresenta casais (e mulheres) que combinam ────────
   const apresentados = new Set<string>();
   const ultimaApresentacao = new Map<string, number>();
   const apresentarPar = async (sala: Sala, agora: number, chaveNoite: string) => {
-    if (sala.anonima || agora - (ultimaApresentacao.get(sala.id) ?? 0) < 6 * 60_000) return;
+    if (sala.anonima || agora - (ultimaApresentacao.get(sala.id) ?? 0) < 6 * 60_000 || roboFoiOUltimo(sala)) return;
     // Homem entra também, mas só se o outro lado procura esse perfil (procuraAceita abaixo).
     const cand = [...sala.presentes.values()].filter((p) => p.podeFalar && p.pulseira !== 'vermelha' && agora - p.entrouEm > 2 * 60_000);
     let melhor: { a: Presente; b: Presente; pontos: number } | null = null;
@@ -3614,6 +3659,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (respondida) void avisarRespondido(sala, p, respondida);
     if (respondida) oiFoiRespondido(sala, respondida.id, p.id);
     registrarFalaParaOi(sala, p, publicada.id, texto, !!respondida);
+    if (!respondida) void ponteDaCidade(sala, p, publicada.id, texto).catch(() => {});
     if (cobrando) emitirPara(p.id, 'casa.aviso', { texto: AVISO_COBRANCA });
     // Perdido ou com dúvida de uso: a Lola responde na hora, citando a pessoa.
     const ajuda = !respondida || respondida.tipo !== 'lola' ? respostaDeAjuda(texto) : null;
