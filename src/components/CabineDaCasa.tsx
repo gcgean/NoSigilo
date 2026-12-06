@@ -29,7 +29,7 @@ type Pessoa = { id: string; nome: string; avatar: string | null; cat: string; na
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'acao'; autor?: Pessoa; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; livre?: boolean }; efeito?: string;
   resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; legenda?: string;
   /** Botões na mensagem da Lola: ações leves, topar esquentar, dado/provocação. */
-  convite?: 'brincar' | 'liberar' | 'jogos' };
+  convite?: 'brincar' | 'liberar' | 'jogos' | 'voltar' };
 // Ações leves que a Lola oferece direto na conversa (sem abrir o painel).
 const ACOES_LEVES = ['beijo', 'pescoco', 'mao'];
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
@@ -105,7 +105,7 @@ const PRECISA_DE_QUEM: Record<string, string[]> = { cabecinha: ['homem', 'casal'
 const combinaComigo = (acaoId: string, cat?: string) => !cat || !PRECISA_DE_QUEM[acaoId] || PRECISA_DE_QUEM[acaoId].includes(cat);
 // 05/12/2026: respostas de um toque, copiadas do jeito que as pessoas falam nas cabines.
 // Só aparecem quando a conversa já esquentou.
-const RESPOSTAS_QUENTES = ['Vem 😈', 'Não para', 'Devagarinho', 'Mais forte', 'Que delícia 🔥', 'Tô quase 💦'];
+const RESPOSTAS_QUENTES = ['Vem 😈', 'Manda foto 📸', 'Não para', 'Devagarinho', 'Mais forte', 'Que delícia 🔥', 'Tô quase 💦'];
 const TITULO_CENA: Record<string, string> = { 'casal-casal': 'Troca de casais', 'casal-homem': 'Casal + solteiro', 'homem-casal': 'Casal + solteiro', 'casal-mulher': 'Casal + solteira', 'mulher-casal': 'Casal + solteira' };
 type Entrada = Pessoa & { tipo: 'pedido' | 'convite'; aprovei: boolean; aprovados: number; convidadoAceitou: boolean };
 type Cabine = {
@@ -173,6 +173,13 @@ export default function CabineDaCasa({
   const [enviando, setEnviando] = useState<number | null>(null);
   const [tipoEnviando, setTipoEnviando] = useState<'foto' | 'video'>('foto');
   const [cameraAberta, setCameraAberta] = useState(false);
+  // Enviando foto/vídeo conta como "digitando": o outro vê e a Lola não interrompe (05/12/2026).
+  useEffect(() => {
+    if (enviando === null) return;
+    digitandoRef.current.digitei();
+    const t = window.setInterval(() => digitandoRef.current.digitei(), 3000);
+    return () => window.clearInterval(t);
+  }, [enviando === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const [midiaUnica, setMidiaUnica] = useState(true);
   // Mídia "para todos": a miniatura aparece direto na conversa.
   const [urlsLivres, setUrlsLivres] = useState<Record<string, { url: string; mime: string | null }>>({});
@@ -573,6 +580,9 @@ export default function CabineDaCasa({
                     <button key={a.id} type="button" onClick={() => void agir(a.id)} className={chip}>{a.emoji} {a.rotulo}</button>
                   ))}
                 </div>
+              );
+              if (m.convite === 'voltar') return (
+                <button type="button" onClick={() => void sair()} className={cn('mt-2', chip)}>↩️ Voltar pra sala</button>
               );
               if (m.convite === 'liberar' && !cab.quente) return (
                 <button type="button" disabled={cab.voteiQuente} onClick={() => { setAcoesAbertas(true); void post('esquentar', { quer: true }); }}

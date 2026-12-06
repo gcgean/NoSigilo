@@ -179,7 +179,7 @@ type Msg = {
   legenda?: string;
   /** Botões dentro da mensagem da Lola na cabine (13/11/2026): 'brincar' = ações
    *  leves, 'liberar' = topar esquentar, 'jogos' = dado e provocação. */
-  convite?: 'brincar' | 'liberar' | 'jogos';
+  convite?: 'brincar' | 'liberar' | 'jogos' | 'voltar';
   /** Reações: emoji → ids públicos de quem reagiu. */
   reacoes?: Record<string, string[]>;
   /** Anúncio de brincadeira da Lola: os botões de votar aparecem dentro da própria mensagem. */
@@ -662,6 +662,10 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     calor: number; liberouTransa: boolean; ultimaAcao: Map<string, number>;
     /** Última mensagem quente de alguém de dentro (a Lola não interrompe cena rolando). */
     ultimaFalaQuente?: number;
+    /** Última vez que alguém de dentro digitou ou estava mandando foto/vídeo. */
+    ultimoDigitando?: number;
+    /** A Lola já avisou quem ficou falando sozinho. */
+    avisouSemResposta?: boolean;
     /** Quem saiu da Casa (fechou o app) e desde quando (só o 📴 no topo, sem aviso da Lola). */
     ausentes: Map<string, { desde: number; avisado: boolean }>;
     /** "Não aceitar pedidos": some da lista de cabines fechadas e ninguém pede para entrar. */
@@ -785,15 +789,43 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     '😏 O papo tá bom… querem esquentar? Comecem leve, é só tocar:',
     '😈 Tá rolando um clima aqui, hein? Que tal um primeiro passo:',
   ];
+  // 05/12/2026 (análise das cabines): a Lola era ~30% das mensagens e falava duas vezes
+  // seguidas 131 vezes numa noite. Agora: nunca fala de novo sem alguém ter falado no meio,
+  // não interrompe quem está digitando ou enviando mídia, e não fala com cabine de uma pessoa só.
+  const lolaFalouPorUltimo = (c: Cabine) => {
+    for (let i = c.mensagens.length - 1; i >= 0; i -= 1) {
+      const t = c.mensagens[i].tipo;
+      if (t === 'sistema') continue;
+      return t === 'lola';
+    }
+    return false;
+  };
+  const alguemOcupado = (c: Cabine, agora: number) => agora - (c.ultimoDigitando ?? 0) < 20_000;
+  const quemFalou = (c: Cabine) => new Set(c.mensagens.filter((m) => (m.tipo === 'pessoa' || m.tipo === 'midia' || m.tipo === 'acao') && m.autor).map((m) => m.autor!.id));
+  // Uma em cada três cabines morria no "oi" sem resposta. Depois de 3 min falando sozinho,
+  // a Lola avisa quem ficou esperando e oferece voltar para a sala (uma vez por cabine).
+  const avisarSemResposta = (c: Cabine, agora: number): boolean => {
+    const falaram = quemFalou(c);
+    if (falaram.size !== 1 || c.membros.size < 2) return falaram.size === 1;
+    if (c.avisouSemResposta) return true;
+    const primeira = c.mensagens.find((m) => (m.tipo === 'pessoa' || m.tipo === 'midia') && m.autor);
+    if (!primeira || agora - new Date(primeira.criadoEm).getTime() < 3 * 60_000 || alguemOcupado(c, agora)) return true;
+    c.avisouSemResposta = true;
+    const quem = [...c.membros.values()].find((m) => falaram.has(m.idPublico));
+    msgCabine(c, { tipo: 'lola', texto: `${quem ? `${quem.nome}, ` : ''}parece que a outra pessoa se distraiu 🙈 Quer voltar pra sala e chamar outra? A cabine fica aqui se ela responder.`, convite: 'voltar' });
+    return true;
+  };
   const apimentarCabineFria = (c: Cabine, agora: number) => {
     if (c.quente || c.membros.size < 2 || c.lembretesFrios >= 3) return;
     // 05/12/2026: a cabine "fria" é a do consentimento, não a da conversa. Com a conversa
     // já pegando fogo, a Lola não interrompe a cena com convite para apimentar.
     if (c.calor >= 25 || agora - (c.ultimaFalaQuente ?? 0) < 5 * 60_000) return;
+    if (lolaFalouPorUltimo(c) || alguemOcupado(c, agora)) return;
     if (agora - c.criadaEm < 3 * 60_000 || agora - c.ultimaProvocacao < 4 * 60_000) return;
     // Alguém fora (📴): não fala sozinha para quem não está vendo.
     if ([...c.membros.keys()].some((id) => c.ausentes.has(id))) return;
-    const calados = agora - c.ultimaFala > 60_000;
+    // "Silêncio" só depois de 3 min (antes 1 min: subir um vídeo já leva quase isso).
+    const calados = agora - c.ultimaFala > 3 * 60_000;
     // Conversa rolando agora (última fala há menos de 20 s): não interrompe.
     if (!calados && agora - c.ultimaFala < 20_000) return;
     c.ultimaProvocacao = agora;
@@ -906,12 +938,17 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     const nivel = nivelPeloCalor(c);
     if (nivel > c.nivelAnunciado) {
       c.nivelAnunciado = nivel;
-      const falta = c.quente ? '' : ' Pra valer, todos aqui dentro topam 👇';
+      // 05/12/2026: quando falta alguém topar, o texto aponta para o botão daqui (antes
+      // mandava abrir o 🔥, onde as ações estavam travadas).
       msgCabine(c, {
         tipo: 'lola',
-        texto: nivel === 1
-          ? `🔥 A conversa esquentou… liberei as PRELIMINARES! Abram o 🔥 e vejam o que tem lá 😈${falta}`
-          : `💦 Vocês estão pegando fogo: liberei a TRANSA 😈 Quer de verdade? Toquem no 📷 e mandem foto ou vídeo de agora (até 60s), só a cabine vê.${falta}`,
+        texto: c.quente
+          ? (nivel === 1
+            ? '🔥 A conversa esquentou… liberei as PRELIMINARES! Abram o 🔥 e vejam o que tem lá 😈'
+            : '💦 Vocês estão pegando fogo: liberei a TRANSA 😈 Quer de verdade? Toquem no 📷 e mandem foto ou vídeo de agora (até 60s), só a cabine vê.')
+          : (nivel === 1
+            ? '🔥 A conversa esquentou… dá pra liberar as PRELIMINARES! Cada um toca em "Topo" aqui embaixo 👇 😈'
+            : '💦 Vocês estão pegando fogo: dá pra liberar a TRANSA! Cada um toca em "Topo" aqui embaixo 👇 😈'),
         ...(c.quente ? {} : { convite: 'liberar' as const }),
       });
     }
@@ -2346,8 +2383,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (!noite) { fecharCabine(c); continue; }
       conferirAusentes(c, agora);
       if (!cabines.has(c.id)) continue;
-      if (c.quente && agora - c.ultimaProvocacao > 3 * 60_000 && agora - c.ultimaFala > 45_000) provocar(c, Math.random() < 0.3);
-      else apimentarCabineFria(c, agora);
+      if (avisarSemResposta(c, agora)) { /* uma pessoa só falando: a Lola não puxa assunto */ }
+      else if (c.quente) {
+        if (agora - c.ultimaProvocacao > 3 * 60_000 && agora - c.ultimaFala > 90_000 && !lolaFalouPorUltimo(c) && !alguemOcupado(c, agora)) provocar(c, Math.random() < 0.3);
+      } else apimentarCabineFria(c, agora);
       let mudou = false;
       for (const [id, t] of c.espectadores) if (agora - t > PING_EXPIRA_MS) { c.espectadores.delete(id); mudou = true; }
       for (const [id, e] of c.entradas) {
@@ -3625,6 +3664,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const userId = userDe(req);
     const m = c?.membros.get(userId);
     if (!c || !m) { res.json({ ok: false }); return; }
+    c.ultimoDigitando = Date.now();
     if (podeAvisarDigitando(`cab:${c.id}:${userId}`)) {
       for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) {
         if (id !== userId) emitirPara(id, 'casa.cabine.digitando', { cabineId: c.id, id: m.idPublico, nome: m.nome });
