@@ -25994,7 +25994,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   };
   const promotoresAtivos = async () => (await queryAll(
     db,
-    `SELECT p.user_id, p.activated_at, u.name,
+    // 07/12/2026: nome do cadastro de promotor (apelido saía "Oi, Seu!" para "Seu p.a").
+    `SELECT p.user_id, p.activated_at, COALESCE(NULLIF(TRIM(p.full_name), ''), u.name) AS name,
        (SELECT il.invite_token FROM invite_links il WHERE il.inviter_user_id = p.user_id AND il.status = 'created' ORDER BY il.created_at DESC LIMIT 1) AS token
      FROM promoters p JOIN users u ON u.id = p.user_id
      WHERE p.status = 'active' AND COALESCE(u.is_banned, 0) = 0 AND u.deleted_at IS NULL`
