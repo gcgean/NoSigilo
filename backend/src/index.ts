@@ -5,7 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { env } from './env.js';
 import { initDb, type DbHandle } from './db.js';
 import { runShowcaseRotation, seedInterestForNewUsers, runShowcaseFeedLikes, runShowcaseStoryEngagement, backfillOrphanShowcaseDMs, runShowcaseProfileLikes } from './showcase.js';
-import { createApp, premiarTopDoDia, ensureAdministrativeAccess, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler } from './app.js';
+import { createApp, premiarTopDoDia, ensureAdministrativeAccess, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler, startFalhasDePagamentoScheduler } from './app.js';
 import { seedBrazilianCities, seedPortugalCities } from './seedCities.js';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
@@ -575,6 +575,7 @@ async function main() {
     startNovosNaRegiaoScheduler(db, env); // aviso "gente nova na sua região" 19h30 (BRT)
     startAvisosDeStoriesScheduler(db, env); // incentivo p/ mulheres 20h e "stories novos" 21h (BRT)
     startAdminDailySummaryScheduler(db, env); // resumo diário pro admin no Telegram, todo dia 8h (BRT)
+    startFalhasDePagamentoScheduler(db, env); // pagamentos não aprovados → Telegram, a cada 30 min
     startRenewalReminderScheduler(db, env); // lembrete de renovação (e-mail + push) 3 dias antes e no dia, 10h (BRT)
     startVisitasRetention(db);
   }

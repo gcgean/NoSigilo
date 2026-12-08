@@ -271,6 +271,23 @@ export async function getHubPaymentsLedger(config: HubConfig) {
   );
 }
 
+export type HubFalhaPagamento = {
+  tipo: 'cartao_recusado' | 'renovacao_recusada' | 'cartao_desistiu' | 'pix_nao_pago' | string;
+  em: string;
+  email: string | null;
+  customerId: string | null;
+  valorCents: number;
+  detalhe: string | null;
+};
+
+/** Pagamentos não aprovados no intervalo (cartão recusado, desistência, Pix não pago). */
+export async function getHubPaymentFailures(config: HubConfig, since: string, until?: string) {
+  return requestJson<{ desde: string; ate: string; totais: Record<string, number>; itens: HubFalhaPagamento[] }>(
+    buildUrl(config, '/admin/payment-failures', { productId: config.productId, since, ...(until ? { until } : {}) }),
+    { method: 'GET', headers: await adminHeaders(config) }
+  );
+}
+
 export type HubDailySummary = {
   date: string; // 'YYYY-MM-DD', dia coberto pelo resumo
   newSubscribers: number; // clientes cujo PRIMEIRO pagamento foi nesse dia

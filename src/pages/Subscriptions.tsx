@@ -107,8 +107,12 @@ export default function Subscriptions() {
   // Billing form (inline, no dialog)
   const [billingLegalName, setBillingLegalName] = useState('');
   const [billingDocument, setBillingDocument] = useState('');
-  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>('CREDIT_CARD');
-  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>('CREDIT_CARD');
+  // Cartão é o padrão (recorrência, decisão de 02/08/2026). ?metodo=pix vem da
+  // tela de volta do pagamento quando o cartão não passou: abre já no Pix.
+  const metodoInicial: 'PIX' | 'CREDIT_CARD' =
+    new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : 'CREDIT_CARD';
+  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
+  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
   // Boleto é o único que exige documento em qualquer gateway (é do título
   // bancário). O resto depende da rota, que o servidor informa.
   const [metodosComDocumento, setMetodosComDocumento] = useState<Array<'PIX' | 'CREDIT_CARD' | 'BOLETO'>>(['BOLETO']);

@@ -47,6 +47,7 @@ import {
   getHubSubscriptionAnalytics,
   getHubPaymentMethods,
   getHubPaymentsLedger,
+  getHubPaymentFailures,
   type HubLedgerItem,
   getHubSubscriptionsByCustomer,
   isHubBillingEnabled,
@@ -1828,6 +1829,7 @@ async function sendTelegramToUser(
 export const AVISOS_TELEGRAM = [
   { id: 'pagamentos', rotulo: 'Assinaturas e renovações', descricao: 'Nova assinatura paga e renovação, com o valor.' },
   { id: 'tokens', rotulo: 'Compras de tokens', descricao: 'Cada pacote de tokens comprado.' },
+  { id: 'pagamentos_falhos', rotulo: 'Pagamentos não aprovados', descricao: 'Cartão recusado, desistência na página do cartão, Pix não pago e renovação recusada (a cada 30 min).' },
   { id: 'resumo', rotulo: 'Resumo diário', descricao: 'Cadastros e faturamento do dia anterior, de manhã.' },
   { id: 'suporte', rotulo: 'Suporte', descricao: 'Pessoa pedindo atendente, mensagens fora da IA e falhas da IA.' },
   { id: 'sugestoes', rotulo: 'Sugestões', descricao: 'Sugestão que a IA marcou como "precisa da equipe".' },
@@ -3681,9 +3683,27 @@ async function montarResumoDiario(db: DbHandle, env: Env, dia: string) {
   const mesAntInteiroCents = mesAntInteiro.assinaturasCents + mesAntInteiro.tokensCents;
   const variacaoMes = mesAntInteiroCents > 0 ? Math.round(((projecaoCents - mesAntInteiroCents) / mesAntInteiroCents) * 100) : null;
 
+  // 08/12/2026: pagamentos não aprovados do dia (Brasília), pedido do dono.
+  let linhaFalhas = '';
+  try {
+    const [ay, am, ad] = dia.split('-').map(Number);
+    const inicio = new Date(Date.UTC(ay, am - 1, ad, 3)).toISOString();
+    const fim = new Date(Date.UTC(ay, am - 1, ad + 1, 3)).toISOString();
+    const f = await getHubPaymentFailures(getHubConfig(env), inicio, fim);
+    const t = f?.totais ?? {};
+    const total = Object.values(t).reduce((a, b) => a + Number(b || 0), 0);
+    linhaFalhas = `\n❌ Não aprovados: <b>${num(total)}</b>` + (total
+      ? `\n   💳 ${num(t.cartao_recusado ?? 0)} cartão recusado · 🚪 ${num(t.cartao_desistiu ?? 0)} desistiram no cartão` +
+        `\n   ⏳ ${num(t.pix_nao_pago ?? 0)} Pix não pago · 🔁 ${num(t.renovacao_recusada ?? 0)} renovação recusada`
+      : '');
+  } catch (err) {
+    console.error('[admin-daily-summary] falhas:', err);
+    linhaFalhas = '\n❌ Não aprovados: não foi possível ler do Hub agora.';
+  }
+
   let texto =
     `${cabecalho}\n\n` +
-    `${linhasDoBloco('💰 Dia', hoje)}\n` +
+    `${linhasDoBloco('💰 Dia', hoje)}${linhaFalhas}\n` +
     `${linhasDoBloco('📊 Mês', mes)}\n` +
     `📈 Previsão: <b>${brl(projecaoCents)}</b>${variacaoMes !== null ? ` (${variacaoMes >= 0 ? '+' : ''}${variacaoMes}% sobre o mês passado)` : ''}`;
 
@@ -4063,6 +4083,70 @@ export function startRenewalReminderScheduler(db: DbHandle, env: Env) {
   setInterval(check, 10 * 60 * 1000);
   check();
   console.log('[renovacao] agendador de lembretes ativo (todo dia 10h BRT)');
+}
+
+// ─── Pagamentos não aprovados → Telegram (08/12/2026) ───────────────────────
+// A cada 30 min pergunta ao Hub o que não foi aprovado nas últimas 6 h e avisa
+// só o que ainda não avisou (chaves guardadas em system_settings). Quem já está
+// com acesso liberado agora (pagou depois, por outro meio) não entra no aviso.
+const ROTULO_FALHA: Record<string, string> = {
+  cartao_recusado: '💳 Cartão recusado',
+  cartao_desistiu: '🚪 Desistiu na página do cartão',
+  pix_nao_pago: '⏳ Pix gerado e não pago (2 h)',
+  renovacao_recusada: '🔁 Renovação recusada',
+};
+const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+let falhasPagamentoRodando = false;
+async function avisarFalhasDePagamento(db: DbHandle, env: Env) {
+  if (falhasPagamentoRodando || !env.TELEGRAM_BOT_TOKEN || !shouldUseHubBilling(env)) return;
+  falhasPagamentoRodando = true;
+  try {
+    const chaveSetting = 'pagamentos_falhos_avisados';
+    const salvo = safeJsonParse(await getSystemSetting(db, chaveSetting));
+    const primeiraVez = !Array.isArray(salvo);
+    const vistos = new Set<string>(Array.isArray(salvo) ? salvo.map(String) : []);
+    const desde = new Date(Date.now() - 6 * 3_600_000).toISOString();
+    const r = await getHubPaymentFailures(getHubConfig(env), desde);
+    const novos = (r?.itens ?? []).filter((i) => !vistos.has(`${i.tipo}|${i.em}|${i.email ?? i.customerId ?? ''}`));
+    for (const i of r?.itens ?? []) vistos.add(`${i.tipo}|${i.em}|${i.email ?? i.customerId ?? ''}`);
+    // Guarda só as chaves das últimas 24 h (a janela consultada é de 6 h).
+    const limite = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    const manter = [...vistos].filter((k) => (k.split('|')[1] ?? '') >= limite).slice(-2000);
+    await setSystemSetting(db, chaveSetting, JSON.stringify(manter));
+    // Na primeira execução só marca o que já existia, para não despejar 6 h de uma vez.
+    if (primeiraVez || !novos.length) return;
+
+    const linhas: string[] = [];
+    for (const i of novos) {
+      const u = (await queryOne(
+        db,
+        `SELECT name, email, hub_access_status FROM users
+          WHERE (? <> '' AND hub_customer_id = ?) OR (? <> '' AND LOWER(email) = ?) LIMIT 1`,
+        [i.customerId ?? '', i.customerId ?? '', i.email ?? '', i.email ?? '']
+      )) as any;
+      // Pagou depois (por outro meio): não é mais problema.
+      if (i.tipo !== 'renovacao_recusada' && String(u?.hub_access_status || '') === 'licensed') continue;
+      const quem = u?.name ? `${escHtml(String(u.name))} (${escHtml(String(u.email || i.email || ''))})` : escHtml(String(i.email || 'cliente sem e-mail'));
+      const hora = new Date(i.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+      const valor = (Number(i.valorCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      linhas.push(`${ROTULO_FALHA[i.tipo] ?? i.tipo} · ${hora} · ${valor}\n   ${quem}`);
+    }
+    if (!linhas.length) return;
+    const mostradas = linhas.slice(0, 25);
+    const texto = `❌ <b>Pagamentos não aprovados (${linhas.length})</b>\n\n${mostradas.join('\n')}` +
+      (linhas.length > mostradas.length ? `\n\n… e mais ${linhas.length - mostradas.length}` : '');
+    await notifyAdminsTelegram({ db, env }, texto, 'pagamentos_falhos');
+  } catch (err) {
+    console.error('[pagamentos-falhos] falhou:', err);
+  } finally {
+    falhasPagamentoRodando = false;
+  }
+}
+
+export function startFalhasDePagamentoScheduler(db: DbHandle, env: Env) {
+  setTimeout(() => void avisarFalhasDePagamento(db, env), 60_000);
+  setInterval(() => void avisarFalhasDePagamento(db, env), 30 * 60 * 1000);
+  console.log('[pagamentos-falhos] aviso no Telegram a cada 30 min');
 }
 
 export function startAdminDailySummaryScheduler(db: DbHandle, env: Env) {
