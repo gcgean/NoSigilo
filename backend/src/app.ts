@@ -23321,6 +23321,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     return saida;
   };
   const visitasEmCurso = new Map<string, Promise<unknown>>();
+  // 08/12/2026: cada combinação de filtros tinha sua trava, então trocar o
+  // período 3 vezes rodava 3 relatórios juntos. Agora há uma fila única.
+  let filaGlobalVisitas: Promise<void> = Promise.resolve();
   // 15 min: o cálculo varre ~2 milhões de visitas; cada abertura nova ocupava
   // o banco por quase 1 minuto e deixava o site lento para todo mundo.
   const VALIDADE_VISITAS_MS = 15 * 60 * 1000;
@@ -23431,13 +23434,22 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     // de seguranca; quem espera de verdade usa a mesma promessa e recebe o erro.
     promessa.catch(() => {});
     visitasEmCurso.set(chave, promessa);
+    const minhaVez = filaGlobalVisitas;
+    let liberarFila: () => void = () => {};
+    filaGlobalVisitas = new Promise<void>((ok) => {
+      liberarFila = ok;
+      // Rede de segurança: se algo travar, a fila anda sozinha em 3 minutos.
+      setTimeout(ok, 3 * 60_000).unref?.();
+    });
     const jsonOriginal = res.json.bind(res);
     (res as any).json = (corpo: unknown) => {
       cacheVisitas.set(chave, { emMs: Date.now(), dados: corpo });
       visitasEmCurso.delete(chave);
       resolver(corpo);
+      liberarFila();
       return jsonOriginal(corpo);
     };
+    await minhaVez;
     res.on('close', () => {
       if (visitasEmCurso.has(chave)) {
         visitasEmCurso.delete(chave);
@@ -23520,16 +23532,21 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            LIMIT ?`,
           [limit]
         ),
-        () => queryAll(
-          db,
-          `SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c
-           FROM site_visits
-           WHERE created_at >= ?
-           GROUP BY SUBSTR(created_at, 1, 10)
-           ORDER BY day DESC
-           LIMIT 30`,
-          [thirtyDaysAgoIso]
-        ),
+        // 08/12/2026: dias fechados vêm do resumo diário (site_visits_daily,
+        // poucas linhas); só os últimos dias, ainda abertos, contam o detalhe.
+        async () => {
+          const corte = corteDoResumo();
+          const [resumo, recentes] = (await Promise.all([
+            queryAll(db, `SELECT dia AS day, visitas AS c FROM site_visits_daily
+                           WHERE dia >= ? AND dia < ? AND origin_type = '' AND device_type = '' AND country = ''`,
+              [thirtyDaysAgoIso.slice(0, 10), corte]),
+            queryAll(db, `SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c FROM site_visits
+                           WHERE created_at >= ? GROUP BY SUBSTR(created_at, 1, 10)`, [corte]),
+          ])) as any[][];
+          return [...resumo, ...recentes]
+            .sort((a, b) => String(b.day).localeCompare(String(a.day)))
+            .slice(0, 30);
+        },
         () => queryAll(
           db,
           `SELECT
@@ -23611,7 +23628,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            FROM site_visits sv
            WHERE sv.created_at >= ? AND LENGTH(sv.created_at) >= 13
            GROUP BY hour_num, day`,
-          [thirtyDaysAgoIso]
+          [sevenDaysAgoIso]
         ),
         // Novos cadastros por dia (últimos 30 dias)
         () => queryAll(
@@ -23639,15 +23656,21 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           [growthFromIso]
         ),
         // Usuários únicos que acessaram por dia (local), últimos 30 dias.
-        () => queryAll(
-          db,
-          `SELECT ${localDayExpr} AS day, ${uniqueUserExpr} AS c
-           FROM site_visits sv
-           WHERE sv.created_at >= ? AND LENGTH(sv.created_at) >= 13
-           GROUP BY day
-           ORDER BY day ASC`,
-          [thirtyDaysAgoIso]
-        ),
+        // Dias fechados: "unicos" do resumo diário (dia em UTC, diferença de
+        // 3 h na virada, irrelevante num gráfico de 30 dias). Recentes: detalhe.
+        async () => {
+          const corte = corteDoResumo();
+          const [resumo, recentes] = (await Promise.all([
+            queryAll(db, `SELECT dia AS day, unicos AS c FROM site_visits_daily
+                           WHERE dia >= ? AND dia < ? AND origin_type = '' AND device_type = '' AND country = ''`,
+              [thirtyDaysAgoIso.slice(0, 10), corte]),
+            queryAll(db, `SELECT ${localDayExpr} AS day, ${uniqueUserExpr} AS c
+                           FROM site_visits sv
+                           WHERE sv.created_at >= ? AND LENGTH(sv.created_at) >= 13
+                           GROUP BY day`, [`${corte}T03:00:00.000Z`]),
+          ])) as any[][];
+          return [...resumo, ...recentes].sort((a, b) => String(a.day).localeCompare(String(b.day)));
+        },
       ]);
 
       // Diagnóstico temporário: confirma no log do servidor se a query de
@@ -23657,8 +23680,6 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           sevenDaysAgoIso,
           sampleCreatedAt: (rows as any[])[0]?.created_at ?? null,
         });
-      } else {
-        console.log('[admin/analytics/visits] hourlyRows amostra', (hourlyRows as any[]).slice(0, 3));
       }
 
       const history = (rows as any[]).map((row: any) => ({
@@ -23710,14 +23731,16 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            FROM site_visits sv
           WHERE sv.created_at >= ? AND LENGTH(sv.created_at) >= 13
           GROUP BY hour_num`,
-        [thirtyDaysAgoIso]
+        [sevenDaysAgoIso]
       )) as any[];
       const acessosPorHora = new Array(24).fill(0);
       for (const r of acessosPorHoraRows) {
         const h = Number(r.hour_num);
         if (Number.isInteger(h) && h >= 0 && h <= 23) acessosPorHora[h] += Number(r.c || 0);
       }
-      const trafficByHour = acessosPorHora.map((total, hour) => ({ hour, count: Math.round(total / 30) }));
+      // Média por hora dos últimos 7 dias (era 30: 4x mais visitas para varrer,
+      // e o desenho do dia quase não muda).
+      const trafficByHour = acessosPorHora.map((total, hour) => ({ hour, count: Math.round(total / 7) }));
 
       // Média de usuários únicos por hora: soma dos únicos/dia ÷ 30 (janela fixa).
       const hourSum = new Array(24).fill(0);
@@ -23726,7 +23749,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         if (!Number.isInteger(h) || h < 0 || h > 23) continue;
         hourSum[h] += Number(r.cnt || 0);
       }
-      const HOUR_AVG_DAYS = 30;
+      const HOUR_AVG_DAYS = 7;
       const byHourFinal = Array.from({ length: 24 }, (_, h) => ({
         hour: h,
         count: Math.round((hourSum[h] / HOUR_AVG_DAYS) * 10) / 10, // média de únicos por hora

@@ -150,7 +150,14 @@ async function tryInitPostgres(databaseUrl: string, migrationsDir: string): Prom
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       const poolUsuarios = new Pool({ connectionString: databaseUrl, max: CONEXOES_USUARIOS });
-      const poolAdmin = new Pool({ connectionString: databaseUrl, max: CONEXOES_ADMIN });
+      // 08/12/2026: relatório do admin sobre 8 milhões de visitas abria 2–3
+      // "parallel workers" por consulta e tomava as 8 CPUs do banco (site lento
+      // para todo mundo). No pool do admin cada consulta usa no máximo 1 CPU.
+      const poolAdmin = new Pool({
+        connectionString: databaseUrl,
+        max: CONEXOES_ADMIN,
+        options: '-c max_parallel_workers_per_gather=0 -c jit=off',
+      });
       const pool = () => (contextoAdmin.getStore() ? poolAdmin : poolUsuarios);
       await poolUsuarios.query('SELECT 1');
       await applyPgMigrations({ pool: poolUsuarios, migrationsDir });

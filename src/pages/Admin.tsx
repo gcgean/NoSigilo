@@ -244,7 +244,7 @@ type VisitAnalytics = {
   byPage: VisitBreakdown[];
   history: VisitHistoryItem[];
   byHour: Array<{ hour: number; count: number }>;
-  /** Todos os acessos (logado ou não), média por hora nos últimos 30 dias. */
+  /** Todos os acessos (logado ou não), média por hora nos últimos 7 dias. */
   trafficByHour: Array<{ hour: number; count: number }>;
   uniqueUsersByDay: VisitBreakdown[];
   newUsersByDay: VisitBreakdown[];
@@ -3440,7 +3440,7 @@ export default function Admin() {
               <Card className="p-5 glass">
                 <h3 className="font-semibold mb-1">Usuários únicos online por hora (média)</h3>
                 <p className="text-xs text-muted-foreground mb-4">
-                  Média de usuários únicos a cada hora do dia (horário de Brasília), considerando os últimos 30 dias — mostra o horário de pico de gente online.
+                  Média de usuários únicos a cada hora do dia (horário de Brasília), considerando os últimos 7 dias — mostra o horário de pico de gente online.
                 </p>
                 {(() => {
                   const max = Math.max(1, ...visitAnalytics.byHour.map(h => h.count));
@@ -3487,7 +3487,7 @@ export default function Admin() {
               <Card className="p-5 glass">
                 <h3 className="font-semibold mb-1">Tráfego por hora (média)</h3>
                 <p className="text-xs text-muted-foreground mb-4">
-                  Todos os acessos à plataforma (páginas abertas, de quem está logado ou não) a cada hora do dia, em média nos últimos 30 dias (horário de Brasília). Mostra o horário de menor movimento, o melhor para manutenção.
+                  Todos os acessos à plataforma (páginas abertas, de quem está logado ou não) a cada hora do dia, em média nos últimos 7 dias (horário de Brasília). Mostra o horário de menor movimento, o melhor para manutenção.
                 </p>
                 {(() => {
                   const itens = visitAnalytics.trafficByHour;
