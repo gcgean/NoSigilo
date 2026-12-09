@@ -7970,6 +7970,41 @@ function eventoAceitaPerfil(payload: any, gender: unknown) {
   const grupo = grupoDoPerfil(gender);
   return !!grupo && permitidos.includes(grupo);
 }
+// Regra dos eventos (08/12/2026, pedido do dono): evento é encontro ou festa,
+// com data e local. Casas e organizadores divulgam à vontade (preço de entrada,
+// lista, WhatsApp de contato), mas venda de conteúdo (Privacy, OnlyFans, grupo
+// VIP, packs) não é evento: isso vai no perfil.
+const VENDA_DE_CONTEUDO_EM_EVENTO = [
+  /privacy\.com\.br/i, /only\s*fans/i, /fansly/i, /fatal\s*fans/i, /botgram/i, /close\s*friends?/i,
+  /\bpacks?\b/i, /grupo\s+vip/i, /assin(?:a|e|em|atura|aturas|ar)\s+(?:o\s+|os\s+)?(?:meu|meus|nosso|nossos)?\s*conte[uú]dos?/i,
+  /conte[uú]dos?\s+(?:exclusivos?|pagos?|vip)/i,
+];
+function regraDoEvento(payload: any): { error: string; message: string } | null {
+  const titulo = String(payload?.title ?? '').trim();
+  const data = String(payload?.date ?? '').trim();
+  const local = String(payload?.location ?? '').trim();
+  if (titulo.length < 3) return { error: 'evento_sem_titulo', message: 'Dê um nome ao evento.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(Date.parse(`${data}T12:00:00Z`))) {
+    return { error: 'evento_sem_data', message: 'Escolha a data do evento.' };
+  }
+  // "Hoje" no horário de Brasília; até 6 meses à frente.
+  const hojeBr = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+  const maximo = new Date(Date.now() + 183 * 86_400_000).toISOString().slice(0, 10);
+  if (data < hojeBr) return { error: 'evento_data_passada', message: 'A data do evento já passou. Escolha uma data de hoje em diante.' };
+  if (data > maximo) return { error: 'evento_data_distante', message: 'Crie o evento com até 6 meses de antecedência.' };
+  if (local.replace(/[^\p{L}\p{N}]/gu, '').length < 3) {
+    return { error: 'evento_sem_local', message: 'Informe o local do evento (cidade, bairro ou nome da casa).' };
+  }
+  const texto = [titulo, payload?.description, payload?.notificationSettings?.customMessage].map((t) => String(t ?? '')).join(' \n ');
+  if (VENDA_DE_CONTEUDO_EM_EVENTO.some((re) => re.test(texto))) {
+    return {
+      error: 'evento_venda_conteudo',
+      message: 'Eventos são para encontros e festas com data e local. Para divulgar conteúdo pago (Privacy, OnlyFans, grupo VIP, packs), use o seu perfil.',
+    };
+  }
+  return null;
+}
+
 function limiteDoEvento(payload: any): number | null {
   const n = Math.floor(Number(payload?.maxAttendees));
   return Number.isFinite(n) && n >= 1 ? Math.min(n, 10_000) : null;
@@ -19459,6 +19494,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
     const createdAt = nowIso();
     const payload = { ...(req.body ?? {}) };
+    const recusa = regraDoEvento(payload);
+    if (recusa) {
+      res.status(400).json(recusa);
+      return;
+    }
     payload.maxAttendees = limiteDoEvento(payload) ?? 50;
     payload.perfisPermitidos = perfisPermitidosDoEvento(payload);
 

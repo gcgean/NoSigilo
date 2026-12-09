@@ -373,10 +373,13 @@ export default function Events() {
         description: 'Seu evento foi criado com sucesso.',
       });
     } catch (e: any) {
-      const premiumRequired = String(e?.response?.data?.error || '') === 'premium_required';
+      const codigoErro = String(e?.response?.data?.error || '');
+      const premiumRequired = codigoErro === 'premium_required';
+      // Regra dos eventos (data, local, sem venda de conteúdo): mostra o motivo.
+      const regra = codigoErro.startsWith('evento_') ? String(e?.response?.data?.message || '') : '';
       toast({
-        title: premiumRequired ? 'Criar eventos é Premium' : 'Erro ao criar evento',
-        description: premiumRequired ? 'Assine um plano para criar eventos após o teste grátis.' : 'Tente novamente.',
+        title: premiumRequired ? 'Criar eventos é Premium' : regra ? 'Não deu para criar o evento' : 'Erro ao criar evento',
+        description: premiumRequired ? 'Assine um plano para criar eventos após o teste grátis.' : regra || 'Tente novamente.',
         variant: 'destructive',
       });
       if (premiumRequired) setPaywallOpen(true);
