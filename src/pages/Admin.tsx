@@ -37,6 +37,7 @@ import AdminExclusoes from '@/components/AdminExclusoes';
 import AdminCrescimentoBase from '@/components/AdminCrescimentoBase';
 import AdminPedidos from '@/components/AdminPedidos';
 import AdminTelegramAvisos from '@/components/AdminTelegramAvisos';
+import AdminDenunciasDescartadas from '@/components/AdminDenunciasDescartadas';
 import AdminCidadesPorPeriodo from '@/components/AdminCidadesPorPeriodo';
 import AdminPedidosGenero from '@/components/AdminPedidosGenero';
 import AdminFinancasPorEstado from '@/components/AdminFinancasPorEstado';
@@ -1199,10 +1200,7 @@ export default function Admin() {
   };
 
   const [triandoDenuncias, setTriandoDenuncias] = useState(false);
-  const handleTriagemIa = async () => {
-    setTriandoDenuncias(true);
-    try {
-      const r = await adminDenunciasIaService.triagem();
+  const recarregarDenuncias = async () => {
       const atualizadas = await adminService.getReports('pending').catch(() => null);
       if (Array.isArray(atualizadas)) {
         setReports(atualizadas.map((item: any) => ({
@@ -1223,6 +1221,12 @@ export default function Admin() {
           ia: item.ia ?? null,
         })));
       }
+  };
+  const handleTriagemIa = async () => {
+    setTriandoDenuncias(true);
+    try {
+      const r = await adminDenunciasIaService.triagem();
+      await recarregarDenuncias();
       toast({
         title: `${r.analisadas} denúncia(s) analisada(s)`,
         description: r.graves > 0
@@ -2290,6 +2294,7 @@ export default function Admin() {
                 ))}
               </div>
             )}
+            <AdminDenunciasDescartadas onReaberta={() => void recarregarDenuncias()} />
           </div>
         </TabsContent>
 

@@ -2192,8 +2192,13 @@ export const adminService = {
     return response.data;
   },
 
-  getReports: async (status: 'pending' | 'resolved' = 'pending') => {
+  getReports: async (status: 'pending' | 'resolved' | 'descartadas' = 'pending') => {
     const response = await apiClient.get('/admin/reports', { params: { status } });
+    return response.data;
+  },
+
+  reabrirReport: async (reportId: string) => {
+    const response = await apiClient.put(`/admin/reports/${reportId}/reabrir`);
     return response.data;
   },
 

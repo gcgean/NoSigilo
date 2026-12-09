@@ -3490,6 +3490,20 @@ describe('nosigilo backend', () => {
     await ctx.db.persist();
     await request(ctx.app).get(`/api/admin/reports/${daD2.id}/conversa`).query({ conversa: 'conv-alheia' }).set({ Authorization: `Bearer ${admin.token}` }).expect(404);
     await request(ctx.app).get(`/api/admin/reports/${daD2.id}/conversas`).set({ Authorization: `Bearer ${d1.token}` }).expect(403);
+
+    // Descartada: aparece na lista de descartadas e volta para a fila.
+    const A = { Authorization: `Bearer ${admin.token}` };
+    await request(ctx.app).put(`/api/admin/reports/${daD2.id}/resolve`).set(A).send({ action: 'dismiss' }).expect(200);
+    await request(ctx.app).put(`/api/admin/reports/${daD1.id}/resolve`).set(A).send({ action: 'warn' }).expect(200);
+    const descartadas = (await request(ctx.app).get('/api/admin/reports').query({ status: 'descartadas' }).set(A).expect(200)).body;
+    expect(descartadas.map((r: any) => r.id)).toEqual([daD2.id]);
+    await request(ctx.app).put(`/api/admin/reports/${daD2.id}/reabrir`).set({ Authorization: `Bearer ${d1.token}` }).expect(403);
+    // A advertida não volta.
+    await request(ctx.app).put(`/api/admin/reports/${daD1.id}/reabrir`).set(A).expect(400);
+    await request(ctx.app).put(`/api/admin/reports/${daD2.id}/reabrir`).set(A).expect(200);
+    const pendentes = (await request(ctx.app).get('/api/admin/reports').set(A).expect(200)).body;
+    expect(pendentes.map((r: any) => r.id)).toContain(daD2.id);
+    expect((await request(ctx.app).get('/api/admin/reports').query({ status: 'descartadas' }).set(A).expect(200)).body).toEqual([]);
   });
 
   it('contos em áudio: sobe o áudio, conto só em áudio fica em revisão até o admin ouvir', async () => {

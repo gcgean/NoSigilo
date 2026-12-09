@@ -24421,6 +24421,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   app.get('/api/admin/reports', requireAuth(env, db), requireAdmin(), async (req, res) => {
     try {
       const status = String(req.query.status || '').trim() || 'pending';
+      // 'descartadas': as fechadas como improcedentes, das mais recentes para trás,
+      // para o admin poder devolver alguma à fila (PUT .../reabrir).
+      const descartadas = status === 'descartadas';
       const rows = await queryAll(
         db,
         `SELECT r.*, u.name AS reporter_name, u.email AS reporter_email, p.user_id AS post_author_id,
@@ -24430,10 +24433,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
          LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
          LEFT JOIN stories st ON r.target_type = 'story' AND st.id = r.target_id
          LEFT JOIN media stm ON stm.id = st.media_id
-         WHERE r.status = ?
-         ORDER BY COALESCE(r.ia_gravidade, 0) DESC, r.created_at DESC
+         WHERE ${descartadas ? "r.status = 'resolved' AND r.resolution_action = 'dismiss'" : 'r.status = ?'}
+         ORDER BY ${descartadas ? 'r.resolved_at DESC' : 'COALESCE(r.ia_gravidade, 0) DESC, r.created_at DESC'}
          LIMIT 100`,
-        [status]
+        descartadas ? [] : [status]
       );
       // Histórico de cada denunciado: quantas denúncias já recebeu (no perfil, posts
       // e stories) e de quantas pessoas diferentes, para saber se é um padrão.
@@ -24829,6 +24832,25 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       res.json({ id: reportId, status: 'resolved', action });
     } catch (err) {
       console.error('[admin/reports/resolve]', err);
+      res.status(500).json({ error: 'internal' });
+    }
+  });
+
+  // Devolve uma denúncia descartada para a fila de pendentes. Só as descartadas:
+  // as que já puniram alguém (ban, advertência, remoção) não voltam.
+  app.put('/api/admin/reports/:reportId/reabrir', requireAuth(env, db), requireAdmin(), async (req, res) => {
+    try {
+      const r = (await queryOne(db, 'SELECT id, status, resolution_action FROM reports WHERE id = ?', [String(req.params.reportId)])) as any;
+      if (!r) { res.status(404).json({ error: 'not_found' }); return; }
+      if (String(r.status) !== 'resolved' || String(r.resolution_action || '') !== 'dismiss') {
+        res.status(400).json({ error: 'nao_descartada', message: 'Só dá para reabrir denúncia descartada.' });
+        return;
+      }
+      await run(db, "UPDATE reports SET status = 'pending', resolved_by = NULL, resolved_at = NULL, resolution_action = NULL WHERE id = ?", [String(r.id)]);
+      await persist();
+      res.json({ id: String(r.id), status: 'pending' });
+    } catch (err) {
+      console.error('[admin/reports/reabrir]', err);
       res.status(500).json({ error: 'internal' });
     }
   });
