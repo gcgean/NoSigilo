@@ -43,6 +43,7 @@ import { resolveServerUrl } from '@/utils/serverUrl';
 import { getApiErrorInfo } from '@/utils/apiError';
 import { ACCOUNT_DELETION_REASONS, PERGUNTA_POR_MOTIVO } from '@/utils/accountDeletionReasons';
 import { ComunidadeCrescendo } from '@/components/ComunidadeCrescendo';
+import { ConhecaACasa } from '@/components/ConhecaACasa';
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -2240,6 +2241,9 @@ export default function Settings() {
                       <span className="block mt-2 font-medium text-foreground">Não é possível desfazer nem recuperar depois.</span>
                     </AlertDialogDescription>
                   </AlertDialogHeader>
+
+                  {/* A Casa antes de excluir (08/12/2026, pedido do dono). */}
+                  <ConhecaACasa onConhecer={() => { setExcluirAberto(false); navigate('/casa'); }} />
 
                   {/* Motivo da saída — opcional, mas ajuda a melhorar a plataforma */}
                   <div className="space-y-2 border-t pt-4">
