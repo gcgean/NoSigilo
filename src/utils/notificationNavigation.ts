@@ -32,6 +32,9 @@ export function getNotificationHref(notification: any): string | null {
   const perfil = (uid: string) => getUserProfileHref(uid, undefined, '/notifications');
   const post = (pid: string, comentarios = false) => `/post/${encodeURIComponent(pid)}${comentarios ? '?comments=1' : ''}`;
 
+  // Oferta de Pix para quem desistiu ou teve o cartão recusado.
+  if (type === 'pagamento.oferta_pix') return '/subscriptions?metodo=pix';
+
   // ── Publicações ──────────────────────────────────────────────────────────
   if (postId) {
     if (type === 'post.liked' || type === 'post.mentioned' || type === 'feed.top_day' || type === 'feed.top_week') return post(postId);

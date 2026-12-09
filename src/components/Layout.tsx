@@ -53,6 +53,7 @@ import PrimeirosPassos from '@/components/PrimeirosPassos';
 import DailyAvailabilityModal from '@/components/DailyAvailabilityModal';
 import WeekendAdventureModal from '@/components/WeekendAdventureModal';
 import SubscribeModal from '@/components/SubscribeModal';
+import OfertaPixAposCartao from '@/components/OfertaPixAposCartao';
 import SupportChatDialog from '@/components/SupportChatDialog';
 import ViewportDebug from '@/components/ViewportDebug'; // TEMPORÁRIO — diagnóstico do corte no iOS
 import LancamentoDaCasa from '@/components/LancamentoDaCasa';
@@ -1508,6 +1509,7 @@ export default function Layout() {
             <RadarNightPrompt />
             <NotaDoApp />
             <SubscribeModal open={showSubscribeModal} onClose={() => setShowSubscribeModal(false)} />
+            <OfertaPixAposCartao />
             <SupportChatDialog open={supportOpen} onClose={() => setSupportOpen(false)} />
             <InviteModal open={showInviteModal} onClose={() => setShowInviteModal(false)} />
             <PwaInstallTutorial open={showPwaInstallTutorial} onOpenChange={setShowPwaInstallTutorial}

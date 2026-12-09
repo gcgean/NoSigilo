@@ -4,6 +4,7 @@ import { Crown, Sparkles, ArrowRight, QrCode, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { authService, subscriptionsService } from '@/services/api';
+import { limparSaidaParaCartao } from '@/utils/saidaParaCartao';
 
 // Tela de volta do pagamento (destino do returnUrl do checkout).
 //
@@ -34,6 +35,8 @@ export default function Welcome() {
       return;
     }
     setReady(true);
+    // Esta tela já oferece o Pix a quem voltou sem pagar.
+    limparSaidaParaCartao();
     let active = true;
     const inicio = Date.now();
     const conferir = async () => {

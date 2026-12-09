@@ -4153,20 +4153,43 @@ async function avisarFalhasDePagamento(db: DbHandle, env: Env) {
     if (primeiraVez || !novos.length) return;
 
     const linhas: string[] = [];
+    // Oferta de Pix (09/12/2026): quem desistiu ou teve o cartão recusado e
+    // ainda está sem acesso recebe notificação + push com o Pix, no máximo uma
+    // vez a cada 24 h. Portugal fica de fora (lá o pagamento é no cartão).
+    const ofertasSalvas = safeJsonParse(await getSystemSetting(db, 'oferta_pix_apos_cartao'));
+    const ofertas: Record<string, string> = ofertasSalvas && typeof ofertasSalvas === 'object' && !Array.isArray(ofertasSalvas) ? ofertasSalvas : {};
+    const umDiaAtras = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    for (const [k, v] of Object.entries(ofertas)) if (String(v) < umDiaAtras) delete ofertas[k];
+    let ofertou = false;
     for (const i of novos) {
       const u = (await queryOne(
         db,
-        `SELECT name, email, hub_access_status FROM users
+        `SELECT id, name, email, state, hub_access_status FROM users
           WHERE (? <> '' AND hub_customer_id = ?) OR (? <> '' AND LOWER(email) = ?) LIMIT 1`,
         [i.customerId ?? '', i.customerId ?? '', i.email ?? '', i.email ?? '']
       )) as any;
       // Pagou depois (por outro meio): não é mais problema.
       if (i.tipo !== 'renovacao_recusada' && String(u?.hub_access_status || '') === 'licensed') continue;
+      if ((i.tipo === 'cartao_desistiu' || i.tipo === 'cartao_recusado') && u?.id && !ofertas[String(u.id)]
+        && String(u.state || '').trim().toUpperCase() !== 'PT') {
+        const userId = String(u.id);
+        ofertas[userId] = nowIso();
+        ofertou = true;
+        const titulo = 'Não deu certo no cartão? 💜';
+        const texto = 'Assine com Pix: é aprovado na hora e o seu acesso libera na mesma hora.';
+        try {
+          await createNotification({ db, io: undefined }, { userId, type: 'pagamento.oferta_pix', title: titulo, description: texto, dataJson: { url: '/subscriptions?metodo=pix' } });
+          await sendPushToUser({ db, env }, { userId, payload: { title: titulo, body: texto, url: '/subscriptions?metodo=pix', tag: 'oferta-pix' } });
+        } catch (err) {
+          console.error('[pagamentos-falhos] oferta de Pix falhou:', err);
+        }
+      }
       const quem = u?.name ? `${escHtml(String(u.name))} (${escHtml(String(u.email || i.email || ''))})` : escHtml(String(i.email || 'cliente sem e-mail'));
       const hora = new Date(i.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
       const valor = (Number(i.valorCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
       linhas.push(`${ROTULO_FALHA[i.tipo] ?? i.tipo} · ${hora} · ${valor}\n   ${quem}`);
     }
+    if (ofertou) await setSystemSetting(db, 'oferta_pix_apos_cartao', JSON.stringify(ofertas));
     if (!linhas.length) return;
     const mostradas = linhas.slice(0, 25);
     const texto = `❌ <b>Pagamentos não aprovados (${linhas.length})</b>\n\n${mostradas.join('\n')}` +

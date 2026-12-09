@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { subscriptionsService, authService, invitesService, profileService } from '@/services/api';
+import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { hasPremiumAccess } from '@/utils/premium';
@@ -305,6 +306,7 @@ export default function Subscriptions() {
       const urlDoCartao = billingMethod === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
       if (urlDoCartao) {
         toast({ title: 'Abrindo a página segura do cartão…', description: 'Digite os dados do cartão lá para ativar a assinatura.' });
+        marcarSaidaParaCartao();
         window.location.href = urlDoCartao;
         return;
       }
