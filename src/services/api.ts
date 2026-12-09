@@ -1393,6 +1393,7 @@ export type ContatoAvisoTelegram = {
   telegramConectado: boolean;
   avisos: string[];
   personalizado: boolean;
+  extra?: boolean;
 };
 
 export type FinancaEstado = {
@@ -1540,7 +1541,16 @@ export const adminCidadesPeriodoService = {
 };
 
 export const adminTelegramService = {
-  listar: async (): Promise<{ botConfigurado: boolean; tipos: TipoAvisoTelegram[]; contatos: ContatoAvisoTelegram[] }> => {
+  // Outro telefone ligado ao bot, sem conta de admin.
+  adicionarTelefone: async (nome: string) => {
+    const response = await apiClient.post('/admin/telegram-avisos/extras', { nome });
+    return response.data as { id: string; url: string };
+  },
+  removerTelefone: async (id: string) => {
+    const response = await apiClient.delete(`/admin/telegram-avisos/extras/${encodeURIComponent(id)}`);
+    return response.data as { ok: boolean };
+  },
+  listar: async (): Promise<{ botConfigurado: boolean; tipos: TipoAvisoTelegram[]; contatos: ContatoAvisoTelegram[]; extras?: ContatoAvisoTelegram[] }> => {
     const response = await apiClient.get('/admin/telegram-avisos');
     return response.data;
   },

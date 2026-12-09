@@ -1846,6 +1846,34 @@ async function lerAvisosTelegram(db: DbHandle): Promise<Record<string, string[]>
   return salvo && typeof salvo === 'object' && !Array.isArray(salvo) ? (salvo as Record<string, string[]>) : {};
 }
 
+// Contatos extras do Telegram (08/12/2026, pedido do dono): outro telefone
+// ligado ao bot sem precisar de conta de admin (ex.: o celular do sócio ou um
+// segundo aparelho). Cada um escolhe os próprios avisos. Fica em
+// system_settings 'telegram_contatos_extras'.
+type ContatoExtraTelegram = { id: string; nome: string; chatId: string | null; token: string | null; avisos: string[]; criadoEm: string };
+async function lerContatosExtras(db: DbHandle): Promise<ContatoExtraTelegram[]> {
+  const salvo = safeJsonParse(await getSystemSetting(db, 'telegram_contatos_extras'));
+  return Array.isArray(salvo) ? (salvo as ContatoExtraTelegram[]).filter((c) => c && typeof c.id === 'string') : [];
+}
+async function salvarContatosExtras(db: DbHandle, lista: ContatoExtraTelegram[]) {
+  await setSystemSetting(db, 'telegram_contatos_extras', JSON.stringify(lista));
+}
+async function enviarTelegramParaChat(env: Env, chatId: string, text: string): Promise<boolean> {
+  if (!env.TELEGRAM_BOT_TOKEN || !chatId) return false;
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
+    });
+    if (!response.ok) console.error('[telegram] erro ao enviar:', response.status, await response.text());
+    return response.ok;
+  } catch (err) {
+    console.error('[telegram] falha ao enviar:', err);
+    return false;
+  }
+}
+
 // Envia uma mensagem para os admins que já conectaram o Telegram próprio
 // (Configurações → Notificações → Conectar Telegram, mesmo fluxo de qualquer
 // usuário) e que querem este tipo de aviso. Best-effort: nunca lança.
@@ -1869,8 +1897,10 @@ async function notifyAdminsTelegram(
       const lista = escolhas[String(a.id)];
       return !Array.isArray(lista) || lista.includes(tipo);
     });
+    const enviados = new Set<string>();
     for (const admin of admins) {
       try {
+        enviados.add(String(admin.telegram_chat_id));
         const response = await fetch(`https://api.telegram.org/bot${options.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1882,6 +1912,12 @@ async function notifyAdminsTelegram(
       } catch (err) {
         console.error('[notifyAdminsTelegram] send error:', err);
       }
+    }
+    // Contatos extras (outro telefone) que querem este tipo; sem mandar duas vezes para o mesmo chat.
+    for (const extra of await lerContatosExtras(options.db)) {
+      if (!extra.chatId || enviados.has(extra.chatId) || !extra.avisos.includes(tipo)) continue;
+      enviados.add(extra.chatId);
+      await enviarTelegramParaChat(options.env, extra.chatId, text);
     }
   } catch (err) {
     console.error('[notifyAdminsTelegram] query error:', err);
@@ -5825,7 +5861,19 @@ export function createApp(options: { db: DbHandle; env: Env }) {
       if (startMatch) {
         const token = startMatch[1];
         const row = (await queryOne(db, 'SELECT id, name FROM users WHERE telegram_link_token = ? LIMIT 1', [token])) as any;
-        if (!row) return;
+        if (!row) {
+          // Link de contato extra (Admin › Telegram › Adicionar outro telefone).
+          const extras = await lerContatosExtras(db);
+          const extra = extras.find((c) => c.token === token);
+          if (!extra) return;
+          extra.chatId = chatId;
+          extra.token = null;
+          await salvarContatosExtras(db, extras);
+          await persist();
+          await enviarTelegramParaChat(env, chatId,
+            `✅ <b>Telegram conectado!</b>\n\nEste aparelho (<b>${escHtml(extra.nome)}</b>) agora recebe os avisos da equipe do NoSigilo que foram escolhidos no painel (Admin › Telegram).`);
+          return;
+        }
         await run(db, 'UPDATE users SET telegram_chat_id = ?, telegram_link_token = NULL WHERE id = ?', [chatId, String(row.id)]);
         await persist();
         const name = row.name ? String(row.name) : 'você';
@@ -21383,9 +21431,13 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       []
     )) as any[];
     const escolhas = await lerAvisosTelegram(db);
+    const extras = await lerContatosExtras(db);
     res.json({
       botConfigurado: !!env.TELEGRAM_BOT_TOKEN,
       tipos: AVISOS_TELEGRAM,
+      extras: extras.map((c) => ({
+        id: `extra:${c.id}`, nome: c.nome, email: '', telegramConectado: !!c.chatId, avisos: c.avisos, personalizado: true, extra: true,
+      })),
       contatos: admins.map((a) => {
         const lista = escolhas[String(a.id)];
         return {
@@ -21400,10 +21452,53 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     });
   });
 
+  // Contato extra: id "extra:<id>" nas mesmas rotas do painel.
+  const idDoExtra = (v: unknown) => (String(v || '').startsWith('extra:') ? String(v).slice(6) : null);
+  const novoTokenTelegram = () => randomUUID().replace(/-/g, '');
+  const linkDoBot = (token: string) => `https://t.me/${String(env.TELEGRAM_BOT_USERNAME || 'NosigiloNetBot')}?start=${token}`;
+
+  app.post('/api/admin/telegram-avisos/extras', requireAuth(env, db), requireAdmin(), async (req, res) => {
+    const ids = AVISOS_TELEGRAM.map((t) => t.id) as [string, ...string[]];
+    const parsed = z.object({ nome: z.string().trim().min(1).max(60), avisos: z.array(z.enum(ids)).max(ids.length).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input', message: 'Dê um nome para o telefone.' }); return; }
+    const extras = await lerContatosExtras(db);
+    if (extras.length >= 10) { res.status(400).json({ error: 'limite', message: 'Já há 10 telefones extras.' }); return; }
+    const token = novoTokenTelegram();
+    const novo: ContatoExtraTelegram = {
+      id: randomUUID(), nome: parsed.data.nome, chatId: null, token,
+      avisos: [...new Set(parsed.data.avisos ?? AVISOS_TELEGRAM.map((t) => t.id))], criadoEm: nowIso(),
+    };
+    extras.push(novo);
+    await salvarContatosExtras(db, extras);
+    await persist();
+    res.json({ id: `extra:${novo.id}`, url: linkDoBot(token) });
+  });
+
+  app.delete('/api/admin/telegram-avisos/extras/:id', requireAuth(env, db), requireAdmin(), async (req, res) => {
+    const id = idDoExtra(req.params.id) ?? String(req.params.id);
+    const extras = await lerContatosExtras(db);
+    const resto = extras.filter((c) => c.id !== id);
+    if (resto.length === extras.length) { res.status(404).json({ error: 'not_found' }); return; }
+    await salvarContatosExtras(db, resto);
+    await persist();
+    res.json({ ok: true });
+  });
+
   app.put('/api/admin/telegram-avisos', requireAuth(env, db), requireAdmin(), async (req, res) => {
     const ids = AVISOS_TELEGRAM.map((t) => t.id) as [string, ...string[]];
     const parsed = z.object({ userId: z.string().min(1), avisos: z.array(z.enum(ids)).max(ids.length) }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: 'invalid_input' }); return; }
+    const extraId = idDoExtra(parsed.data.userId);
+    if (extraId) {
+      const extras = await lerContatosExtras(db);
+      const c = extras.find((x) => x.id === extraId);
+      if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+      c.avisos = [...new Set(parsed.data.avisos)];
+      await salvarContatosExtras(db, extras);
+      await persist();
+      res.json({ ok: true, avisos: c.avisos });
+      return;
+    }
     const admin = await queryOne(db, 'SELECT 1 AS x FROM users WHERE id = ? AND is_admin = 1', [parsed.data.userId]);
     if (!admin) { res.status(404).json({ error: 'not_found', message: 'Esse contato não é admin.' }); return; }
     const escolhas = await lerAvisosTelegram(db);
@@ -21417,6 +21512,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // recebe o link e toca em Iniciar no bot). Mesmo fluxo de Configurações.
   app.post('/api/admin/telegram-avisos/link', requireAuth(env, db), requireAdmin(), async (req, res) => {
     const userId = String(req.body?.userId || '');
+    const extraId = idDoExtra(userId);
+    if (extraId) {
+      const extras = await lerContatosExtras(db);
+      const c = extras.find((x) => x.id === extraId);
+      if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+      c.token = novoTokenTelegram();
+      await salvarContatosExtras(db, extras);
+      await persist();
+      res.json({ url: linkDoBot(c.token) });
+      return;
+    }
     const admin = await queryOne(db, 'SELECT 1 AS x FROM users WHERE id = ? AND is_admin = 1', [userId]);
     if (!admin) { res.status(404).json({ error: 'not_found' }); return; }
     const token = randomUUID().replace(/-/g, '');
@@ -21428,6 +21534,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
 
   app.post('/api/admin/telegram-avisos/desconectar', requireAuth(env, db), requireAdmin(), async (req, res) => {
     const userId = String(req.body?.userId || '');
+    const extraId = idDoExtra(userId);
+    if (extraId) {
+      const extras = await lerContatosExtras(db);
+      const c = extras.find((x) => x.id === extraId);
+      if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+      c.chatId = null; c.token = null;
+      await salvarContatosExtras(db, extras);
+      await persist();
+      res.json({ ok: true });
+      return;
+    }
     const admin = await queryOne(db, 'SELECT 1 AS x FROM users WHERE id = ? AND is_admin = 1', [userId]);
     if (!admin) { res.status(404).json({ error: 'not_found' }); return; }
     await run(db, 'UPDATE users SET telegram_chat_id = NULL, telegram_link_token = NULL WHERE id = ?', [userId]);
@@ -21437,6 +21554,16 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
 
   app.post('/api/admin/telegram-avisos/teste', requireAuth(env, db), requireAdmin(), async (req, res) => {
     const userId = String(req.body?.userId || '');
+    const extraId = idDoExtra(userId);
+    if (extraId) {
+      const c = (await lerContatosExtras(db)).find((x) => x.id === extraId);
+      if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+      const ok = !!c.chatId && await enviarTelegramParaChat(env, c.chatId,
+        `✅ Teste dos avisos do NoSigilo para <b>${escHtml(c.nome)}</b>. Se chegou, este telefone está funcionando.`);
+      if (!ok) { res.status(400).json({ error: 'falhou', message: 'Não chegou: este telefone não está conectado ou bloqueou o bot.' }); return; }
+      res.json({ ok: true });
+      return;
+    }
     const admin = (await queryOne(db, 'SELECT name FROM users WHERE id = ? AND is_admin = 1', [userId])) as any;
     if (!admin) { res.status(404).json({ error: 'not_found' }); return; }
     const ok = await sendTelegramToUser({ db, env }, {

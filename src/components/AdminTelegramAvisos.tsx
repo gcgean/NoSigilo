@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Copy, Link2, Loader2, Send, Unplug } from 'lucide-react';
+import { Copy, Link2, Loader2, Plus, Send, Smartphone, Trash2, Unplug } from 'lucide-react';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,10 +24,13 @@ export default function AdminTelegramAvisos() {
   // Link gerado para um colega: fica na tela para copiar e mandar.
   const [linkDoColega, setLinkDoColega] = useState<{ id: string; url: string } | null>(null);
   const { user, updateUser } = useAuth();
+  // Outro telefone (sem conta de admin): nome do aparelho a adicionar.
+  const [nomeTelefone, setNomeTelefone] = useState('');
+  const [adicionando, setAdicionando] = useState(false);
 
   const carregar = () =>
     adminTelegramService.listar()
-      .then((r) => { setTipos(r.tipos); setContatos(r.contatos); setBotConfigurado(r.botConfigurado); return r; })
+      .then((r) => { setTipos(r.tipos); setContatos([...r.contatos, ...(r.extras ?? [])]); setBotConfigurado(r.botConfigurado); return r; })
       .catch(() => { toast({ title: 'Não foi possível carregar os avisos', variant: 'destructive' }); return null; })
       .finally(() => setCarregando(false));
 
@@ -37,6 +41,38 @@ export default function AdminTelegramAvisos() {
     document.addEventListener('visibilitychange', aoVoltar);
     return () => document.removeEventListener('visibilitychange', aoVoltar);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const adicionarTelefone = async () => {
+    const nome = nomeTelefone.trim();
+    if (!nome) { toast({ title: 'Dê um nome para o telefone', description: 'Ex.: Meu 2º celular, Sócio, Recepção.' }); return; }
+    setAdicionando(true);
+    try {
+      const r = await adminTelegramService.adicionarTelefone(nome);
+      setNomeTelefone('');
+      await carregar();
+      setLinkDoColega({ id: r.id, url: r.url });
+      try { await navigator.clipboard.writeText(r.url); } catch { /* fica visível para copiar */ }
+      toast({ title: 'Telefone adicionado', description: 'Abra o link nesse telefone e toque em Iniciar no bot. Depois escolha os avisos abaixo.' });
+    } catch (e: any) {
+      toast({ title: 'Não foi possível adicionar', description: e?.response?.data?.message || 'Tente de novo.', variant: 'destructive' });
+    } finally {
+      setAdicionando(false);
+    }
+  };
+
+  const removerTelefone = async (contato: ContatoAvisoTelegram) => {
+    if (!window.confirm(`Remover "${contato.nome}"? Esse telefone para de receber os avisos.`)) return;
+    setConectando(contato.id);
+    try {
+      await adminTelegramService.removerTelefone(contato.id);
+      setContatos((prev) => prev.filter((c) => c.id !== contato.id));
+      toast({ title: 'Telefone removido' });
+    } catch {
+      toast({ title: 'Não foi possível remover', variant: 'destructive' });
+    } finally {
+      setConectando(null);
+    }
+  };
 
   const conectar = async (contato: ContatoAvisoTelegram) => {
     setConectando(contato.id);
@@ -114,12 +150,27 @@ export default function AdminTelegramAvisos() {
         )}
       </Card>
 
+      {/* Outro telefone ligado ao bot, sem precisar de conta de admin. */}
+      <Card className="glass p-5">
+        <h3 className="flex items-center gap-2 font-semibold"><Smartphone className="h-4 w-4 text-primary" /> Adicionar outro telefone</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Para receber avisos em outro Telegram (seu 2º celular, um sócio, a recepção). Dê um nome, abra o link gerado nesse telefone e toque em <strong>Iniciar</strong>. Depois escolha abaixo quais avisos ele recebe.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <Input value={nomeTelefone} onChange={(e) => setNomeTelefone(e.target.value.slice(0, 60))} placeholder="Nome do telefone (ex.: Meu 2º celular)"
+            onKeyDown={(e) => { if (e.key === 'Enter') void adicionarTelefone(); }} />
+          <Button className="shrink-0 gap-1.5" disabled={adicionando} onClick={() => void adicionarTelefone()}>
+            {adicionando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Adicionar
+          </Button>
+        </div>
+      </Card>
+
       {contatos.map((c) => (
         <Card key={c.id} className="glass p-5">
           <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-semibold">{c.nome || c.email}</p>
-              <p className="truncate text-xs text-muted-foreground">{c.email}</p>
+              <p className="font-semibold">{c.extra ? '📱 ' : ''}{c.nome || c.email}</p>
+              <p className="truncate text-xs text-muted-foreground">{c.extra ? 'Telefone extra (sem conta no app)' : c.email}</p>
               <p className={c.telegramConectado ? 'mt-1 text-xs font-medium text-emerald-600' : 'mt-1 text-xs font-medium text-amber-600'}>
                 {c.telegramConectado ? '● Telegram conectado' : '○ Telegram não conectado — não recebe nada até conectar'}
               </p>
@@ -133,6 +184,11 @@ export default function AdminTelegramAvisos() {
                 <Button size="sm" className="gap-1.5 bg-[#229ED9] text-white hover:bg-[#1a8bc4]" disabled={conectando === c.id} onClick={() => void conectar(c)}>
                   {conectando === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
                   {c.id === user?.id ? 'Conectar meu Telegram' : 'Gerar link de conexão'}
+                </Button>
+              )}
+              {c.extra && (
+                <Button size="sm" variant="outline" className="gap-1.5 text-destructive" disabled={conectando === c.id} onClick={() => void removerTelefone(c)}>
+                  <Trash2 className="h-3.5 w-3.5" /> Remover
                 </Button>
               )}
               <Button size="sm" variant="outline" disabled={salvando === c.id} onClick={() => void salvar(c, tipos.map((t) => t.id))}>Todos</Button>
