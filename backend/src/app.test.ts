@@ -112,6 +112,9 @@ async function grantPremium(ctx: Ctx, userId: string) {
   await run(ctx.db, 'UPDATE users SET trial_ends_at = ? WHERE id = ?', [umAno, userId]);
 }
 
+// Data válida para eventos (a regra exige data de hoje até 6 meses).
+const DATA_EVENTO = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+
 describe('nosigilo backend', () => {
   let ctx: Ctx;
   let sponsorToken: string;
@@ -2199,7 +2202,7 @@ describe('nosigilo backend', () => {
       .set('Authorization', `Bearer ${hostToken}`)
       .send({
         title: 'Encontro teste',
-        location: 'Fortaleza',
+        location: 'Fortaleza', date: DATA_EVENTO,
         notificationSettings: {
           enabled: true,
           targetCities: ['Fortaleza, CE'],
@@ -4888,7 +4891,7 @@ describe('nosigilo backend', () => {
     const bia = await reg('bia');
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
-    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Moderado', location: 'Fortaleza' }).expect(200);
+    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Moderado', location: 'Fortaleza', date: DATA_EVENTO }).expect(200);
     const eventId = String(ev.body.id);
     const g = await request(ctx.app).post(`/api/events/${eventId}/attend`).set(auth(ana.token)).expect(200);
     const groupId = String(g.body.groupId);
@@ -4946,7 +4949,7 @@ describe('nosigilo backend', () => {
     const ana = await reg('ana');
     const bia = await reg('bia');
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
-    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento VU', location: 'Fortaleza' }).expect(200);
+    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento VU', location: 'Fortaleza', date: DATA_EVENTO }).expect(200);
     const g = await request(ctx.app).post(`/api/events/${ev.body.id}/attend`).set(auth(ana.token)).expect(200);
     const groupId = String(g.body.groupId);
     await request(ctx.app).post(`/api/events/${ev.body.id}/attend`).set(auth(bia.token)).expect(200);
@@ -4990,7 +4993,7 @@ describe('nosigilo backend', () => {
     const bia = await reg('bia');
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
-    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Que Passa', location: 'Fortaleza', date: '2099-12-31', time: '20:00' }).expect(200);
+    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Que Passa', location: 'Fortaleza', date: DATA_EVENTO, time: '20:00' }).expect(200);
     const eventId = String(ev.body.id);
     const g = await request(ctx.app).post(`/api/events/${eventId}/attend`).set(auth(ana.token)).expect(200);
     const groupId = String(g.body.groupId);
@@ -5054,7 +5057,7 @@ describe('nosigilo backend', () => {
     const ana = await reg('ana');
     const bia = await reg('bia');
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
-    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Lidas', location: 'Fortaleza', date: '2099-12-31' }).expect(200);
+    const ev = await request(ctx.app).post('/api/events').set(auth(dono.token)).send({ title: 'Evento Lidas', location: 'Fortaleza', date: DATA_EVENTO }).expect(200);
     const g = await request(ctx.app).post(`/api/events/${ev.body.id}/attend`).set(auth(ana.token)).expect(200);
     const groupId = String(g.body.groupId);
     await request(ctx.app).post(`/api/events/${ev.body.id}/attend`).set(auth(bia.token)).expect(200);
@@ -5864,6 +5867,36 @@ describe('nosigilo backend', () => {
     expect(u.location_source).toBe('gps');
   });
 
+  it('evento: regra de data/local/venda de conteúdo e link público', async () => {
+    const r = await registerInvitedUser(ctx, sponsorToken, { name: 'Ev Regra', email: 'ev-regra@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
+    await grantPremium(ctx, String(r.user.id));
+    const auth = { Authorization: `Bearer ${r.token}` };
+    const semData = await request(ctx.app).post('/api/events').set(auth).send({ title: 'Festa', location: 'Fortaleza' }).expect(400);
+    expect(semData.body.error).toBe('evento_sem_data');
+    const semLocal = await request(ctx.app).post('/api/events').set(auth).send({ title: 'Festa', date: DATA_EVENTO, location: ' ' }).expect(400);
+    expect(semLocal.body.error).toBe('evento_sem_local');
+    const passado = await request(ctx.app).post('/api/events').set(auth).send({ title: 'Festa', date: '2020-01-01', location: 'Fortaleza' }).expect(400);
+    expect(passado.body.error).toBe('evento_data_passada');
+    const venda = await request(ctx.app).post('/api/events').set(auth)
+      .send({ title: 'Assina nossos conteúdos', date: DATA_EVENTO, location: 'Fortaleza', description: 'https://privacy.com.br/@nos' }).expect(400);
+    expect(venda.body.error).toBe('evento_venda_conteudo');
+    // Casa divulgando entrada e contato passa normalmente.
+    const ok = await request(ctx.app).post('/api/events').set(auth)
+      .send({ title: 'Noite da Sedução', date: DATA_EVENTO, time: '23:00', location: 'Içara, SC', description: 'Entrada R$70 casal. Lista pelo WhatsApp.' }).expect(200);
+    const id = String(ok.body.id);
+    // Página pública: sem login, sem a descrição.
+    const pub = await request(ctx.app).get(`/api/events/public/${id}`).expect(200);
+    expect(pub.body.titulo).toBe('Noite da Sedução');
+    expect(pub.body.local).toBe('Içara, SC');
+    expect(pub.body.description).toBeUndefined();
+    expect(pub.body.encerrado).toBe(false);
+    // Quem não é promotor recebe o link sem convite.
+    const link = await request(ctx.app).get(`/api/events/${id}/link-publico`).set(auth).expect(200);
+    expect(link.body.url).toMatch(new RegExp(`/e/${id}$`));
+    expect(link.body.promotor).toBe(false);
+    await request(ctx.app).get('/api/events/public/00000000-0000-0000-0000-000000000000').expect(404);
+  });
+
   it('evento: só os perfis escolhidos veem e confirmam; limite de participantes vale', async () => {
     const reg = async (n: string, gender: string) => {
       const r = await registerInvitedUser(ctx, sponsorToken, { name: `Ev ${n}`, email: `ev-perfil-${n}@example.com`, password: 'senha123', gender });
@@ -5878,7 +5911,7 @@ describe('nosigilo backend', () => {
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
     const ev = await request(ctx.app).post('/api/events').set(auth(dono.token))
-      .send({ title: 'Só casais e mulheres', location: 'Fortaleza', maxAttendees: 2, perfisPermitidos: ['casal', 'mulher', 'inventado'] }).expect(200);
+      .send({ title: 'Só casais e mulheres', location: 'Fortaleza', date: DATA_EVENTO, maxAttendees: 2, perfisPermitidos: ['casal', 'mulher', 'inventado'] }).expect(200);
     const eventId = String(ev.body.id);
     const ids = async (t: string) => ((await request(ctx.app).get('/api/events').set(auth(t)).expect(200)).body as any[]).map((e) => String(e.id));
 
@@ -6307,8 +6340,8 @@ describe('nosigilo backend', () => {
     }
 
     // Evento em destaque: só o criador, cobra 30, vem primeiro na lista.
-    const ev1 = await request(ctx.app).post('/api/events').set(auth(homem.token)).send({ title: 'Evento A', location: 'Fortaleza' }).expect(200);
-    await request(ctx.app).post('/api/events').set(auth(homem.token)).send({ title: 'Evento B', location: 'Fortaleza' }).expect(200);
+    const ev1 = await request(ctx.app).post('/api/events').set(auth(homem.token)).send({ title: 'Evento A', location: 'Fortaleza', date: DATA_EVENTO }).expect(200);
+    await request(ctx.app).post('/api/events').set(auth(homem.token)).send({ title: 'Evento B', location: 'Fortaleza', date: DATA_EVENTO }).expect(200);
     await request(ctx.app).post(`/api/events/${ev1.body.id}/destacar`).set(auth(mulher.token)).expect(404);
     await request(ctx.app).post(`/api/events/${ev1.body.id}/destacar`).set(auth(homem.token)).expect(200);
     expect(await saldo(idH)).toBe(40);

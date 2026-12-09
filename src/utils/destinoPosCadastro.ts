@@ -7,8 +7,12 @@ const PERMITIDOS = new Set(['/casa', '/casa?reservar=1']);
 // mostrar a mensagem "enquanto não abre, aproveite a comunidade".
 const CHAVE_BOAS_VINDAS = 'nosigilo:boas-vindas-casa';
 
+// Página pública do evento (/e/:id) manda para o evento dentro do app.
+const DESTINO_EVENTO = /^[/]events[?]evento=[0-9a-f-]{36}$/i;
+const permitido = (d: string) => PERMITIDOS.has(d) || DESTINO_EVENTO.test(d);
+
 export function guardarDestinoPosCadastro(destino: string) {
-  try { if (PERMITIDOS.has(destino)) sessionStorage.setItem(CHAVE, destino); } catch { /* sem storage */ }
+  try { if (permitido(destino)) sessionStorage.setItem(CHAVE, destino); } catch { /* sem storage */ }
 }
 
 export function consumirDestinoPosCadastro(padrao: string): string {
@@ -16,7 +20,7 @@ export function consumirDestinoPosCadastro(padrao: string): string {
     const d = sessionStorage.getItem(CHAVE);
     sessionStorage.removeItem(CHAVE);
     if (d === '/casa?reservar=1') sessionStorage.setItem(CHAVE_BOAS_VINDAS, '1');
-    return d && PERMITIDOS.has(d) ? d : padrao;
+    return d && permitido(d) ? d : padrao;
   } catch {
     return padrao;
   }

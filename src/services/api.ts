@@ -1732,6 +1732,14 @@ export const testimonialsService = {
 };
 
 // Location Service
+export const eventoPublicoService = {
+  // Link para divulgar o evento fora do app (com o convite, se for promotor).
+  link: async (eventId: string): Promise<{ url: string; promotor: boolean; podeSerPromotor: boolean }> => {
+    const response = await apiClient.get(`/events/${encodeURIComponent(eventId)}/link-publico`);
+    return response.data;
+  },
+};
+
 export const locationService = {
   getCities: async (query?: string, limit: number = 20) => {
     const response = await apiClient.get('/cities', { params: { q: query, limit } });

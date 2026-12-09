@@ -58,6 +58,7 @@ const Match = lazy(() => import("./pages/Match"));
 const Radar = lazy(() => import("./pages/Radar"));
 const Casa = lazy(() => import("./pages/Casa"));
 const ACasaPublica = lazy(() => import("./pages/ACasaPublica"));
+const EventoPublico = lazy(() => import("./pages/EventoPublico"));
 const MateriaisPublicos = lazy(() => import("./pages/MateriaisPublicos"));
 const Stories = lazy(() => import("./pages/Stories"));
 const Profile = lazy(() => import("./pages/Profile"));
@@ -120,6 +121,7 @@ const App = () => (
                     <Route path="/espiar" element={<Espiar />} />
                     <Route path="/a-casa" element={<ACasaPublica />} />
                     <Route path="/acasa" element={<ACasaPublica />} />
+                    <Route path="/e/:id" element={<EventoPublico />} />
                     <Route path="/materiais/:token" element={<MateriaisPublicos />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/instalar" element={<Instalar />} />

@@ -48,7 +48,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { dataDoEvento } from '@/utils/dataDoEvento';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
-import { eventsService, profileService, usosTokensService } from '@/services/api';
+import { eventsService, eventoPublicoService, profileService, usosTokensService } from '@/services/api';
 import SemTokensDialog from '@/components/SemTokensDialog';
 import { CitySearch } from '@/components/CitySearch';
 import BackToTop from '@/components/BackToTop';
@@ -274,6 +274,34 @@ export default function Events() {
     onlyPremium: false,
     customMessage: '',
   });
+
+  // 🔗 Divulgar fora do app: link público do evento (com convite se for promotor).
+  const [divulgandoEvento, setDivulgandoEvento] = useState<string | null>(null);
+  const divulgarEvento = async (event: { id: string; title?: string }) => {
+    setDivulgandoEvento(event.id);
+    try {
+      const r = await eventoPublicoService.link(event.id);
+      const texto = `${event.title || 'Evento'}: confirme sua presença no NoSigilo 🔥`;
+      let compartilhou = false;
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try { await navigator.share({ title: event.title || 'Evento', text: texto, url: r.url }); compartilhou = true; } catch { /* cancelou */ }
+      }
+      if (!compartilhou) {
+        try { await navigator.clipboard.writeText(r.url); } catch { /* sem clipboard */ }
+        toast({ title: 'Link copiado!', description: r.url });
+      }
+      if (!r.promotor && r.podeSerPromotor) {
+        toast({
+          title: 'Ganhe com a divulgação 💰',
+          description: 'Ative o programa de promotores (menu Ganhe dinheiro): cada pessoa que se cadastrar pelo seu evento e assinar gera comissão para você.',
+        });
+      }
+    } catch {
+      toast({ title: 'Não foi possível gerar o link', description: 'Tente de novo.', variant: 'destructive' });
+    } finally {
+      setDivulgandoEvento(null);
+    }
+  };
 
   // 🎉 Destacar evento: 30 tokens, fica no topo da lista até a data do evento.
   const [destacandoEvento, setDestacandoEvento] = useState<string | null>(null);
@@ -1160,6 +1188,12 @@ export default function Events() {
                   variant={event.isGoing ? "outline" : "default"}
                 >
                   {event.isGoing ? 'Cancelar Presença' : event.lotado ? 'Evento lotado' : 'Confirmar Presença'}
+                </Button>
+              )}
+              {event.souCriador && !event.encerrado && (
+                <Button type="button" variant="outline" disabled={divulgandoEvento === event.id} onClick={() => void divulgarEvento(event)}
+                  className="mt-2 w-full border-fuchsia-400/50 text-fuchsia-600 hover:bg-fuchsia-400/10 dark:text-fuchsia-300">
+                  🔗 Divulgar fora do app (Instagram, WhatsApp)
                 </Button>
               )}
               {event.souCriador && !event.encerrado && !event.emDestaque && (

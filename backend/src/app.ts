@@ -19697,6 +19697,74 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     return /^\d{4}-\d{2}-\d{2}$/.test(data) && data < hojeEmBrasilia();
   };
 
+  // ─── Link público do evento (08/12/2026, pedido do dono) ──────────────────
+  // Quem cria divulga o evento fora do app (Instagram, WhatsApp, grupos). A
+  // página pública mostra o básico e leva ao cadastro; depois do cadastro a
+  // pessoa cai no evento. Se quem criou é promotor ativo, o link leva o convite
+  // dele e o cadastro fica ligado a ele (comissão). Quem não é promotor divulga
+  // igual, só não ganha comissão.
+  app.get('/api/events/public/:id', async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(404).json({ error: 'not_found' }); return; }
+    const row = (await queryOne(
+      db,
+      `SELECT e.id, e.payload_json, u.name AS criador, u.city AS cidade, u.state AS uf,
+              (SELECT COUNT(*) FROM event_attendees ea WHERE ea.event_id = e.id) AS confirmados
+         FROM events e JOIN users u ON u.id = e.user_id
+        WHERE e.id = ? AND u.deleted_at IS NULL AND COALESCE(u.is_banned, 0) = 0 LIMIT 1`,
+      [id]
+    )) as any;
+    if (!row) { res.status(404).json({ error: 'not_found' }); return; }
+    let p: any = {};
+    try { p = JSON.parse(String(row.payload_json)); } catch { /* vazio */ }
+    const data = String(p.date || '');
+    const hojeBr = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    // Evento privado: o local exato fica para quem confirmar; mostra só a cidade de quem criou.
+    const local = p.isPrivate
+      ? [row.cidade, row.uf].filter(Boolean).join(', ') || null
+      : String(p.location || '').trim() || null;
+    res.json({
+      id: String(row.id),
+      titulo: String(p.title || 'Evento'),
+      data: data || null,
+      hora: String(p.time || '') || null,
+      local,
+      localReservado: !!p.isPrivate,
+      imagem: typeof p.image === 'string' && p.image.startsWith('/uploads/') ? p.image : null,
+      criador: String(row.criador || ''),
+      confirmados: Number(row.confirmados || 0),
+      limite: Number(p.maxAttendees || 0) || null,
+      encerrado: !!data && data < hojeBr,
+    });
+  });
+
+  app.get('/api/events/:eventId/link-publico', requireAuth(env, db), async (req, res) => {
+    const ev = (await queryOne(db, 'SELECT id, user_id FROM events WHERE id = ? LIMIT 1', [String(req.params.eventId)])) as any;
+    if (!ev) { res.status(404).json({ error: 'not_found' }); return; }
+    const origem = String(env.FRONTEND_ORIGIN || 'https://nosigilo.net').replace(/[/]$/, '');
+    let url = `${origem}/e/${encodeURIComponent(String(ev.id))}`;
+    const eu = req.auth!.userId;
+    const promotor = await queryOne(db, "SELECT id FROM promoters WHERE user_id = ? AND status = 'active' LIMIT 1", [eu]);
+    if (promotor) {
+      let link = (await queryOne(
+        db,
+        "SELECT invite_token FROM invite_links WHERE inviter_user_id = ? AND status <> 'revoked' ORDER BY created_at DESC LIMIT 1",
+        [eu]
+      )) as any;
+      if (!link) {
+        const token = Array.from({ length: 10 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+        const agora = nowIso();
+        await run(db, 'INSERT INTO invite_links (id, inviter_user_id, invite_token, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [randomUUID(), eu, token, 'created', agora, agora]);
+        await persist();
+        link = { invite_token: token };
+      }
+      url += `?invite=${encodeURIComponent(String(link.invite_token))}`;
+    }
+    const uf = (await queryOne(db, 'SELECT state FROM users WHERE id = ?', [eu])) as any;
+    res.json({ url, promotor: !!promotor, podeSerPromotor: String(uf?.state || '').toUpperCase() !== 'PT' });
+  });
+
   app.get('/api/events', requireAuth(env, db), async (req, res) => {
     const myEvents = String(req.query.myEvents || '') === 'true';
     const soProximos = String(req.query.upcoming || '') === 'true';
