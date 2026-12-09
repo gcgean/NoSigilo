@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { notaDoAppService, type MotivoNota } from '@/services/api';
 import { cn } from '@/lib/utils';
+import { ComunidadeCrescendo } from '@/components/ComunidadeCrescendo';
 
 const CHAVE_ADIADO = 'nosigilo:nota-adiada-em';
 const DIAS_ADIAMENTO = 14;
@@ -143,6 +144,9 @@ export default function NotaDoApp() {
             </div>
           </div>
         )}
+
+        {/* Marcou "Pouca gente perto de mim": mostra que a comunidade está crescendo. */}
+        {nota !== null && nota <= 6 && motivos.includes('poucos_perto') && <ComunidadeCrescendo className="mt-3" />}
 
         {nota !== null && (
           <>

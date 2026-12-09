@@ -18694,6 +18694,45 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     res.json({ mostrar: false });
   });
 
+  // Crescimento da comunidade (08/12/2026, pedido do dono): para quem quer sair
+  // ou dá nota baixa por "pouca gente perto". Números reais de cadastros dos
+  // últimos 30 dias no estado da pessoa e no país, e a alta sobre os 30 dias
+  // anteriores (só é mandada quando é alta de verdade).
+  app.get('/api/comunidade/crescimento', requireAuth(env, db), async (req, res) => {
+    try {
+      const eu = (await queryOne(db, 'SELECT state FROM users WHERE id = ? LIMIT 1', [req.auth!.userId])) as any;
+      const uf = String(eu?.state || '').trim().toUpperCase();
+      const agora = Date.now();
+      const d30 = new Date(agora - 30 * 86_400_000).toISOString();
+      const d60 = new Date(agora - 60 * 86_400_000).toISOString();
+      const portugal = uf === 'PT';
+      const filtroPais = portugal ? "UPPER(TRIM(state)) = 'PT'" : "UPPER(TRIM(COALESCE(state, ''))) <> 'PT'";
+      const [pais, estado] = (await Promise.all([
+        queryOne(db, `SELECT COUNT(*) FILTER (WHERE created_at >= ?) AS agora, COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ?) AS antes
+                        FROM users WHERE created_at >= ? AND ${filtroPais} AND COALESCE(is_showcase, 0) = 0`, [d30, d60, d30, d60]),
+        uf && !portugal
+          ? queryOne(db, `SELECT COUNT(*) FILTER (WHERE created_at >= ?) AS agora, COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ?) AS antes
+                            FROM users WHERE created_at >= ? AND UPPER(TRIM(state)) = ? AND COALESCE(is_showcase, 0) = 0`, [d30, d60, d30, d60, uf])
+          : Promise.resolve(null),
+      ])) as any[];
+      const alta = (r: any) => {
+        const a = Number(r?.agora || 0); const b = Number(r?.antes || 0);
+        return b > 0 && a > b ? Math.round(((a - b) / b) * 100) : null;
+      };
+      res.json({
+        uf: portugal ? null : uf || null,
+        portugal,
+        novosPais30d: Number(pais?.agora || 0),
+        altaPaisPct: alta(pais),
+        novosEstado30d: estado ? Number(estado.agora || 0) : null,
+        altaEstadoPct: estado ? alta(estado) : null,
+      });
+    } catch (err) {
+      console.error('[comunidade/crescimento]', err);
+      res.status(500).json({ error: 'indisponivel' });
+    }
+  });
+
   app.put('/api/location', requireAuth(env, db), async (req, res) => {
     // atualizarCidade: só o botão de GPS da tela do próprio Perfil manda (a pessoa pediu).
     const schema = z.object({ lat: z.number(), lng: z.number(), atualizarCidade: z.boolean().optional() });

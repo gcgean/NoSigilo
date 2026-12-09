@@ -1738,6 +1738,15 @@ export const locationService = {
     return response.data;
   },
 
+  // Cadastros novos nos últimos 30 dias no estado e no país (aviso de crescimento).
+  getCrescimento: async (): Promise<{
+    uf: string | null; portugal: boolean; novosPais30d: number; altaPaisPct: number | null;
+    novosEstado30d: number | null; altaEstadoPct: number | null;
+  }> => {
+    const response = await apiClient.get('/comunidade/crescimento');
+    return response.data;
+  },
+
   // Quanta gente ativa há na região (raio com mais gente que a própria cidade).
   getRegiao: async (): Promise<{ mostrar: boolean; raioKm?: number; naRegiao?: number }> => {
     const response = await apiClient.get('/location/regiao');

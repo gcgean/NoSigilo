@@ -42,6 +42,7 @@ import VerificacaoDuasEtapas from '@/components/VerificacaoDuasEtapas';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { getApiErrorInfo } from '@/utils/apiError';
 import { ACCOUNT_DELETION_REASONS, PERGUNTA_POR_MOTIVO } from '@/utils/accountDeletionReasons';
+import { ComunidadeCrescendo } from '@/components/ComunidadeCrescendo';
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -2292,6 +2293,7 @@ export default function Settings() {
                         </Button>
                       </div>
                     )}
+                    {['no_one_in_region', 'few_active_users'].includes(deleteReasonCode) && <ComunidadeCrescendo />}
                     {['no_one_in_region', 'few_active_users'].includes(deleteReasonCode) && (
                       <div className="rounded-xl border border-sky-400/40 bg-sky-500/10 p-3">
                         <p className="text-sm font-semibold">📍 Já olhou o estado todo?</p>
