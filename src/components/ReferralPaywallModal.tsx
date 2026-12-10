@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { invitesService } from '@/services/api';
 import SubscribeModal from '@/components/SubscribeModal';
 import InviteModal from '@/components/InviteModal';
+import { registrarFunil } from '@/utils/funil';
 
 interface Props {
   open: boolean;
@@ -14,7 +15,7 @@ interface Props {
    * gente saía achando que "tudo é pago" sem saber que comentar e ver perfis
    * são livres, e quem acha que nada funciona não assina.
    */
-  contexto?: 'chat' | 'stories';
+  contexto?: 'chat' | 'stories' | 'videos';
 }
 
 // Steps 1→10d, 2→20d, 3→30d (each tier grants +10d, accumulates)
@@ -31,6 +32,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
 
   useEffect(() => {
     if (!open) return;
+    registrarFunil('bloqueio_viu', contexto ?? null);
     invitesService
       .getRewardProgress()
       .then((data) => setValidatedCount(data.validatedCount))
@@ -38,11 +40,13 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
   }, [open]);
 
   const handleGoPlans = () => {
+    registrarFunil('bloqueio_ver_planos', contexto ?? null);
     onClose();
     setShowSubscribeModal(true);
   };
 
   const handleGoInvites = () => {
+    registrarFunil('bloqueio_convidar', contexto ?? null);
     onClose();
     setShowInviteModal(true);
   };
@@ -61,6 +65,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
 
   // Benefícios na ordem do que mais atrai; o motivo de ter aberto vem primeiro.
   const beneficios = [
+    ...(contexto === 'videos' ? ['Vídeos ilimitados de casais e mulheres perto de você'] : []),
     ...(contexto === 'stories' ? ['Ver os stories de todo mundo, sem limite'] : []),
     'Conversar com quem quiser (mensagens ilimitadas)',
     ...(contexto === 'stories' ? [] : ['Ver os stories de todo mundo']),
@@ -74,7 +79,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
     <>
       <SubscribeModal open={showSubscribeModal} onClose={() => setShowSubscribeModal(false)} />
       <InviteModal open={showInviteModal} onClose={() => setShowInviteModal(false)} />
-      <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <Dialog open={open} onOpenChange={(v) => { if (!v) { registrarFunil('bloqueio_fechou', contexto ?? null); onClose(); } }}>
         {/* Altura limitada à tela, rolando por dentro: no celular a janela era mais
             alta que a tela e o topo ficava cortado (tela de Eventos, 13/11/2026). */}
         <DialogContent overlayClassName="z-[80]" className="z-[80] max-h-[calc(100dvh-1.5rem)] max-w-md w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain p-0 rounded-2xl border-0 sm:w-full">
@@ -82,7 +87,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
           {/* Header gradient */}
           <div className="relative bg-gradient-to-br from-primary/90 via-primary to-purple-600 px-6 pt-8 pb-10 text-white">
             <button
-              onClick={onClose}
+              onClick={() => { registrarFunil('bloqueio_fechou', contexto ?? null); onClose(); }}
               className="absolute top-3 right-3 rounded-full bg-white/20 p-1.5 text-white/80 hover:bg-white/30 transition-colors"
             >
               <X className="w-4 h-4" />
@@ -94,11 +99,14 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
             <h2 className="text-2xl font-bold mb-1">
               {contexto === 'chat' ? 'A conversa é para assinantes'
                 : contexto === 'stories' ? 'Veja os stories de quem está perto'
+                : contexto === 'videos' ? 'Você assistiu seus 5 vídeos grátis 🔥'
                 : 'Libere tudo no NoSigilo'}
             </h2>
             <p className="text-white/80 text-sm">
               {contexto === 'stories'
                 ? 'Os stories somem em 24h. Assine e veja agora, antes que saiam do ar.'
+                : contexto === 'videos'
+                ? 'Tem muito mais esperando por você. Assine e assista sem limite, além de tudo isso:'
                 : 'Assine o Premium ou ganhe dias grátis indicando amigos.'}
             </p>
             {contexto === 'chat' && (

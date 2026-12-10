@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { interactionsService, videoSearchService, feedService } from '@/services/api';
+import { interactionsService, videoSearchService, feedService, amostraVideosService } from '@/services/api';
+import { registrarFunil } from '@/utils/funil';
 import { readVideoFilters, videoFiltersToSearchParams } from '@/lib/videoFilters';
 import { readSeenVideoIds, addSeenVideoId } from '@/lib/videoSeen';
 import { useActivityTracker } from '@/contexts/ActivityTrackerContext';
@@ -109,6 +110,23 @@ export default function Reels() {
   const [loadError, setLoadError] = useState(false);   // falha ao carregar (≠ "sem vídeos")
   const [reloadTick, setReloadTick] = useState(0);      // re-dispara a carga (retry / ao reabrir)
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [paywallVideos, setPaywallVideos] = useState(false);
+  // Teste dos 5 vídeos grátis (homem novo do grupo A): os vídeos que ele já
+  // liberou tocam como para assinante; no 6º aparece o bloqueio dos vídeos.
+  const [amostra, setAmostra] = useState<{ ativo: boolean; limite: number; liberados: Set<string> }>({ ativo: false, limite: 0, liberados: new Set() });
+  useEffect(() => {
+    if (premiumAccess) return;
+    let cancelado = false;
+    amostraVideosService.estado()
+      .then((e) => { if (!cancelado) setAmostra({ ativo: !!e.ativo, limite: Number(e.limite || 0), liberados: new Set((e.liberados || []).map(String)) }); })
+      .catch(() => undefined);
+    return () => { cancelado = true; };
+  }, [premiumAccess]);
+  const restamGratis = amostra.ativo ? Math.max(0, amostra.limite - amostra.liberados.size) : 0;
+  const abrirBloqueioVideos = useCallback(() => {
+    if (amostra.ativo) { setPaywallVideos(true); return; }
+    setPaywallOpen(true);
+  }, [amostra.ativo]);
   const [hasLockedVideos, setHasLockedVideos] = useState(false);
   const [reelsPage, setReelsPage] = useState(1);
   const [hasMoreReels, setHasMoreReels] = useState(true);
@@ -442,7 +460,8 @@ export default function Reels() {
 
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
             // Não auto-play para não-premium — só mostra o thumbnail
-            if (premiumAccess) {
+            const reelVisivel = orderedReels.find((r) => r.id === id);
+            if (premiumAccess || (reelVisivel && amostra.liberados.has(String(reelVisivel.postId)))) {
               void video.play().catch(() => {});
             }
             setPlayingId(id);
@@ -462,7 +481,7 @@ export default function Reels() {
     });
 
     return () => observer.disconnect();
-  }, [markReelAsSeen, orderedReels, premiumAccess]);
+  }, [markReelAsSeen, orderedReels, premiumAccess, amostra]);
 
   // Tempo assistido (Para você): ao trocar de vídeo, manda o tempo do anterior;
   // ao sair da tela ou fechar o app, manda tudo que estiver aberto.
@@ -686,11 +705,25 @@ export default function Reels() {
   }, [isMobile, isMobileMaximized, togglePlay]);
 
   const handleReelClick = useCallback(async (id: string) => {
-    if (!premiumAccess) { setPaywallOpen(true); return; }
+    if (!premiumAccess) {
+      const reel = orderedReels.find((r) => r.id === id);
+      const postId = reel ? String(reel.postId) : '';
+      if (!amostra.ativo || !postId) { setPaywallOpen(true); return; }
+      if (!amostra.liberados.has(postId)) {
+        if (amostra.liberados.size >= amostra.limite) { abrirBloqueioVideos(); return; }
+        const r = await amostraVideosService.liberar(postId).catch(() => null);
+        if (!r?.liberado) { abrirBloqueioVideos(); return; }
+        setAmostra((prev) => ({ ...prev, liberados: new Set([...prev.liberados, postId]) }));
+        registrarFunil('tela', `video_gratis_${r.usados}`);
+      }
+      // Vídeo da amostra: toca sem pedir foto/nascimento (é a degustação).
+      handleVideoAreaClick(id);
+      return;
+    }
     const ok = await requireFields(['photo', 'birthDate']);
     if (!ok) return;
     handleVideoAreaClick(id);
-  }, [requireFields, premiumAccess, handleVideoAreaClick]);
+  }, [requireFields, premiumAccess, handleVideoAreaClick, orderedReels, amostra, abrirBloqueioVideos]);
 
   const loadComments = useCallback(async (reel: ReelItem) => {
     setIsLoadingComments(true);
@@ -1078,16 +1111,30 @@ export default function Reels() {
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
 
           {/* Premium gate overlay — leve, thumbnail visível, clique abre paywall */}
-          {!premiumAccess && (
-            <div
-              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/50 cursor-pointer"
-              onClick={() => setPaywallOpen(true)}
-            >
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 backdrop-blur-sm">
-                <Crown className="h-8 w-8 text-yellow-400" />
+          {!premiumAccess && !amostra.liberados.has(String(reel.postId)) && (
+            restamGratis > 0 ? (
+              <div
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/30 cursor-pointer"
+                onClick={() => void handleReelClick(reel.id)}
+              >
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 backdrop-blur-sm">
+                  <Play className="h-8 w-8 translate-x-0.5 text-white" />
+                </div>
+                <p className="rounded-full bg-black/50 px-3 py-1 text-sm font-semibold text-white drop-shadow">
+                  Toque para assistir · {restamGratis === 1 ? 'último vídeo grátis' : `${restamGratis} vídeos grátis`}
+                </p>
               </div>
-              <p className="text-sm font-semibold text-white drop-shadow">Assinar para assistir</p>
-            </div>
+            ) : (
+              <div
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/50 cursor-pointer"
+                onClick={abrirBloqueioVideos}
+              >
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 backdrop-blur-sm">
+                  <Crown className="h-8 w-8 text-yellow-400" />
+                </div>
+                <p className="text-sm font-semibold text-white drop-shadow">Assinar para assistir</p>
+              </div>
+            )
           )}
 
           {/* Right side actions */}
@@ -1473,6 +1520,7 @@ export default function Reels() {
 
       <QuemCurtiuDialog postId={quemCurtiuPostId} onClose={() => setQuemCurtiuPostId(null)} />
       <ReferralPaywallModal open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+      <ReferralPaywallModal open={paywallVideos} contexto="videos" onClose={() => setPaywallVideos(false)} />
     </div>
   );
 }

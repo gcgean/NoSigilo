@@ -4467,6 +4467,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     await apagar('DELETE FROM system_settings WHERE key = ?', [`support_handoff:${userId}`]);
     await apagar('UPDATE site_visits SET user_id = NULL WHERE user_id = ?', u);
     await apagar('UPDATE site_events SET user_id = NULL WHERE user_id = ?', u);
+    await apagar('UPDATE funil_assinatura SET user_id = NULL WHERE user_id = ?', u);
     // A Casa: mensagens, mídias, pontos, reservas e eventos da pessoa.
     await apagar('DELETE FROM casa_midia_vistas WHERE user_id = ? OR mensagem_id IN (SELECT id FROM casa_mensagens WHERE autor_id = ?)', [userId, userId]);
     await apagar('DELETE FROM casa_mensagens WHERE autor_id = ? OR destino_id = ?', [userId, userId]);
@@ -7942,6 +7943,40 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     }
   });
 
+  // Funil da assinatura (09/12/2026): onde quem ainda não assinou para —
+  // viu o bloqueio (em qual tela), abriu os planos, escolheu a forma, gerou a
+  // cobrança, pagou — e as telas que a conta nova visita nas primeiras 72 h.
+  // Só mede; nunca atrapalha a tela (sempre responde ok).
+  const EVENTOS_FUNIL = [
+    'tela',
+    'bloqueio_viu', 'bloqueio_ver_planos', 'bloqueio_convidar', 'bloqueio_fechou',
+    'planos_abriu', 'planos_fechou', 'plano_escolheu', 'metodo_escolheu',
+    'cobranca_pediu', 'cobranca_gerou', 'cobranca_erro', 'cartao_abriu', 'pix_copiou',
+    'pagou', 'volta_sem_pagamento',
+  ] as const;
+  app.post('/api/analytics/funil', requireAuth(env, db), async (req, res) => {
+    try {
+      const parsed = z.object({
+        evento: z.enum(EVENTOS_FUNIL),
+        tela: z.string().trim().max(80).optional(),
+        detalhe: z.string().trim().max(80).optional(),
+      }).safeParse(req.body);
+      if (!parsed.success) { res.json({ ok: true }); return; }
+      const userId = req.auth!.userId;
+      if (parsed.data.evento === 'tela') {
+        // Navegação só das contas novas e ainda sem acesso pago.
+        const u = (await queryOne(db, 'SELECT created_at, hub_access_status FROM users WHERE id = ?', [userId])) as any;
+        const idadeMs = u?.created_at ? Date.now() - new Date(String(u.created_at)).getTime() : Infinity;
+        if (!(idadeMs < 72 * 3_600_000) || String(u?.hub_access_status || '') === 'licensed') { res.json({ ok: true }); return; }
+      }
+      await run(db, 'INSERT INTO funil_assinatura (id, user_id, evento, tela, detalhe, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), userId, parsed.data.evento, parsed.data.tela || null, parsed.data.detalhe || null, nowIso()]);
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
   app.post('/api/analytics/visit', async (req, res) => {
     try {
       const schema = z.object({
@@ -10602,6 +10637,43 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     );
     await persist();
     res.json({ ok: true });
+  });
+
+  // Teste A/B dos 5 vídeos grátis (09/12/2026, ideia do dono: "homem é muito
+  // visual"). Homem novo sem assinatura, do grupo A (metade, pelo último
+  // caractere do id), vai direto para os Reels depois do cadastro e assiste até
+  // 5 vídeos; no 6º aparece o bloqueio com os benefícios. O grupo B segue como
+  // antes, para comparar a conversão dos dois no funil (funil_assinatura).
+  const AMOSTRA_VIDEOS_LIMITE = 5;
+  const AMOSTRA_VIDEOS_DESDE = '2026-12-10T00:00:00.000Z';
+  const grupoAmostraVideos = (userId: string) => (parseInt(userId.slice(-1), 16) % 2 === 0 ? 'A' : 'B');
+  const estadoAmostraVideos = async (userId: string) => {
+    const u = (await queryOne(db, 'SELECT id, email, gender, created_at, is_premium, trial_ends_at, hub_license_end_at, videos_amostra_json FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+    const liberados: string[] = Array.isArray(safeJsonParse(u?.videos_amostra_json)) ? (safeJsonParse(u.videos_amostra_json) as any[]).map(String) : [];
+    const premium = hasPremiumAccess(u, await getSubscriptionsEnabled(db), env.BILLING_TEST_EMAILS || '');
+    const ativo = !!u && !premium && String(u.gender || '') === 'Homem'
+      && String(u.created_at || '') >= AMOSTRA_VIDEOS_DESDE && grupoAmostraVideos(String(u.id)) === 'A';
+    return { u, premium, ativo, liberados };
+  };
+
+  app.get('/api/videos/amostra', requireAuth(env, db), async (req, res) => {
+    const { premium, ativo, liberados } = await estadoAmostraVideos(req.auth!.userId);
+    res.json({ ativo, premium, limite: AMOSTRA_VIDEOS_LIMITE, usados: liberados.length, liberados });
+  });
+
+  // Libera um vídeo da amostra (ou diz que acabou). Vídeo já liberado não gasta de novo.
+  app.post('/api/videos/amostra', requireAuth(env, db), async (req, res) => {
+    const postId = String(req.body?.postId || '').trim().slice(0, 64);
+    if (!postId) { res.status(400).json({ error: 'invalid_input' }); return; }
+    const { premium, ativo, liberados } = await estadoAmostraVideos(req.auth!.userId);
+    if (premium) { res.json({ liberado: true, usados: 0, limite: AMOSTRA_VIDEOS_LIMITE }); return; }
+    if (!ativo) { res.json({ liberado: false, usados: 0, limite: 0 }); return; }
+    if (liberados.includes(postId)) { res.json({ liberado: true, usados: liberados.length, limite: AMOSTRA_VIDEOS_LIMITE }); return; }
+    if (liberados.length >= AMOSTRA_VIDEOS_LIMITE) { res.json({ liberado: false, usados: liberados.length, limite: AMOSTRA_VIDEOS_LIMITE }); return; }
+    const novos = [...liberados, postId];
+    await run(db, 'UPDATE users SET videos_amostra_json = ? WHERE id = ?', [JSON.stringify(novos), req.auth!.userId]);
+    await persist();
+    res.json({ liberado: true, usados: novos.length, limite: AMOSTRA_VIDEOS_LIMITE });
   });
 
   app.get('/api/videos/search', requireAuth(env, db), async (req, res) => {

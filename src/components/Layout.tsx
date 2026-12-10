@@ -54,6 +54,7 @@ import DailyAvailabilityModal from '@/components/DailyAvailabilityModal';
 import WeekendAdventureModal from '@/components/WeekendAdventureModal';
 import SubscribeModal from '@/components/SubscribeModal';
 import OfertaPixAposCartao from '@/components/OfertaPixAposCartao';
+import { registrarFunil } from '@/utils/funil';
 import SupportChatDialog from '@/components/SupportChatDialog';
 import ViewportDebug from '@/components/ViewportDebug'; // TEMPORÁRIO — diagnóstico do corte no iOS
 import LancamentoDaCasa from '@/components/LancamentoDaCasa';
@@ -367,6 +368,12 @@ export default function Layout() {
     return localStorage.getItem(INTERESTS_NUDGE_DISMISS_KEY) === today;
   });
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
+  // Funil: as telas que a conta nova sem assinatura visita (o servidor descarta
+  // as de contas com mais de 72 h).
+  const semAssinatura = !!user && String(user.hubAccessStatus || '').toLowerCase() !== 'licensed';
+  useEffect(() => {
+    if (semAssinatura) registrarFunil('tela');
+  }, [location.pathname, semAssinatura]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const subscriptionsEnabled = user?.subscriptionsEnabled !== false;

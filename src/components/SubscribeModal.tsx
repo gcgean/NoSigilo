@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { subscriptionsService, authService } from '@/services/api';
 import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
+import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -109,6 +110,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
   // Load plans when modal opens
   useEffect(() => {
     if (!open) return;
+    registrarFunil('planos_abriu', 'modal');
     setIsLoadingPlans(true);
     setCheckout(null);
     subscriptionsService.getPlans()
@@ -190,6 +192,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
 
       if (hasNewPayment) {
         preCheckoutLicenseRef.current = newLicenseEnd;
+        registrarFunil('pagou', 'modal');
         setCheckout((prev) => prev ? { ...prev, status: 'paid' } : prev);
         if (!silent) toast({ title: '🎉 Pagamento confirmado!', description: 'Sua assinatura foi ativada.' });
       } else if (!silent) {
@@ -221,6 +224,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
       return;
     }
     setIsCheckingOut(true);
+    registrarFunil('cobranca_pediu', billingMethod);
     setCheckout(null);
     setCheckoutErrorCode(null);
     setCheckoutBillingType(billingMethod);
@@ -235,7 +239,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
         billingPersonType: 'PF',
         pagePath: normalizePagePath(location.pathname),
       });
-      if (result?.checkout) setCheckout(result.checkout);
+      if (result?.checkout) { setCheckout(result.checkout); registrarFunil('cobranca_gerou', billingMethod); }
       // Cartão: vai direto para a página segura do Stripe, na mesma aba (o
       // Stripe devolve em /bem-vindo). Antes parava numa caixa com "Pagar
       // agora" que abria outra aba — bloqueada no app instalado e no navegador
@@ -243,6 +247,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
       const urlDoCartao = billingMethod === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
       if (urlDoCartao) {
         toast({ title: 'Abrindo a página segura do cartão…', description: 'Digite os dados do cartão lá para ativar a assinatura.' });
+        registrarFunil('cartao_abriu');
         marcarSaidaParaCartao();
         window.location.href = urlDoCartao;
         return;
@@ -257,6 +262,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
       toast({ title: 'Cobrança gerada!', description: messages[billingMethod] });
     } catch (error: any) {
       const code = error?.response?.data?.error;
+      registrarFunil('cobranca_erro', `${billingMethod}:${typeof code === 'string' ? code : 'falha'}`);
       if (typeof code === 'string') setCheckoutErrorCode(code);
       const titles: Record<typeof billingMethod, string> = {
         PIX: 'Falha ao gerar PIX',
@@ -274,7 +280,14 @@ export default function SubscribeModal({ open, onClose }: Props) {
     ? `Tentei assinar o plano "${selectedPlanName}" e recebi a mensagem: "CPF/CNPJ já vinculado a outro cadastro". Pode me ajudar a resolver?`
     : 'Tentei assinar e recebi a mensagem: "CPF/CNPJ já vinculado a outro cadastro". Pode me ajudar a resolver?';
 
+  // Fechou a tela de planos: registra em que ponto parou.
+  const fechar = () => {
+    registrarFunil('planos_fechou', isPaid ? 'pago' : checkout ? `com_cobranca:${checkoutBillingType}` : `sem_cobranca:${billingMethod}`);
+    onClose();
+  };
+
   const copyPix = async () => {
+    registrarFunil('pix_copiou', 'modal');
     await navigator.clipboard.writeText(pixCode);
     toast({ title: '✅ PIX copiado!', description: 'Cole no app do seu banco para pagar.' });
   };
@@ -290,7 +303,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
     <>
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={fechar} />
 
       {/* Modal */}
       <div className="relative z-10 w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-background shadow-2xl overflow-hidden">
@@ -305,7 +318,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={fechar}
             className="h-8 w-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors"
             aria-label="Fechar"
           >
@@ -453,7 +466,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                           <button
                             key={plan.id}
                             type="button"
-                            onClick={() => setSelectedPlanId(plan.id)}
+                            onClick={() => { setSelectedPlanId(plan.id); registrarFunil('plano_escolheu', `${plan.intervalCount || 1}m`); }}
                             className={cn(
                               'relative rounded-2xl border-2 p-3 text-left transition-all',
                               sel ? 'border-primary bg-primary/10' : 'border-border hover:border-primary/50 bg-background'
@@ -500,7 +513,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                         <button
                           key={value}
                           type="button"
-                          onClick={() => setBillingMethod(value)}
+                          onClick={() => { setBillingMethod(value); registrarFunil('metodo_escolheu', value); }}
                           className={cn(
                             'flex flex-col items-center gap-1 rounded-2xl border-2 py-2.5 text-xs font-semibold transition-all',
                             sel ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/40 text-muted-foreground'

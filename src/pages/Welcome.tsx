@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { authService, subscriptionsService } from '@/services/api';
 import { limparSaidaParaCartao } from '@/utils/saidaParaCartao';
+import { registrarFunil } from '@/utils/funil';
 
 // Tela de volta do pagamento (destino do returnUrl do checkout).
 //
@@ -46,14 +47,14 @@ export default function Welcome() {
         if (liberado(st)) {
           const me = await authService.getMe().catch(() => null);
           if (active && me) updateUser(me);
-          if (active) setEstado('pago');
+          if (active) { setEstado('pago'); registrarFunil('pagou', 'volta'); }
           return;
         }
       } catch {
         // rede instável: tenta de novo até o fim da espera
       }
       if (!active) return;
-      if (Date.now() - inicio >= ESPERA_MS) { setEstado('nao_caiu'); return; }
+      if (Date.now() - inicio >= ESPERA_MS) { setEstado('nao_caiu'); registrarFunil('volta_sem_pagamento'); return; }
       setTimeout(() => void conferir(), 3000);
     };
     void conferir();

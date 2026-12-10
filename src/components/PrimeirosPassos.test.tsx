@@ -6,7 +6,11 @@ import { concluirPrimeirosPassos, marcarNovoCadastro, outrasJanelasEsperam, prim
 
 const auth = vi.hoisted(() => ({ user: null as any, updateUser: vi.fn() }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
+const navegar = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', () => ({ useNavigate: () => navegar }));
+const amostra = vi.hoisted(() => ({ ativo: false }));
 vi.mock('@/services/api', () => ({
+  amostraVideosService: { estado: vi.fn(() => Promise.resolve({ ativo: amostra.ativo })) },
   marcarPassoCadastro: vi.fn(),
   feedService: { createPost: vi.fn().mockResolvedValue({}) },
   profileService: { updateProfile: vi.fn().mockResolvedValue({}), uploadMedia: vi.fn(), setMainPhoto: vi.fn().mockResolvedValue({}) },
@@ -21,6 +25,16 @@ describe('primeiros passos depois do cadastro', () => {
     localStorage.clear();
     auth.user = { id: 'novo', city: '', state: '', lookingFor: ['Mulher'] };
     marcarNovoCadastro('novo');
+    amostra.ativo = false;
+  });
+
+  it('teste dos vídeos: quem está no grupo A vai para os Reels ao terminar', async () => {
+    amostra.ativo = true;
+    auth.user = { id: 'novo', city: 'Fortaleza', state: 'CE', lookingFor: ['Mulher'] };
+    render(<PrimeirosPassos />);
+    fireEvent.click(screen.getByRole('button', { name: /continuar|próximo|avançar/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /agora não/i }));
+    await waitFor(() => expect(navegar).toHaveBeenCalledWith('/reels'));
   });
 
   it('não aparece para quem não acabou de se cadastrar', () => {

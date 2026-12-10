@@ -169,6 +169,19 @@ export const twoFactorService = {
 };
 
 // Feed Service
+// Teste dos 5 vídeos grátis do homem novo (grupo A). O servidor decide quem
+// participa e conta os vídeos liberados.
+export const amostraVideosService = {
+  estado: async (): Promise<{ ativo: boolean; premium: boolean; limite: number; usados: number; liberados: string[] }> => {
+    const response = await apiClient.get('/videos/amostra');
+    return response.data;
+  },
+  liberar: async (postId: string): Promise<{ liberado: boolean; usados: number; limite: number }> => {
+    const response = await apiClient.post('/videos/amostra', { postId });
+    return response.data;
+  },
+};
+
 export const videoSearchService = {
   search: async (params?: {
     page?: number;

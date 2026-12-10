@@ -5881,6 +5881,40 @@ describe('nosigilo backend', () => {
     expect(u.location_source).toBe('gps');
   });
 
+  it('teste dos 5 vídeos grátis (grupo A) e registro do funil da assinatura', async () => {
+    // Acha um homem do grupo A (último caractere do id par) e um do grupo B.
+    const homens: any[] = [];
+    for (let i = 0; i < 12 && (!homens.some((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 0) || !homens.some((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 1)); i++) {
+      homens.push(await registerInvitedUser(ctx, sponsorToken, { name: `Homem Amostra ${i}`, email: `homem-amostra-${i}@example.com`, password: 'senha123', gender: 'Homem' }));
+    }
+    const a = homens.find((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 0);
+    const b = homens.find((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 1);
+    for (const h of homens) {
+      await run(ctx.db, "UPDATE users SET created_at = ?, trial_ends_at = NULL, is_premium = 0 WHERE id = ?", ['2026-12-11T12:00:00.000Z', h.user.id]);
+    }
+    await ctx.db.persist();
+    const A = { Authorization: `Bearer ${a.token}` };
+    expect((await request(ctx.app).get('/api/videos/amostra').set(A).expect(200)).body).toMatchObject({ ativo: true, limite: 5, usados: 0 });
+    for (let i = 1; i <= 5; i++) {
+      expect((await request(ctx.app).post('/api/videos/amostra').set(A).send({ postId: `post-${i}` }).expect(200)).body).toMatchObject({ liberado: true, usados: i });
+    }
+    // O mesmo vídeo de novo não gasta; o 6º diferente não libera.
+    expect((await request(ctx.app).post('/api/videos/amostra').set(A).send({ postId: 'post-3' }).expect(200)).body.liberado).toBe(true);
+    expect((await request(ctx.app).post('/api/videos/amostra').set(A).send({ postId: 'post-6' }).expect(200)).body.liberado).toBe(false);
+    // Grupo B segue como antes.
+    const B = { Authorization: `Bearer ${b.token}` };
+    expect((await request(ctx.app).get('/api/videos/amostra').set(B).expect(200)).body.ativo).toBe(false);
+    expect((await request(ctx.app).post('/api/videos/amostra').set(B).send({ postId: 'post-1' }).expect(200)).body.liberado).toBe(false);
+
+    // Funil: registra os passos; evento desconhecido é ignorado sem erro.
+    await request(ctx.app).post('/api/analytics/funil').set(A).send({ evento: 'bloqueio_viu', tela: '/reels', detalhe: 'videos' }).expect(200);
+    await request(ctx.app).post('/api/analytics/funil').set(A).send({ evento: 'tela', tela: '/feed' }).expect(200);
+    await request(ctx.app).post('/api/analytics/funil').set(A).send({ evento: 'qualquer_coisa' }).expect(200);
+    await request(ctx.app).post('/api/analytics/funil').send({ evento: 'pagou' }).expect(401);
+    const linhas = (await queryAll(ctx.db, 'SELECT evento, tela, detalhe FROM funil_assinatura WHERE user_id = ? ORDER BY created_at', [a.user.id])) as any[];
+    expect(linhas.map((l) => l.evento).sort()).toEqual(['bloqueio_viu', 'tela']);
+  });
+
   it('evento: regra de data/local/venda de conteúdo e link público', async () => {
     const r = await registerInvitedUser(ctx, sponsorToken, { name: 'Ev Regra', email: 'ev-regra@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     await grantPremium(ctx, String(r.user.id));

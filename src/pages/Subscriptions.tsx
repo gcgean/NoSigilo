@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { subscriptionsService, authService, invitesService, profileService } from '@/services/api';
 import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
+import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { hasPremiumAccess } from '@/utils/premium';
@@ -137,6 +138,7 @@ export default function Subscriptions() {
 
   // Load plans and status
   useEffect(() => {
+    registrarFunil('planos_abriu', 'pagina');
     let cancelled = false;
     async function load() {
       setIsLoading(true);
@@ -239,6 +241,7 @@ export default function Subscriptions() {
 
       if (hasNewPayment) {
         preCheckoutLicenseRef.current = newLicenseEnd;
+        registrarFunil('pagou', 'pagina');
         setCheckoutResult((prev) => prev ? { ...prev, status: 'paid' } : prev);
         if (!silent) toast({ title: 'Pagamento confirmado! 🎉', description: 'Sua assinatura foi ativada com sucesso.' });
       } else if (!silent) {
@@ -286,6 +289,7 @@ export default function Subscriptions() {
       return;
     }
     setIsCheckingOut(true);
+    registrarFunil('cobranca_pediu', billingMethod);
     setCheckoutResult(null);
     setCheckoutBillingType(billingMethod);
     preCheckoutLicenseRef.current = user?.hubLicenseEndAt ?? null;
@@ -298,7 +302,7 @@ export default function Subscriptions() {
         billingDocument: billingDocument.trim() || undefined,
         billingPersonType: 'PF',
       });
-      if (result?.checkout) setCheckoutResult(result.checkout);
+      if (result?.checkout) { setCheckoutResult(result.checkout); registrarFunil('cobranca_gerou', billingMethod); }
       // Cartão: vai direto para a página segura do Stripe, na mesma aba (o
       // Stripe devolve em /bem-vindo). Antes parava numa caixa com "Pagar
       // agora" que abria outra aba — bloqueada no app instalado e no navegador
@@ -306,6 +310,7 @@ export default function Subscriptions() {
       const urlDoCartao = billingMethod === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
       if (urlDoCartao) {
         toast({ title: 'Abrindo a página segura do cartão…', description: 'Digite os dados do cartão lá para ativar a assinatura.' });
+        registrarFunil('cartao_abriu');
         marcarSaidaParaCartao();
         window.location.href = urlDoCartao;
         return;
@@ -319,6 +324,7 @@ export default function Subscriptions() {
       };
       toast({ title: 'Cobrança gerada!', description: messages[billingMethod] });
     } catch (error: any) {
+      registrarFunil('cobranca_erro', `${billingMethod}:${String(error?.response?.data?.error || 'falha')}`);
       if (error?.response?.data?.error === 'subscriptions_disabled') updateUser({ subscriptionsEnabled: false });
       const titles: Record<typeof billingMethod, string> = {
         PIX: 'Falha ao gerar PIX',
@@ -332,6 +338,7 @@ export default function Subscriptions() {
   };
 
   const copyPix = async () => {
+    registrarFunil('pix_copiou', 'pagina');
     await navigator.clipboard.writeText(pixCodeValue);
     toast({ title: '✅ PIX copiado!', description: 'Cole o código no app do seu banco para pagar.' });
   };
@@ -690,7 +697,7 @@ export default function Subscriptions() {
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setBillingMethod(value)}
+                      onClick={() => { setBillingMethod(value); registrarFunil('metodo_escolheu', value); }}
                       className={cn(
                         'relative flex flex-col items-center gap-1.5 rounded-2xl border-2 py-3 text-sm font-semibold transition-all',
                         sel ? 'border-primary bg-primary/10 text-brand-pink' : 'border-border hover:border-primary/40 text-muted-foreground'
@@ -723,7 +730,7 @@ export default function Subscriptions() {
               ) : billingMethod === 'PIX' ? (
                 <button
                   type="button"
-                  onClick={() => setBillingMethod('CREDIT_CARD')}
+                  onClick={() => { setBillingMethod('CREDIT_CARD'); registrarFunil('metodo_escolheu', 'CREDIT_CARD'); }}
                   className="w-full rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-left text-xs text-violet-300"
                 >
                   💳 O Pix não renova sozinho: todo mês você precisa pagar de novo. No cartão renova automático e você ganha <strong>{TOKENS_CARTAO} tokens</strong>. <span className="underline">Trocar para cartão</span>

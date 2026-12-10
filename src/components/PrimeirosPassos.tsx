@@ -3,7 +3,8 @@ import { Camera, Check, Loader2, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CitySearch } from '@/components/CitySearch';
 import { useAuth } from '@/contexts/AuthContext';
-import { feedService, marcarPassoCadastro, profileService } from '@/services/api';
+import { amostraVideosService, feedService, marcarPassoCadastro, profileService } from '@/services/api';
+import { useNavigate } from 'react-router-dom';
 import { concluirPrimeirosPassos, primeirosPassosAtivos } from '@/utils/primeiroAcesso';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { cn } from '@/lib/utils';
@@ -38,6 +39,7 @@ export default function PrimeirosPassos() {
   const [foto, setFoto] = useState<string | null>(null);
   const seletor = useRef<HTMLInputElement>(null);
   const marcouAbertura = useRef(false);
+  const navigate = useNavigate();
 
   if (!user?.id || !primeirosPassosAtivos(user.id)) return null;
   if (!marcouAbertura.current) {
@@ -49,6 +51,10 @@ export default function PrimeirosPassos() {
     marcarPassoCadastro(evento);
     concluirPrimeirosPassos(user.id);
     atualizar((n) => n + 1);
+    // Teste dos 5 vídeos grátis: o homem novo do grupo A entra direto nos Reels.
+    void amostraVideosService.estado()
+      .then((e) => { if (e?.ativo) navigate('/reels'); })
+      .catch(() => undefined);
   };
 
   const salvarCidade = async () => {
