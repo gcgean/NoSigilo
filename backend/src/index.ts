@@ -464,17 +464,12 @@ function startScheduler(db: DbHandle, presence?: { countOnline: () => number }) 
     const hour = now.getHours();
     const weekday = now.getDay(); // 0=Sun, 1=Mon
 
-    // Daily reengagement emails — 8am (Fortaleza local time)
-    if (hour === 8 && lastDailyRunDate !== dateStr) {
-      lastDailyRunDate = dateStr;
-      runDailyReengagement(db).catch(err => console.error('[scheduler/daily] fatal', err));
-    }
-
-    // Weekly summary emails — Monday 9am (Fortaleza local time)
-    if (weekday === 1 && hour === 9 && lastWeeklyRunDate !== dateStr) {
-      lastWeeklyRunDate = dateStr;
-      runWeeklySummary(db).catch(err => console.error('[scheduler/weekly] fatal', err));
-    }
+    // Desligados em 10/12/2026 (decisão do dono): o e-mail diário dos sumidos
+    // há 7+ dias (0,8% voltavam) e o resumo semanal de segunda (1,4%). Quem
+    // sumiu passa a receber o convite d'A Casa de sexta e sábado (app.ts,
+    // runWeekendEngagementBlast). As funções ficam aqui caso se queira religar.
+    void lastDailyRunDate; void lastWeeklyRunDate; void weekday;
+    void runDailyReengagement; void runWeeklySummary;
 
     // Limpa o flag is_premium de licenças vencidas — diariamente às 01h.
     if (hour === 1 && lastExpirePremiumDate !== dateStr) {
@@ -549,7 +544,7 @@ function startScheduler(db: DbHandle, presence?: { countOnline: () => number }) 
   // Correção pontual: preenche DMs órfãs (conversas de vitrine sem mensagem)
   // Backfill de DMs órfãs desligado junto com a DM da vitrine (showcase.ts).
   // backfillOrphanShowcaseDMs(db).catch(err => console.error('[scheduler/backfill-dms] startup', err));
-  console.log('[scheduler] Started — expire premium 01:00, reengagement 08:00, weekly Mon 09:00, top-day 11:00, nightly push 19:30, online push 20:00, vitrine 09/13/17/20/23');
+  console.log('[scheduler] Started — expire premium 01:00, top-day 11:00, nightly push 19:30, online push 20:00, vitrine 09/13/17/20/23');
 }
 
 async function main() {

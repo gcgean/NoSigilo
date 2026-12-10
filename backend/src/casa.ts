@@ -623,6 +623,12 @@ export function escolherFotoDaCabine(fotos: string[], emUso: string[], aleatorio
   return candidatas[Math.floor(aleatorio() * candidatas.length)] ?? candidatas[0];
 }
 
+// Tema da próxima noite para quem está fora do módulo (convite por e-mail de
+// sexta e sábado). Preenchido quando A Casa é registrada; antes disso, null.
+export const temaDaProximaNoite: { ler: () => Promise<{ nome: string; descricao: string | null; dress: string | null } | null> } = {
+  ler: async () => null,
+};
+
 export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const { db } = deps;
 
@@ -1066,6 +1072,12 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   const temaPublico = (t: TemaDeFesta) => ({ id: t.id, nome: t.nome, descricao: t.descricao, dress: t.dress ?? null });
   const diaDaData = (data: string): 'sexta' | 'sabado' => (new Date(`${data}T12:00:00Z`).getUTCDay() === 6 ? 'sabado' : 'sexta');
+  temaDaProximaNoite.ler = async () => {
+    const prox = await proximaNoite();
+    if (!prox.chave) return null;
+    const t = temaPublico(await temaDaFesta(prox.chave, diaDaData(prox.chave)));
+    return { nome: String(t.nome || ''), descricao: t.descricao ? String(t.descricao) : null, dress: t.dress ? String(t.dress) : null };
+  };
   const atualizarTema = async (noite: { chave: string; tema: 'sexta' | 'sabado' } | null) => {
     temaAtual = noite ? await temaDaFesta(noite.chave, noite.tema) : null;
   };

@@ -29,13 +29,13 @@ import { filtroMarcaDagua, textoDaMarca } from './marcaDagua.js';
 import { nearestCity, searchCities, normalizeText } from './seedCities.js';
 import { resolverCidade } from './cidades.js';
 import { runShowcaseRotation, seedInterestForNewUser } from './showcase.js';
-import { registrarCasa } from './casa.js';
+import { registrarCasa, temaDaProximaNoite } from './casa.js';
 import { iniciarGravacaoDeDesempenho, medirTempoDeResposta } from './desempenho.js';
 import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo, tipoDePerfil, type CandidatoVideo } from './videosParaVoce.js';
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste } from './emailRenovacao.js';
 import {
   cancelHubSubscription,
@@ -3266,28 +3266,54 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
 
   // Início do dia atual em Brasília (00:00 BRT = 03:00 UTC) → dedup "já rodou hoje".
   const br = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  // Domingo: "seu perfil está bombando" (números reais). Sexta e sábado: convite d'A Casa.
+  const ehDomingo = br.getUTCDay() === 0;
+  const campanha = ehDomingo ? 'perfil_bombando' : 'casa_convite';
+  const rotulo = ehDomingo ? 'E-mail "perfil bombando"' : "Convite d'A Casa por e-mail";
   const startOfBrDayUtcIso = new Date(Date.UTC(br.getUTCFullYear(), br.getUTCMonth(), br.getUTCDate(), 3, 0, 0)).toISOString();
-  const ran = (await queryOne(db, "SELECT COUNT(*) as c FROM reengagement_emails WHERE campaign = 'weekend' AND sent_at >= ?", [startOfBrDayUtcIso])) as any;
+  const ran = (await queryOne(db, 'SELECT COUNT(*) as c FROM reengagement_emails WHERE campaign = ? AND sent_at >= ?', [campanha, startOfBrDayUtcIso])) as any;
   if (Number(ran?.c || 0) > 0) return; // já disparou hoje
 
   weekendBlastRunning = true;
   try {
-    // Só quem entrou nos últimos 60 dias. Antes ia para a base inteira (~11 mil)
-    // sexta E sábado: ~52 mil e-mails em set/2026, a cota do Resend acabou em
-    // 19/09 e junto pararam código de 2 fatores, senha e suporte.
-    const desde60d = new Date(Date.now() - 60 * 86_400_000).toISOString();
-    // O e-mail serve para trazer de volta quem SUMIU (pedido do dono, 18/10/2026):
-    // quem entrou nos últimos 3 dias já está usando e não precisa dele.
-    const ha3d = new Date(Date.now() - 3 * 86_400_000).toISOString();
-    const users = (await queryAll(
+    // Convite d'A Casa (pedido do dono, 10/12/2026): sexta e sábado às 20h, para
+    // quem não entra há mais de 7 dias. A lista é dividida ao meio pelo id
+    // (último caractere par = sexta, ímpar = sábado): cada pessoa recebe 1 por
+    // semana. Portugal fica de fora (o horário é o de Brasília). Quem recebeu
+    // outro e-mail de reengajamento nas últimas 48 h também fica para a outra semana.
+    // Domingo (pedido do dono, 10/12/2026): todos os sumidos há mais de 7 dias que
+    // tiveram movimento real no perfil desde a última visita; quem recebeu este
+    // e-mail nos últimos 13 dias fica para o próximo domingo (a lista gira).
+    const ha7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const ha48h = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const ha13d = new Date(Date.now() - 13 * 86_400_000).toISOString();
+    const ehSabado = br.getUTCDay() === 6;
+    const vistoEm = db.mode === 'pg'
+      ? `TO_CHAR(u.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+      : 'u.last_seen_at';
+    const contagens = ehDomingo
+      ? `, (SELECT COUNT(*) FROM profile_visits pv WHERE pv.visited_user_id = u.id AND pv.created_at > ${vistoEm}) AS visitas,
+         (SELECT COUNT(*) FROM likes l WHERE l.target_type = 'user' AND l.target_id = u.id AND l.created_at > ${vistoEm}) AS curtidas,
+         (SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+            WHERE (c.user_a_id = u.id OR c.user_b_id = u.id) AND m.sender_id != u.id AND m.is_read = 0 AND m.created_at > ${vistoEm}) AS mensagens`
+      : '';
+    const filtroEnvios = ehDomingo
+      ? "NOT EXISTS (SELECT 1 FROM reengagement_emails re WHERE re.user_id = u.id AND re.campaign = 'perfil_bombando' AND re.sent_at >= ?)"
+      : 'NOT EXISTS (SELECT 1 FROM reengagement_emails re WHERE re.user_id = u.id AND re.sent_at >= ?)';
+    const todos = (await queryAll(
       db,
-      `SELECT u.id, u.name, u.email, u.last_seen_at FROM users u
+      `SELECT u.id, u.name, u.email, u.last_seen_at${contagens} FROM users u
        WHERE u.email IS NOT NULL AND u.email != '' AND u.email NOT LIKE '%@nosigilo.internal'
          AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
-         AND u.last_seen_at > ? AND u.last_seen_at < ?
-         AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}`,
-      [desde60d, ha3d]
+         AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'
+         AND ${ehDomingo ? 'u.last_seen_at IS NOT NULL AND u.last_seen_at < ?' : '(u.last_seen_at IS NULL OR u.last_seen_at < ?)'}
+         AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
+         AND ${filtroEnvios}`,
+      [ha7d, ehDomingo ? ha13d : ha48h]
     )) as any[];
+    const users = ehDomingo
+      ? todos.filter((u: any) => Number(u.visitas || 0) + Number(u.curtidas || 0) + Number(u.mensagens || 0) > 0)
+      : todos.filter((u: any) => (parseInt(String(u.id).slice(-1), 16) % 2 === 1) === ehSabado);
 
     // Reserva de cota: o disparo só usa até 80% da cota mensal do Resend
     // (system_settings.email_cota_mensal, padrão 50 mil), contando o que já saiu
@@ -3305,17 +3331,25 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       "SELECT COUNT(*) AS c FROM reengagement_emails WHERE status IN ('sent','weekly_sent') AND sent_at >= ?",
       [inicioDoMes]
     )) as any)?.c || 0);
-    const orcamento = Math.floor(cotaMensal * 0.8) - jaNoMes;
+    // A cota que sobra (80% da mensal) é repartida pelas sextas, sábados e domingos que
+    // ainda faltam no mês, contando hoje — senão a primeira semana gastava tudo.
+    let noitesRestantes = 0;
+    for (let d = new Date(br); d.getUTCMonth() === br.getUTCMonth(); d = new Date(d.getTime() + 86_400_000)) {
+      if (d.getUTCDay() === 5 || d.getUTCDay() === 6 || d.getUTCDay() === 0) noitesRestantes++;
+    }
+    const orcamento = Math.floor((Math.floor(cotaMensal * 0.8) - jaNoMes) / Math.max(1, noitesRestantes));
     if (orcamento <= 0) {
-      await avisarCotaUmaVezPorDia(db, env, 'fds_nao_enviado', `ℹ️ E-mail de fim de semana NÃO enviado: o mês já usou ${jaNoMes} e-mails (limite de 80% de ${cotaMensal}). Cota guardada para senha, 2FA e suporte.`);
+      await avisarCotaUmaVezPorDia(db, env, 'fds_nao_enviado', `ℹ️ ${rotulo} NÃO enviado: o mês já usou ${jaNoMes} e-mails (limite de 80% de ${cotaMensal}). Cota guardada para senha, 2FA e suporte.`);
       return;
     }
     if (users.length > orcamento) {
+      const doDia = users.length;
       users.sort((a: any, b: any) => String(b.last_seen_at || '').localeCompare(String(a.last_seen_at || '')));
       users.length = orcamento;
-      await avisarCotaUmaVezPorDia(db, env, 'fds_limitado', `ℹ️ E-mail de fim de semana limitado a ${orcamento} pessoas (as que sumiram há menos tempo) para guardar cota do Resend (${jaNoMes} já enviados no mês, limite 80% de ${cotaMensal}).`);
+      await avisarCotaUmaVezPorDia(db, env, 'fds_limitado', `ℹ️ ${rotulo}: ${orcamento} de ${doDia} pessoas hoje (as que sumiram há menos tempo). Cota do Resend: ${jaNoMes} já enviados no mês, limite 80% de ${cotaMensal}, repartido em ${noitesRestantes} noite(s).`);
     }
 
+    const tema = ehDomingo ? null : await temaDaProximaNoite.ler().catch(() => null);
     let sent = 0; let errors = 0;
     let cotaSeguidas = 0;
     for (const user of users) {
@@ -3323,16 +3357,19 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       // dos e-mails importantes nem gravar milhares de falhas.
       if (cotaSeguidas >= 5) {
         console.warn(`[weekend-engagement] cota do Resend esgotada — envio interrompido (${sent} enviados)`);
-        await avisarCotaUmaVezPorDia(db, env, 'fds_interrompido', `⚠️ E-mail de fim de semana interrompido: a cota mensal do Resend acabou (${sent} enviados antes). E-mails de senha, 2FA e suporte também param até a cota renovar.`);
+        await avisarCotaUmaVezPorDia(db, env, 'fds_interrompido', `⚠️ ${rotulo} interrompido: a cota mensal do Resend acabou (${sent} enviados antes). E-mails de senha, 2FA e suporte também param até a cota renovar.`);
         break;
       }
       let status: 'sent' | 'skipped' | 'error' = 'error';
       let errorMsg: string | null = null;
       try {
-        const r = await sendWeekendEngagementEmail(
-          { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl: env.FRONTEND_ORIGIN || 'https://nosigilo.net' },
-          { to: String(user.email), userName: String(user.name || 'você') }
-        );
+        const opcoesEmail = { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl: env.FRONTEND_ORIGIN || 'https://nosigilo.net' };
+        const r = ehDomingo
+          ? await sendPerfilBombandoEmail(opcoesEmail, {
+              to: String(user.email), userName: String(user.name || 'você'),
+              visitas: Number(user.visitas || 0), curtidas: Number(user.curtidas || 0), mensagens: Number(user.mensagens || 0),
+            })
+          : await sendCasaConviteEmail(opcoesEmail, { to: String(user.email), userName: String(user.name || 'você'), tema });
         status = (r as any)?.skipped ? 'skipped' : 'sent';
         if (status === 'sent') sent++;
       } catch (e: any) {
@@ -3342,7 +3379,7 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       if (status !== 'skipped') {
         try {
           await run(db, `INSERT INTO reengagement_emails (id, user_id, sent_at, status, error_message, campaign) VALUES (?, ?, ?, ?, ?, ?)`,
-            [randomUUID(), String(user.id), nowIso(), status, errorMsg, 'weekend']);
+            [randomUUID(), String(user.id), nowIso(), status, errorMsg, campanha]);
         } catch (dbErr) { console.error('[weekend-engagement] record fail', user.id, dbErr); }
       }
       await new Promise((res) => setTimeout(res, 120)); // ~8/s: respeita rate-limit do Resend
@@ -3582,14 +3619,15 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     const now = new Date(Date.now() - 3 * 60 * 60 * 1000); // horário de Brasília (UTC-3)
     const day = now.getUTCDay();   // 5 = sexta
     const hour = now.getUTCHours();
-    // Uma vez por semana (era sexta e sábado).
-    if (day === 5 && hour === 20) {
+    // Sexta e sábado às 20h: convite d'A Casa (metade da lista em cada dia).
+    // Domingo às 20h: "seu perfil está bombando" (números reais).
+    if ((day === 5 || day === 6 || day === 0) && hour === 20) {
       void runWeekendEngagementBlast(db, env);
     }
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)
-  console.log('[weekend-engagement] agendador ativo (sexta 20h BRT, quem entrou nos últimos 60 dias)');
+  console.log("[weekend-engagement] agendador ativo (sex/sáb 20h BRT: convite d'A Casa; dom 20h: perfil bombando — quem sumiu há mais de 7 dias)");
 }
 
 // ─── Agendador: resumo diário pro admin no Telegram (todo dia às 8h, BRT) ──────
