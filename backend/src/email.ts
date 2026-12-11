@@ -1561,3 +1561,26 @@ export async function sendPerfilBombandoEmail(
 </body></html>`.trim();
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, siteUrl));
 }
+
+// ─── E-mails automáticos dos promotores (textos em promotores.ts) ──────────
+export async function sendPromotorEmail(
+  options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
+  payload: { to: string; assunto: string; titulo: string; paragrafos: string[]; copiar?: string; botao: { texto: string; caminho: string } }
+) {
+  if (!options.apiKey || !options.fromEmail) return { skipped: true as const };
+  const siteUrl = (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '');
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#f7f0f3;font-family:Arial,sans-serif;">
+<div style="max-width:580px;margin:0 auto;padding:24px 16px;">
+  <div style="background:#ffffff;border-radius:20px;border:1px solid #f0d5de;padding:32px 28px;">
+    <h1 style="margin:0 0 16px;font-size:22px;font-weight:800;color:#2b1720;">${escapeHtml(payload.titulo)}</h1>
+    ${payload.paragrafos.map((p) => `<p style="font-size:15px;line-height:1.6;color:#4a3640;margin:0 0 10px;">${escapeHtml(p)}</p>`).join('')}
+    ${payload.copiar ? `<div style="margin:16px 0;padding:14px 16px;border-radius:12px;background:#fff1f5;border:1px dashed #e83e68;font-size:15px;line-height:1.5;color:#2b1720;">${escapeHtml(payload.copiar)}</div>
+    <p style="font-size:12px;color:#9a7a86;margin:0 0 8px;">Segure o texto acima para copiar.</p>` : ''}
+    <div style="text-align:center;margin:22px 0 4px;">
+      <a href="${siteUrl}${payload.botao.caminho}" style="display:inline-block;background:#e83e68;color:white;text-decoration:none;font-weight:700;font-size:16px;padding:14px 30px;border-radius:999px;">${escapeHtml(payload.botao.texto)}</a>
+    </div>
+  </div>
+</div>
+</body></html>`.trim();
+  return enviarPorResend(options, payload.to, payload.assunto, withUnsubscribe(html, payload.to, siteUrl));
+}

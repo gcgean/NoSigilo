@@ -202,3 +202,87 @@ export function textoDaComissao(c: {
   const recorrencia = c.renovacao ? '' : ' E toda vez que renovar, cai mais comissão pra você.';
   return { titulo, texto: `${acao} ${saldo}${faixa}${recorrencia}` };
 }
+
+// ─── E-mails automáticos dos promotores (10/12/2026, pedido do dono) ────────
+// Textos puros (sem banco) para teste direto. O HTML fica em email.ts.
+export type TipoEmailPromotor = 'primeiro_passo' | 'kit_casa' | 'resumo_domingo' | 'reativar';
+export type EmailPromotor = { assunto: string; titulo: string; paragrafos: string[]; copiar?: string; botao: { texto: string; caminho: string } };
+
+const emReais = (cents: number) => `R$ ${(Math.max(0, cents) / 100).toFixed(2).replace('.', ',')}`;
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+export function textoDivulgacao(link: string) {
+  return `🔥 Conhece o NoSigilo? Rede social discreta para casais liberais e solteiros que curtem o meio, só para maiores de 18. Entra pelo meu link: ${link}`;
+}
+
+export function emailDoPromotor(
+  tipo: TipoEmailPromotor,
+  d: {
+    nome: string; link: string; linkCasa: string;
+    tema?: string | null;
+    cliques7d?: number; cadastros7d?: number; vendas7d?: number; saldoCents?: number; minimoCents?: number; diaDoPix?: string;
+    vendasTotal?: number;
+  }
+): EmailPromotor {
+  const nome = primeiroNome(d.nome) || 'promotor';
+  if (tipo === 'primeiro_passo') {
+    return {
+      assunto: `📲 ${nome}, seu link de promotor está pronto para render`,
+      titulo: 'Seu primeiro passo como promotor',
+      paragrafos: [
+        'Seu link ainda não recebeu nenhuma visita. Leva 2 minutos para mudar isso:',
+        '1. Copie o texto abaixo (ele já vai com o seu link).',
+        '2. Cole no seu status do WhatsApp e em 2 ou 3 grupos.',
+        '3. Quer uma arte pronta? Escolha uma na sua Central de materiais.',
+        'Cada pessoa que assinar pelo seu link rende 20% de comissão, e da 11ª venda do mês em diante, 25%. O Pix sai todo dia 01.',
+      ],
+      copiar: textoDivulgacao(d.link),
+      botao: { texto: 'Escolher uma arte →', caminho: '/promoter/artes' },
+    };
+  }
+  if (tipo === 'kit_casa') {
+    const festa = d.tema ? `${d.tema} n'A Casa` : "festa n'A Casa";
+    return {
+      assunto: `🔥 Kit do fim de semana: ${festa}`,
+      titulo: `Sexta tem ${festa}`,
+      paragrafos: [
+        'A Casa abre sexta e sábado às 22h, e é o assunto que mais atrai gente nova. Poste hoje ou amanhã até as 21h, com o seu link d\'A Casa:',
+        'Quem entrar pelo seu link e assinar conta como venda sua.',
+      ],
+      copiar: `🔥 Sexta e sábado às 22h tem ${festa} do NoSigilo: a boate virtual dos casais liberais, com salas ao vivo e desafios. Reserve seu lugar pelo meu link: ${d.linkCasa}`,
+      botao: { texto: "Pegar a arte d'A Casa →", caminho: '/promoter/artes' },
+    };
+  }
+  if (tipo === 'resumo_domingo') {
+    const cliques = d.cliques7d ?? 0; const cadastros = d.cadastros7d ?? 0; const vendas = d.vendas7d ?? 0;
+    const saldo = d.saldoCents ?? 0; const minimo = d.minimoCents ?? 1000;
+    return {
+      assunto: `📊 ${nome}, sua semana: ${plural(cadastros, 'cadastro', 'cadastros')} e ${plural(vendas, 'venda', 'vendas')}`,
+      titulo: 'Seu resultado da semana',
+      paragrafos: [
+        `👀 ${plural(cliques, 'visita', 'visitas')} no seu link`,
+        `📝 ${plural(cadastros, 'cadastro', 'cadastros')}`,
+        `💰 ${plural(vendas, 'venda', 'vendas')}`,
+        `Saldo aprovado: ${emReais(saldo)}`,
+        saldo >= minimo
+          ? `Você recebe ${emReais(saldo)} no Pix do dia ${d.diaDoPix || '01'}.`
+          : `Faltam ${emReais(minimo - saldo)} para o mínimo de ${emReais(minimo)} do Pix do dia ${d.diaDoPix || '01'}.`,
+        'O desafio da semana fecha hoje à meia-noite: quem trouxer mais cadastros pelo link ganha R$ 30.',
+      ],
+      botao: { texto: 'Ver meu painel →', caminho: '/promoter' },
+    };
+  }
+  const total = d.vendasTotal ?? 0;
+  return {
+    assunto: `💸 ${nome}, seu link já rendeu ${plural(total, 'venda', 'vendas')}. Bora voltar?`,
+    titulo: 'Seu link está esperando por você',
+    paragrafos: [
+      `Seu link já trouxe ${plural(total, 'assinante', 'assinantes')}, mas não teve venda nos últimos 30 dias.`,
+      'Toda semana, quem trouxer mais cadastros pelo link ganha R$ 30 de prêmio.',
+      'E da 11ª venda do mês em diante, a comissão sobe de 20% para 25%.',
+      'Postar no status hoje já ajuda. O texto abaixo vai com o seu link:',
+    ],
+    copiar: textoDivulgacao(d.link),
+    botao: { texto: 'Escolher uma arte →', caminho: '/promoter/artes' },
+  };
+}

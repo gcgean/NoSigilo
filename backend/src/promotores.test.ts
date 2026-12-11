@@ -8,7 +8,7 @@ import { initDb, queryAll, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas } from './promotores.js';
-import { diaDoProximoPix, textoDaComissao } from './promotores.js';
+import { diaDoProximoPix, textoDaComissao, emailDoPromotor } from './promotores.js';
 
 const SEGREDO = 'segredo-webhook-promotores';
 
@@ -117,6 +117,7 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
 
   const tarefas = () => app.get('promotoresTarefas') as {
     avisarMaterialNovo: () => Promise<void>; enviarBoasVindasPromotores: () => Promise<void>; fecharDesafioSemanal: () => Promise<void>;
+    enviarEmailsPromotores: (o?: { agora?: Date; forcar?: boolean }) => Promise<void>;
   };
 
   it('comissão nasce aprovada; a 11ª venda do mês rende 25%', async () => {
@@ -230,6 +231,33 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
     expect(assets.find((a) => a.title === "Vídeo d'A Casa").quandoPostar).toMatch(/^hoje \(\d{2}\/\d{2}\) até as 21h$/);
   });
 
+  it('e-mails dos promotores: primeiro passo sem visita, reativar quem parou de vender, sem repetir', async () => {
+    const parado = await criar('SemClique');
+    await virarPromotor(parado.id, new Date(Date.now() - 3 * 86_400_000).toISOString());
+    const recente = await criar('Recente');
+    await virarPromotor(recente.id, new Date(Date.now() - 3_600_000).toISOString());
+    const veterano = await criar('Veterano');
+    await virarPromotor(veterano.id, new Date(Date.now() - 90 * 86_400_000).toISOString());
+    const antigo = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    await run(db,
+      `INSERT INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, period, event_type, created_at)
+       VALUES (?, ?, ?, 990, 198, 'paid', ?, 'payment', ?)`,
+      [`c-${veterano.id}`, veterano.id, `s-${veterano.id}`, antigo.slice(0, 7), antigo]);
+    await run(db, 'INSERT INTO promoter_link_clicks (inviter_user_id, visitante, dia, created_at) VALUES (?, ?, ?, ?)', [veterano.id, 'v1', antigo.slice(0, 10), antigo]);
+    await db.persist();
+
+    // Desligado por padrão: nada sai sem system_settings.promotor_emails_ativos.
+    await tarefas().enviarEmailsPromotores();
+    expect(await queryAll(db, 'SELECT * FROM promotor_emails')).toHaveLength(0);
+
+    await tarefas().enviarEmailsPromotores({ forcar: true });
+    await tarefas().enviarEmailsPromotores({ forcar: true });
+    const tiposDe = async (id: string) => ((await queryAll(db, "SELECT tipo FROM promotor_emails WHERE user_id = ? AND tipo IN ('primeiro_passo','reativar')", [id])) as any[]).map((r) => r.tipo);
+    expect(await tiposDe(parado.id)).toEqual(['primeiro_passo']);
+    expect(await tiposDe(recente.id)).toEqual([]);
+    expect(await tiposDe(veterano.id)).toEqual(['reativar']);
+  });
+
   it('boas-vindas: promotor novo recebe o dia 1 na hora e o dia 3 só depois', async () => {
     const novo = await criar('Novato');
     await virarPromotor(novo.id, new Date(Date.now() - 60_000).toISOString());
@@ -246,6 +274,22 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
     const depois = (await queryAll(db, 'SELECT message FROM promoter_support_messages WHERE promoter_user_id = ? ORDER BY created_at', [novo.id])) as any[];
     expect(depois).toHaveLength(2);
     expect(depois[1].message).toContain('story hoje');
+  });
+});
+
+describe('e-mails dos promotores (textos)', () => {
+  const base = { nome: 'Carla Souza', link: 'nosigilo.net/invite/abc', linkCasa: 'nosigilo.net/acasa?invite=abc' };
+  it('primeiro passo e kit d\'A Casa levam o link certo', () => {
+    expect(emailDoPromotor('primeiro_passo', base).copiar).toContain('nosigilo.net/invite/abc');
+    const kit = emailDoPromotor('kit_casa', { ...base, tema: 'Noite da Lingerie' });
+    expect(kit.assunto).toBe("🔥 Kit do fim de semana: Noite da Lingerie n'A Casa");
+    expect(kit.copiar).toContain('nosigilo.net/acasa?invite=abc');
+  });
+  it('resumo de domingo: números reais e quanto falta para o Pix', () => {
+    const r = emailDoPromotor('resumo_domingo', { ...base, cliques7d: 12, cadastros7d: 1, vendas7d: 0, saldoCents: 594, minimoCents: 1000, diaDoPix: '01/01' });
+    expect(r.assunto).toBe('📊 Carla, sua semana: 1 cadastro e 0 vendas');
+    expect(r.paragrafos).toContain('Faltam R$ 4,06 para o mínimo de R$ 10,00 do Pix do dia 01/01.');
+    expect(emailDoPromotor('reativar', { ...base, vendasTotal: 7 }).assunto).toBe('💸 Carla, seu link já rendeu 7 vendas. Bora voltar?');
   });
 });
 

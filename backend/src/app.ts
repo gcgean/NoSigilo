@@ -33,9 +33,9 @@ import { registrarCasa, temaDaProximaNoite } from './casa.js';
 import { iniciarGravacaoDeDesempenho, medirTempoDeResposta } from './desempenho.js';
 import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo, tipoDePerfil, type CandidatoVideo } from './videosParaVoce.js';
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
-import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, type Posicao } from './promotores.js';
+import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste } from './emailRenovacao.js';
 import {
   cancelHubSubscription,
@@ -26716,15 +26716,136 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
   };
 
+  // 5) E-mails automáticos dos promotores (10/12/2026, pedido do dono). Liga com
+  // system_settings.promotor_emails_ativos = 'true' (desligado até aprovar os textos).
+  //  - primeiro_passo: 2 dias depois de virar promotor, se o link nunca teve visita (todo dia, 10h).
+  //  - reativar: já vendeu, mas nenhuma venda nos últimos 30 dias (1 por mês, todo dia 10h).
+  //  - kit_casa: quinta 18h, todos os promotores ativos (tema da noite de sexta).
+  //  - resumo_domingo: domingo 18h, quem teve visita no link em 30 dias ou tem saldo.
+  // Cada envio fica em promotor_emails (um por pessoa/tipo/referência), para medir retorno.
+  let enviandoEmailsPromotores = false;
+  const enviarEmailsPromotores = async (opcoes: { agora?: Date; forcar?: boolean } = {}) => {
+    if (enviandoEmailsPromotores) return;
+    if (!opcoes.forcar && String((await getSystemSetting(db, 'promotor_emails_ativos').catch(() => null)) ?? '') !== 'true') return;
+    enviandoEmailsPromotores = true;
+    try {
+      const agora = opcoes.agora ?? new Date();
+      const br = new Date(agora.getTime() - 3 * 3_600_000);
+      const dia = br.getUTCDay();
+      const hora = br.getUTCHours();
+      const hoje = diaBrasilia(agora);
+      const tipos: Array<{ tipo: TipoEmailPromotor; referencia: string }> = [];
+      if (opcoes.forcar || hora >= 10) {
+        tipos.push({ tipo: 'primeiro_passo', referencia: 'unico' });
+        tipos.push({ tipo: 'reativar', referencia: hoje.slice(0, 7) });
+      }
+      if (dia === 4 && (opcoes.forcar || hora >= 18)) tipos.push({ tipo: 'kit_casa', referencia: semanaDoDesafio(agora).chave });
+      if (dia === 0 && (opcoes.forcar || hora >= 18)) tipos.push({ tipo: 'resumo_domingo', referencia: semanaDoDesafio(agora).chave });
+      if (!tipos.length) return;
+
+      const optOut = db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)';
+      const promotores = (await queryAll(
+        db,
+        `SELECT p.user_id, p.activated_at, COALESCE(NULLIF(TRIM(p.full_name), ''), u.name) AS name,
+           COALESCE(NULLIF(TRIM(p.contact_email), ''), u.email) AS email,
+           (SELECT il.invite_token FROM invite_links il WHERE il.inviter_user_id = p.user_id AND il.status = 'created' ORDER BY il.created_at DESC LIMIT 1) AS token
+         FROM promoters p JOIN users u ON u.id = p.user_id
+         WHERE p.status = 'active' AND COALESCE(u.is_banned, 0) = 0 AND u.deleted_at IS NULL AND ${optOut}`
+      )) as any[];
+      const tema = tipos.some((t) => t.tipo === 'kit_casa') ? await temaDaProximaNoite.ler().catch(() => null) : null;
+      const ha7d = new Date(agora.getTime() - 7 * 86_400_000);
+      const ha30d = new Date(agora.getTime() - 30 * 86_400_000);
+      const opcoesEmail = { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl: env.FRONTEND_ORIGIN || 'https://nosigilo.net' };
+      const contagem: Record<string, number> = {};
+
+      for (const p of promotores) {
+        const userId = String(p.user_id);
+        const email = String(p.email || '').trim();
+        if (!email || email.endsWith('@nosigilo.internal')) continue;
+        for (const { tipo, referencia } of tipos) {
+          if (await queryOne(db, 'SELECT 1 AS x FROM promotor_emails WHERE user_id = ? AND tipo = ? AND referencia = ?', [userId, tipo, referencia])) continue;
+          const cliquesTotal = async () => Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM promoter_link_clicks WHERE inviter_user_id = ?', [userId])) as any)?.c || 0);
+          const vendasDesde = async (desde: string | null) => Number(((await queryOne(
+            db,
+            `SELECT COUNT(*) AS c FROM promoter_commissions WHERE promoter_user_id = ? AND status <> 'cancelled' AND COALESCE(event_type, '') <> ?${desde ? ' AND created_at >= ?' : ''}`,
+            desde ? [userId, EVENTO_DESAFIO, desde] : [userId, EVENTO_DESAFIO]
+          )) as any)?.c || 0);
+          const saldo = async () => Number(((await queryOne(db, "SELECT COALESCE(SUM(commission_amount), 0) AS c FROM promoter_commissions WHERE promoter_user_id = ? AND status = 'approved'", [userId])) as any)?.c || 0);
+
+          // Quem entra em cada e-mail.
+          let dados: Parameters<typeof emailDoPromotor>[1] | null = null;
+          const base = { nome: String(p.name || ''), link: '', linkCasa: '' };
+          if (tipo === 'primeiro_passo') {
+            const ativadoMs = new Date(String(p.activated_at || '')).getTime();
+            if (!Number.isFinite(ativadoMs) || agora.getTime() < ativadoMs + 2 * 86_400_000 || agora.getTime() > ativadoMs + 30 * 86_400_000) continue;
+            if (await cliquesTotal() > 0) continue;
+            dados = base;
+          } else if (tipo === 'reativar') {
+            const total = await vendasDesde(null);
+            if (total === 0 || (await vendasDesde(ha30d.toISOString())) > 0) continue;
+            if (await queryOne(db, "SELECT 1 AS x FROM promotor_emails WHERE user_id = ? AND tipo = 'reativar' AND enviado_em >= ?", [userId, ha30d.toISOString()])) continue;
+            dados = { ...base, vendasTotal: total };
+          } else if (tipo === 'kit_casa') {
+            dados = { ...base, tema: tema?.nome || null };
+          } else {
+            const cliques30d = Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM promoter_link_clicks WHERE inviter_user_id = ? AND dia >= ?', [userId, diaBrasilia(ha30d)])) as any)?.c || 0);
+            const saldoCents = await saldo();
+            if (cliques30d === 0 && saldoCents === 0) continue;
+            const cliques7d = Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM promoter_link_clicks WHERE inviter_user_id = ? AND dia >= ?', [userId, diaBrasilia(ha7d)])) as any)?.c || 0);
+            const cadastros7d = Number(((await queryOne(db, 'SELECT COUNT(*) AS c FROM invite_link_entries e JOIN invite_links l ON l.id = e.invite_link_id WHERE l.inviter_user_id = ? AND e.created_at >= ?', [userId, ha7d.toISOString()])) as any)?.c || 0);
+            dados = { ...base, cliques7d, cadastros7d, vendas7d: await vendasDesde(ha7d.toISOString()), saldoCents, minimoCents: PROMOTER_MIN_PAYOUT_CENTS, diaDoPix: diaDoProximoPix(agora) };
+          }
+
+          // Link do promotor (criado aqui se ainda não existe, igual às boas-vindas).
+          let tokenCru = p.token ? String(p.token) : '';
+          if (!tokenCru) {
+            tokenCru = Array.from({ length: 10 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+            const agoraIso = nowIso();
+            await run(db, 'INSERT INTO invite_links (id, inviter_user_id, invite_token, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+              [randomUUID(), userId, tokenCru, 'created', agoraIso, agoraIso]);
+            p.token = tokenCru;
+          }
+          const token = encodeURIComponent(tokenCru);
+          dados.link = `nosigilo.net/invite/${token}`;
+          dados.linkCasa = `nosigilo.net/acasa?invite=${token}`;
+
+          const conteudo = emailDoPromotor(tipo, dados);
+          let status = 'sent';
+          let erro: string | null = null;
+          try {
+            const r = await sendPromotorEmail(opcoesEmail, { to: email, ...conteudo });
+            if ((r as any)?.skipped) status = 'skipped';
+          } catch (e: any) { status = 'error'; erro = String(e?.message ?? e).slice(0, 500); }
+          await run(
+            db,
+            db.mode === 'pg'
+              ? 'INSERT INTO promotor_emails (id, user_id, tipo, referencia, enviado_em, status, erro) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'
+              : 'INSERT OR IGNORE INTO promotor_emails (id, user_id, tipo, referencia, enviado_em, status, erro) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [randomUUID(), userId, tipo, referencia, nowIso(), status, erro]
+          );
+          contagem[`${tipo}:${status}`] = (contagem[`${tipo}:${status}`] || 0) + 1;
+          if (status === 'sent') await new Promise((res) => setTimeout(res, 120));
+        }
+      }
+      await persist();
+      if (Object.keys(contagem).length) console.log('[promotores] e-mails:', JSON.stringify(contagem));
+    } catch (err) {
+      console.error('[promotores] e-mails automáticos falharam:', err);
+    } finally {
+      enviandoEmailsPromotores = false;
+    }
+  };
+
   if (process.env.VITEST !== 'true') {
     setInterval(() => void avisarMaterialNovo(), 2 * 60 * 1000);
+    setInterval(() => void enviarEmailsPromotores(), 30 * 60 * 1000);
     setTimeout(() => void enviarBoasVindasPromotores(), 4 * 60 * 1000);
     setInterval(() => void enviarBoasVindasPromotores(), 60 * 60 * 1000);
     setInterval(() => void fecharDesafioSemanal(), 30 * 60 * 1000);
     setInterval(() => void lembrarPagamentoDosPromotores(), 30 * 60 * 1000);
   }
   // Os testes chamam as tarefas direto (sem esperar o relógio).
-  app.set('promotoresTarefas', { avisarMaterialNovo, enviarBoasVindasPromotores, fecharDesafioSemanal, lembrarPagamentoDosPromotores });
+  app.set('promotoresTarefas', { avisarMaterialNovo, enviarBoasVindasPromotores, fecharDesafioSemanal, lembrarPagamentoDosPromotores, enviarEmailsPromotores });
 
   return app;
 }
