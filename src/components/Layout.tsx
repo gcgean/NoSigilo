@@ -212,6 +212,8 @@ export default function Layout() {
   // Chat em grupo no celular: tela cheia como a conversa (a barra de baixo
   // cobria o campo de mensagem e a página rolava).
   const isMobileGroupChatRoute = isMobile && location.pathname.startsWith('/chat/group/');
+  // N'A Casa os avisos do topo empurravam o mapa para baixo (11/12/2026).
+  const isCasaRoute = location.pathname === '/casa' || location.pathname.startsWith('/casa/');
   const isMobileChatRoute = isMobile && (location.pathname === '/chat' || location.pathname.startsWith('/chat/') || isMobileGroupChatRoute);
   const isMobileReelsRoute = isMobile && location.pathname === '/reels';
   const [isChatConvOpen, setIsChatConvOpen] = useState(false);
@@ -1233,7 +1235,7 @@ export default function Layout() {
                 </div>
               </div>
             ) : null}
-            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && showPwaInstallPrompt}>
+            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isCasaRoute && showPwaInstallPrompt}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-primary/25 bg-primary/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1260,7 +1262,7 @@ export default function Layout() {
               </div>
             </BannerSlot>
 
-            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && hasEmptyInterests}>
+            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isCasaRoute && hasEmptyInterests}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -48,6 +48,9 @@ const RW = 9;
 const RD = 7;
 const RH = 4.6;
 const EYE = 1.6;
+/** Andar por toque: no máximo 4 m por vez e nunca a menos de 2,2 m da parede. */
+const PASSO_MAXIMO = 4;
+const MARGEM_PAREDE = 2.2;
 const MAX_PESSOAS = 12;
 
 type Tema = {
@@ -345,7 +348,7 @@ function mobiliar(scene: THREE.Scene, id: string, tema: Tema) {
   return { anima };
 }
 
-type CenaApi = { focar: (id: string) => void };
+type CenaApi = { focar: (id: string) => void; centro: () => void };
 type CenaProps = {
   sala: SalaDoMapa;
   outras: SalaDoMapa[];
@@ -371,8 +374,8 @@ const Cena = forwardRef<CenaApi, CenaProps>(function Cena({ sala, outras, aoToca
   // Guardados em ref para o loop de toque sempre usar os dados e callbacks mais novos.
   const atual = useRef({ presentes, outras, cabines, fundo: sala.fundo ?? null, aoTocarPessoa, aoTocarPorta, aoTocarCabine, aoUsar });
   atual.current = { presentes, outras, cabines, fundo: sala.fundo ?? null, aoTocarPessoa, aoTocarPorta, aoTocarCabine, aoUsar };
-  const cena = useRef<{ pessoas: () => void; portas: () => void; cabines: () => void; fundo: () => void; falas: () => void; focar: (id: string) => void } | null>(null);
-  useImperativeHandle(ref, () => ({ focar: (id: string) => cena.current?.focar(id) }), []);
+  const cena = useRef<{ pessoas: () => void; portas: () => void; cabines: () => void; fundo: () => void; falas: () => void; focar: (id: string) => void; centro: () => void } | null>(null);
+  useImperativeHandle(ref, () => ({ focar: (id: string) => cena.current?.focar(id), centro: () => cena.current?.centro() }), []);
 
   useEffect(() => {
     const el = palco.current;
@@ -428,7 +431,7 @@ const Cena = forwardRef<CenaApi, CenaProps>(function Cena({ sala, outras, aoToca
     scene.add(new THREE.HemisphereLight(0xffb0c8, 0x1a0508, tema.ambiente));
     tema.luzes.forEach(([x, y, z, c, i]) => { const l = new THREE.PointLight(c, i, 14, 1.6); l.position.set(x, y, z); scene.add(l); });
     // Nome da sala no fundo, à esquerda (a direita do fundo é das cabines).
-    const titulo = placa(sala.nome, 3, 0.6, '#e8b45a'); titulo.position.set(-6.2, 3.35, -RD + 0.03); scene.add(titulo);
+    const titulo = placa(sala.nome, 3, 0.6, '#e8b45a'); titulo.position.set(-3, 3.95, -RD + 0.03); scene.add(titulo);
 
     const { anima } = mobiliar(scene, sala.id, tema);
 
@@ -557,7 +560,9 @@ const Cena = forwardRef<CenaApi, CenaProps>(function Cena({ sala, outras, aoToca
       }
     };
     montarFalas();
-    cena.current = { pessoas: montarPessoas, portas: montarPortas, cabines: montarCabines, fundo: montarFundo, falas: montarFalas, focar };
+    // Volta para onde a pessoa começou, olhando para o fundo da sala.
+    const centro = () => { destino = new THREE.Vector3(0, EYE, 5.5); yaw = 0; };
+    cena.current = { pessoas: montarPessoas, portas: montarPortas, cabines: montarCabines, fundo: montarFundo, falas: montarFalas, focar, centro };
     const canvas = renderer.domElement;
     const aoDescer = (e: PointerEvent) => { toque = { x: e.clientX, y: e.clientY, yaw, girando: false, id: e.pointerId }; };
     const aoMover = (e: PointerEvent) => {
@@ -580,7 +585,11 @@ const Cena = forwardRef<CenaApi, CenaProps>(function Cena({ sala, outras, aoToca
       atual.current.aoUsar();
       if (o.name === 'chao') {
         const p = acertos[0].point;
-        destino = new THREE.Vector3(Math.max(-RW + 1, Math.min(RW - 1.2, p.x)), EYE, Math.max(-RD + 1, Math.min(RD - 0.5, p.z)));
+        let dx = p.x - cam.position.x, dz = p.z - cam.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > PASSO_MAXIMO) { dx = (dx / dist) * PASSO_MAXIMO; dz = (dz / dist) * PASSO_MAXIMO; }
+        const x = cam.position.x + dx, z = cam.position.z + dz;
+        destino = new THREE.Vector3(Math.max(-RW + MARGEM_PAREDE, Math.min(RW - MARGEM_PAREDE, x)), EYE, Math.max(-RD + MARGEM_PAREDE, Math.min(RD - 0.5, z)));
         return;
       }
       const alvo = o.getWorldPosition(new THREE.Vector3());
@@ -680,13 +689,18 @@ export default function SalaoPorDentro({ salas, onEntrar, onEspiar, fechadas = [
 
   return (
     <div className="space-y-2">
-      <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]" role="tablist" aria-label="Escolha a sala para ver por dentro">
+      <div className="relative">
+      <div className="flex gap-1.5 overflow-x-auto pb-1 pr-8 [scrollbar-width:none]" role="tablist" aria-label="Escolha a sala para ver por dentro">
         {salas.map((s) => (
-          <button key={s.id} type="button" role="tab" aria-selected={s.id === sala.id} onClick={() => { setSalaId(s.id); setPainel(null); }}
+          <button key={s.id} type="button" role="tab" aria-selected={s.id === sala.id}
+            ref={(b) => { const pai = b?.parentElement; if (b && pai && s.id === sala.id) pai.scrollLeft = Math.max(0, b.offsetLeft - pai.offsetLeft - 8); }}
+            onClick={() => { setSalaId(s.id); setPainel(null); }}
             className={`shrink-0 rounded-full border px-3 py-1 text-[11px] ${s.id === sala.id ? 'border-fuchsia-400 bg-fuchsia-500/25 text-white' : 'border-white/15 text-white/70'}`}>
             {s.emoji} {s.nome}{s.total > 0 ? ` · ${s.total}` : ''}{travada(s) ? ' 🔒' : ''}
           </button>
         ))}
+      </div>
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-zinc-950 to-transparent pb-1 text-xs text-white/60">›</span>
       </div>
       <div className="relative h-[min(68vh,520px)] w-full overflow-hidden rounded-2xl bg-[#12060a] [touch-action:pan-y]" aria-label={`${sala.nome} por dentro: arraste para os lados para olhar, toque no chão para andar`}>
         <Cena ref={cenaRef} key={sala.id} sala={sala} outras={outras}
@@ -696,7 +710,10 @@ export default function SalaoPorDentro({ salas, onEntrar, onEspiar, fechadas = [
           aoUsar={() => setDica(false)} />
         {dica
           ? <span className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] text-white/80">⇠ arraste para olhar · toque no chão para andar ⇢</span>
-          : <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/80">{sala.total} aqui{sala.espiando > 0 ? ` · 👀${sala.espiando}` : ''}</span>}
+          : <>
+              <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/80">{sala.total} aqui{sala.espiando > 0 ? ` · 👀${sala.espiando}` : ''}</span>
+              <button type="button" onClick={() => cenaRef.current?.centro()} className="absolute left-3 top-3 rounded-full border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] text-white/85">↩ voltar à entrada</button>
+            </>}
         {presentes.length === 0 && <span className="pointer-events-none absolute inset-x-0 bottom-20 text-center text-xs text-white/60">{sala.nome} vazio… seja o primeiro 😏</span>}
         <button type="button" disabled={travada(sala)} onClick={() => onEntrar(sala.id)} className="absolute inset-x-3 bottom-3 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-50">
           {sala.id === salaAtual ? '💬 Voltar ao chat' : sala.trancada ? `🔒 Abre com mais ${sala.faltamParaAbrir} na Casa` : sala.bloqueadaParaMim ? '🔒 Fechada para o seu perfil' : sala.lotadaParaMim ? `Entrar na fila · ${sala.nome}` : `Entrar no chat · ${sala.nome}`}

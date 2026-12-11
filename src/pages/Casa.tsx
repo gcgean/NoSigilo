@@ -857,7 +857,7 @@ export default function Casa() {
       ) : null}
       <button type="button" onClick={trocarFundo3D} aria-pressed={fundo3D}
         className={cn('shrink-0 rounded-full border px-2.5 py-1.5 text-xs', fundo3D ? 'border-fuchsia-400 bg-fuchsia-500/25' : 'border-white/20', classe)}
-        title={fundo3D ? 'Desligar a sala em 3D atrás do chat' : 'Ver a sala em 3D atrás do chat'} aria-label="Fundo 3D">🎬</button>
+        title={fundo3D ? 'Desligar a sala em 3D atrás do chat' : 'Ver a sala em 3D atrás do chat'} aria-label="Fundo 3D">🎬 3D</button>
     </>
   );
   const nomesNaSala = (estado?.presentes ?? []).map((x) => x.nome);
@@ -1374,6 +1374,14 @@ export default function Casa() {
   // abrir/fechar o teclado rolava a página de trás e o ranking surgia embaixo do
   // chat (15/11/2026). Também para o mapa 3D de desenhar escondido.
   const dentroDaSala = !!estado;
+  // Uma vez só: conta que existe a sala em 3D atrás do chat (o botão 🎬 passava batido).
+  useEffect(() => {
+    if (!dentroDaSala || fundo3D) return;
+    const chave = 'nosigilo:casa-dica-fundo3d';
+    try { if (localStorage.getItem(chave)) return; localStorage.setItem(chave, '1'); } catch { return; }
+    const t = window.setTimeout(() => toast({ title: '🎬 Veja a sala em 3D', description: 'Toque em "🎬 3D" no topo para ver a sala e as pessoas em 3D atrás do chat.' }), 4000);
+    return () => window.clearTimeout(t);
+  }, [dentroDaSala, fundo3D, toast]);
   useEffect(() => {
     if (!dentroDaSala) return;
     const html = document.documentElement, body = document.body;
@@ -2366,8 +2374,17 @@ export default function Casa() {
   return (
     <div className="dark -mx-3 -mt-3 -mb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] min-h-[calc(100vh-4rem)] bg-gradient-to-b from-zinc-950 via-fuchsia-950 to-zinc-950 px-4 pb-32 pt-8 text-white sm:-mx-4 sm:-mt-6 md:-mb-6 md:pb-16">
       <div className={cn('mx-auto max-w-lg space-y-6', dentroDaSala && 'hidden')}>
+        {info?.aberta ? (
+          <div className="relative text-center">
+            <div className="absolute right-0 top-0"><RadioDaCasa compacto /></div>
+            <h1 className="text-3xl font-black">A Casa 🔥</h1>
+            <p className="mt-2 flex items-center justify-center gap-2 text-sm font-semibold text-emerald-300">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" /> ABERTA AGORA{info.tema ? ` · ${info.tema.nome}` : ''}
+            </p>
+            <p className="mt-1 text-xs text-white/70">{total > 0 ? `${total} ${total === 1 ? 'pessoa' : 'pessoas'} lá dentro agora` : 'a festa está começando'}</p>
+          </div>
+        ) : (
         <div className="relative text-center">
-          {info?.aberta && <div className="absolute right-0 top-0"><RadioDaCasa compacto /></div>}
           <div className="flex justify-center"><BrandLogo /></div>
           <p className="mt-4 text-xs font-semibold uppercase tracking-[0.25em] text-fuchsia-300">Boate virtual · só para maiores de 18</p>
           <h1 className="mt-2 text-5xl font-black">A Casa 🔥</h1>
@@ -2389,24 +2406,14 @@ export default function Casa() {
             )}
           </p>
         </div>
+        )}
 
-        <div className="rounded-3xl border border-white/15 bg-white/5 p-5 text-center">
-          {info?.aberta ? (
-            <>
-              <p className="flex items-center justify-center gap-2 text-sm font-semibold text-emerald-300">
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" /> ABERTA AGORA{info.tema ? ` · ${info.tema.nome}` : ''}
-              </p>
-              <p className="mt-2 text-4xl font-black">🔥</p>
-              <p className="text-sm text-white/70">{total > 0 ? 'várias pessoas lá dentro neste momento' : 'a festa está começando'}</p>
-            </>
-          ) : (
-            <>
-              {/* Enquanto carrega, não mostra o horário (parecia "fechada" mesmo aberta). */}
-              {info ? <ContagemRegressiva alvo={info.proximaAbertura ?? null} /> : <p className="text-sm text-white/70">Carregando…</p>}
-
-            </>
-          )}
-        </div>
+        {!info?.aberta && (
+          <div className="rounded-3xl border border-white/15 bg-white/5 p-5 text-center">
+            {/* Enquanto carrega, não mostra o horário (parecia "fechada" mesmo aberta). */}
+            {info ? <ContagemRegressiva alvo={info.proximaAbertura ?? null} /> : <p className="text-sm text-white/70">Carregando…</p>}
+          </div>
+        )}
 
         {/* Acabou de se cadastrar com A Casa fechada: não fica olhando uma porta fechada. */}
         <Dialog open={boasVindasCasa && !!info && !info.aberta} onOpenChange={(aberto) => { if (!aberto) setBoasVindasCasa(false); }}>

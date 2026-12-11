@@ -272,8 +272,9 @@ export default function MapaDaCasa3D({ salas, onEntrar, onEspiar, fechadas = [],
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-white/60">
         <button type="button" onClick={() => girar(-45)} className="rounded-full border border-white/20 px-2.5 py-1" aria-label="Girar para a esquerda">↺</button>
         <span className="text-center">
-          {cabinesAtivas > 0 ? `${cabinesAtivas} ${cabinesAtivas === 1 ? 'cabine montada' : 'cabines montadas'} agora · ` : ''}
-          toque numa cabine para ver e pedir para entrar
+          {cabinesAtivas > 0
+            ? `${cabinesAtivas} ${cabinesAtivas === 1 ? 'cabine montada' : 'cabines montadas'} agora · toque numa cabine para ver e pedir para entrar`
+            : 'toque numa sala para entrar ou ver por dentro'}
         </span>
         <button type="button" onClick={() => girar(45)} className="rounded-full border border-white/20 px-2.5 py-1" aria-label="Girar para a direita">↻</button>
       </div>

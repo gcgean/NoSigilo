@@ -171,7 +171,7 @@ function PlantaDaCasa({ salas, onEntrar, onEspiar }: PropsDoMapa) {
         @keyframes nsAndar { 0%,100% { transform: translate(0,0); } 25% { transform: translate(6px,-4px); } 50% { transform: translate(-4px,3px); } 75% { transform: translate(3px,5px); } }
         @keyframes nsPulso { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
       `}</style>
-      <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.2em] text-fuchsia-200">🗺️ Mapa da Casa · toque para entrar</p>
+      <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.2em] text-fuchsia-200">🗺️ A Casa · toque para entrar</p>
       <div className="grid aspect-[1/1] w-full gap-2 sm:aspect-[4/3]" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: '1.1fr 1fr 0.8fr' }}>
         {salas.map((s) => {
           const tema = ORDEM[s.id] ?? ORDEM.salao;
@@ -194,8 +194,9 @@ function PlantaDaCasa({ salas, onEntrar, onEspiar }: PropsDoMapa) {
               }}
             >
               {s.fundo && <CenaDaSala salaId={s.id} foto={s.fundo} />}
-              <div className="absolute left-2 top-1.5 z-10 flex items-center gap-1 text-[11px] font-bold text-white drop-shadow">
-                <span>{s.emoji}</span><span className="truncate">{s.nome}</span>
+              <div className="absolute inset-x-2 top-1.5 z-10 text-[11px] font-bold leading-tight text-white drop-shadow">
+                <span>{s.emoji} {s.nome}</span>
+                <span className="ml-1 inline-block rounded-full bg-black/50 px-1.5 text-[10px] font-normal text-white/80">{s.total}{s.espiando > 0 ? ` · 👀${s.espiando}` : ''}</span>
               </div>
               {s.trancada && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/60 text-center text-[11px] font-bold text-white">
@@ -203,9 +204,6 @@ function PlantaDaCasa({ salas, onEntrar, onEspiar }: PropsDoMapa) {
                   Abre com mais {s.faltamParaAbrir} na Casa
                 </div>
               )}
-              <div className="absolute right-2 top-1.5 z-10 rounded-full bg-black/50 px-1.5 text-[10px] text-white/80">
-                {s.total}{s.espiando > 0 ? ` · 👀${s.espiando}` : ''}
-              </div>
 
               {/* Pessoas andando pela sala */}
               {pessoas.map((cat, i) => {
