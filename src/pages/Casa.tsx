@@ -1,4 +1,5 @@
 import { useDigitando } from '@/utils/useDigitando';
+import { registrarUsoCasa } from '@/utils/usoDaCasa';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -431,7 +432,11 @@ export default function Casa() {
   const [expulsao, setExpulsao] = useState<{ motivo: string } | null>(null);
   // A sala em 3D atrás das mensagens (liga/desliga; gasta mais bateria, então começa desligado).
   const [fundo3D, setFundo3D] = useState(() => { try { return localStorage.getItem(CHAVE_FUNDO_3D) === '1'; } catch { return false; } });
-  const trocarFundo3D = () => setFundo3D((v) => { try { localStorage.setItem(CHAVE_FUNDO_3D, v ? '0' : '1'); } catch { /* modo restrito */ } return !v; });
+  const trocarFundo3D = () => setFundo3D((v) => {
+    try { localStorage.setItem(CHAVE_FUNDO_3D, v ? '0' : '1'); } catch { /* modo restrito */ }
+    registrarUsoCasa('fundo3d', v ? 'desligou' : 'ligou');
+    return !v;
+  });
   // Ação pedida na visão por dentro: entra na sala e abre o cartão da pessoa quando ela aparecer.
   const abrirPessoaDepois = useRef<string | null>(null);
   const cabineAbertaRef = useRef(cabineAberta);

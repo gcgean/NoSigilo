@@ -7992,6 +7992,22 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     'cobranca_pediu', 'cobranca_gerou', 'cobranca_erro', 'cartao_abriu', 'pix_copiou',
     'pagou', 'volta_sem_pagamento',
   ] as const;
+  // Como a pessoa vê A Casa (mapa 3D, planta, por dentro, fundo 3D). Só mede.
+  app.post('/api/casa/uso', requireAuth(env, db), async (req, res) => {
+    try {
+      const parsed = z.object({
+        evento: z.enum(['mapa_abriu', 'mapa_modo', 'sala_escolha', 'dentro_saiu', 'fundo3d']),
+        detalhe: z.string().trim().max(40).optional(),
+      }).safeParse(req.body);
+      if (!parsed.success) { res.json({ ok: true }); return; }
+      await run(db, 'INSERT INTO casa_uso (id, user_id, evento, detalhe, created_at) VALUES (?, ?, ?, ?, ?)',
+        [randomUUID(), req.auth!.userId, parsed.data.evento, parsed.data.detalhe || null, nowIso()]);
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
   app.post('/api/analytics/funil', requireAuth(env, db), async (req, res) => {
     try {
       const parsed = z.object({

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { registrarUsoCasa } from '@/utils/usoDaCasa';
 import { cn } from '@/lib/utils';
 import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
 
@@ -82,7 +83,24 @@ export default function MapaDaCasa(props: PropsDoMapa) {
   const [modo, setModo] = useState<Modo>(() => (pode3D ? '3d' : 'planta'));
   const [salaDentro, setSalaDentro] = useState<string | undefined>(undefined);
   const [escolhendo, setEscolhendo] = useState<SalaDoMapa | null>(null);
+  // Uso das visões (11/12/2026): como abriu, trocas, tempo por dentro.
+  const dentroDesde = useRef<number | null>(null);
+  useEffect(() => {
+    registrarUsoCasa('mapa_abriu', `${pode3D ? '3d' : 'planta'}|${podeDentro ? 'dentro_ok' : 'sem_dentro'}`);
+    return () => {
+      if (dentroDesde.current) registrarUsoCasa('dentro_saiu', Math.round((Date.now() - dentroDesde.current) / 1000));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (modo === 'dentro') { dentroDesde.current = Date.now(); return; }
+    if (dentroDesde.current) {
+      registrarUsoCasa('dentro_saiu', Math.round((Date.now() - dentroDesde.current) / 1000));
+      dentroDesde.current = null;
+    }
+  }, [modo]);
   const escolher = (m: Modo) => {
+    if (m !== modo) registrarUsoCasa('mapa_modo', m);
     setModo(m);
     if (m !== 'dentro') { try { localStorage.setItem(CHAVE_MODO, m); } catch { /* modo restrito */ } }
   };
@@ -130,14 +148,14 @@ export default function MapaDaCasa(props: PropsDoMapa) {
             <p className="text-center font-bold">{escolhendo.emoji} {escolhendo.nome}</p>
             <p className="text-center text-xs text-white/60">{escolhendo.total} lá dentro{escolhendo.espiando > 0 ? ` · ${escolhendo.espiando} espiando` : ''}</p>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => { const id = escolhendo.id; setEscolhendo(null); props.onEntrar(id); }} className="rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 py-3 text-sm font-bold">
+              <button type="button" onClick={() => { const id = escolhendo.id; registrarUsoCasa('sala_escolha', 'chat'); setEscolhendo(null); props.onEntrar(id); }} className="rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 py-3 text-sm font-bold">
                 💬 {escolhendo.lotadaParaMim ? 'Entrar na fila' : 'Entrar no chat'}
               </button>
-              <button type="button" onClick={() => { setSalaDentro(escolhendo.id); setEscolhendo(null); setModo('dentro'); }} className="rounded-xl border border-white/20 py-3 text-sm font-bold">
+              <button type="button" onClick={() => { registrarUsoCasa('sala_escolha', 'dentro'); setSalaDentro(escolhendo.id); setEscolhendo(null); setModo('dentro'); }} className="rounded-xl border border-white/20 py-3 text-sm font-bold">
                 🎮 Ver por dentro
               </button>
             </div>
-            <button type="button" onClick={() => setEscolhendo(null)} className="w-full py-1 text-sm text-white/60">Cancelar</button>
+            <button type="button" onClick={() => { registrarUsoCasa('sala_escolha', 'cancelou'); setEscolhendo(null); }} className="w-full py-1 text-sm text-white/60">Cancelar</button>
           </div>
         </div>
       )}
