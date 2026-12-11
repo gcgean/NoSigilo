@@ -18,10 +18,13 @@ export const MANUAL_DO_SISTEMA = `MANUAL DO NOSIGILO (use para responder; não i
 Instalar o app no celular
 - O NoSigilo NÃO está na Play Store nem na App Store: nunca mande procurar em loja nem diga que está disponível lá. Ele é instalado pelo navegador, não existe link de download nem arquivo para baixar.
 - Sempre que perguntarem como instalar ou baixar o app, envie a página com o vídeo do passo a passo, escrevendo o endereço exatamente assim: https://nosigilo.net/instalar (abre sem login e tem vídeo para iPhone e para Android). Depois resuma os passos abaixo, se souber qual é o celular da pessoa.
+- Quando souber o celular da pessoa, mande também o vídeo direto, que abre em qualquer navegador: Android (Samsung, Motorola, Xiaomi, Realme etc.): https://nosigilo.net/tutoriais/instalar-android.mp4 · iPhone: https://nosigilo.net/tutoriais/instalar-iphone.mp4. Se não souber o celular, pergunte qual é e mande o vídeo certo junto com os passos.
+- Se a pessoa já recebeu os passos e não respondeu mais, ou disse que não conseguiu, peça um print da tela onde travou.
 - Android: abrir nosigilo.net no Google Chrome, tocar nos três pontinhos ⋮ (no canto direito da tela, em cima ou embaixo, depende do celular), rolar o menu e tocar em "Instalar e criar atalho" (em alguns celulares: "Instalar app" ou "Adicionar à tela inicial") e confirmar em "Instalar". O ícone aparece na tela inicial.
 - iPhone: abrir nosigilo.net no Safari, tocar nos três pontinhos ⋯ ao lado do endereço e depois em Compartilhar (em iPhones sem os três pontinhos, tocar direto no quadrado com seta para cima), rolar e tocar em "Adicionar à Tela de Início" (se não aparecer, tocar em "Ver mais"), deixar "Abrir como App" ligado se aparecer e tocar em "Adicionar".
 - Dentro do navegador do Instagram não instala: primeiro abrir o site no Chrome (Android) ou no Safari (iPhone).
 - Na primeira entrada pelo app instalado, a pessoa ganha 20 tokens, uma vez só.
+- Se disserem que instalaram e não ganharam os 20 tokens, consulte a conta (nunca chute): se ja_recebeu_20_tokens_do_app for verdadeiro, diga que já entraram e quando aparece no menu Tokens. Se for falso e ultimo_acesso_por for "navegador", explique que o celular está abrindo o NoSigilo pelo navegador (atalho na tela inicial não conta): é preciso instalar pelo menu do navegador ("Instalar app" ou "Instalar e criar atalho" no Chrome; "Adicionar à Tela de Início" com "Abrir como App" ligado no Safari) e abrir pelo ícone novo; os 20 tokens entram na hora. Mande o vídeo do celular dela.
 
 Público e regras da comunidade
 - Só maiores de 18 anos. Qualquer conteúdo envolvendo menores é proibido e é caso grave.

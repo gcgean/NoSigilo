@@ -69,7 +69,8 @@ async function minhaConta(db: DbHandle, userId: string) {
   const u = (await queryOne(
     db,
     `SELECT gender, city, state, created_at, is_verified, is_premium, hub_license_end_at, trial_ends_at,
-            is_deactivated, is_banned, invite_status, token_points, token_free_days, boost_until
+            is_deactivated, is_banned, invite_status, token_points, token_free_days, boost_until,
+            app_instalado_em, app_recompensa_em
        FROM users WHERE id = ? LIMIT 1`,
     [userId]
   )) as any;
@@ -102,7 +103,20 @@ async function minhaConta(db: DbHandle, userId: string) {
     tokens_pontos_para_proximo_dia_gratis: Math.max(0, 100 - Number(u.token_points || 0)),
     dias_gratis_ja_ganhos_com_tokens: Number(u.token_free_days || 0),
     destaque_ativo_ate: vigente(u.boost_until) ? data(u.boost_until) : null,
+    // 20 tokens do app: só quando a pessoa abre pelo app INSTALADO (não pelo
+    // navegador nem por atalho). ultimo_acesso_por diz como ela abriu por último.
+    ja_abriu_pelo_app_instalado: !!u.app_instalado_em,
+    ja_recebeu_20_tokens_do_app: !!u.app_recompensa_em,
+    ultimo_acesso_por: await ultimoModoDeAcesso(db, userId),
   };
+}
+
+async function ultimoModoDeAcesso(db: DbHandle, userId: string): Promise<'app_instalado' | 'navegador' | 'desconhecido'> {
+  try {
+    const v = (await queryOne(db, 'SELECT display_mode FROM site_visits WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [userId])) as any;
+    const modo = String(v?.display_mode || '');
+    return modo === 'navegador' ? 'navegador' : modo ? 'app_instalado' : 'desconhecido';
+  } catch { return 'desconhecido'; }
 }
 
 async function minhasComissoes(db: DbHandle, userId: string) {
