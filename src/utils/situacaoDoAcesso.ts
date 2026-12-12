@@ -23,7 +23,7 @@ const data = (v?: string | null) => {
 const SEM_PRAZO_MS = 3650 * 24 * 60 * 60 * 1000;
 
 export function situacaoDoAcesso(
-  user: { isPremium?: boolean | null; trialEndsAt?: string | null; hubLicenseEndAt?: string | null } | null | undefined,
+  user: { isPremium?: boolean | null; trialEndsAt?: string | null; hubLicenseEndAt?: string | null; createdAt?: string | null } | null | undefined,
   agora = Date.now(),
 ): SituacaoDoAcesso | null {
   if (!user) return null;
@@ -44,6 +44,11 @@ export function situacaoDoAcesso(
     return { tipo, ate, dias: diasAte(ate), assinaturaVencidaEm };
   }
   if (!licenca && !gratis) return null;
+  // 12/12/2026: homem novo nasce com o "grátis" terminando no próprio cadastro e via
+  // "Vencido desde hoje. Assine para voltar a usar tudo" sem nunca ter usado nada
+  // (989 de 1.014 homens novos de 09 a 12/12). Nunca pagou e não teve dia grátis: sem quadro.
+  const criado = data(user.createdAt);
+  if (!licenca && gratis && criado && gratis.getTime() - criado.getTime() < 86_400_000) return null;
   const ultimo = [licenca, gratis].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0];
   return { tipo: 'vencido', ate: ultimo, dias: 0, assinaturaVencidaEm };
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, Sparkles, CalendarDays, Heart, Zap, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -165,6 +166,8 @@ export default function OnboardingModal() {
   const [lookingFor,       setLookingFor]       = useState<string[]>(user?.lookingFor || []);
   const [fetiches,         setFetiches]         = useState<string[]>((user as any)?.fetiches || []);
 
+  const { pathname } = useLocation();
+  const naTelaDePlanos = pathname.startsWith('/subscriptions');
   useEffect(() => {
     if (!user) return;
     try {
@@ -172,8 +175,10 @@ export default function OnboardingModal() {
     } catch {}
     // No dia do cadastro só os primeiros passos: idade e fetiches ficam para a volta.
     if (outrasJanelasEsperam(user.id)) return;
+    // Nunca por cima da tela de planos (12/12/2026: cobria o preço de quem ia assinar).
+    if (naTelaDePlanos) return;
     if (needsOnboarding(user)) setVisible(true);
-  }, [user?.id]);
+  }, [user?.id, naTelaDePlanos]);
 
   // Limpa travas de scroll/pointer-events deixadas por Radix Dialog após navegação SPA
   useEffect(() => {

@@ -26309,6 +26309,75 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     return true;
   };
 
+  // ─── Recado da Lola para quem abriu os planos e saiu sem gerar cobrança ───────
+  // 12/12/2026 (pedido do dono): de 10 a 12/12, 230 de 450 pessoas abriram os planos
+  // e saíram sem escolher a forma de pagamento (mediana: 5 s na tela); 41% dos
+  // desistentes voltam ao app depois, mas quase ninguém paga. Uma hora depois, uma
+  // vez a cada 14 dias: recado no chat da conta oficial + sino, com o link que já
+  // abre no Pix. Fica registrado no funil como 'lola_planos'. Portugal, mulheres,
+  // quem já tem acesso e quem gerou cobrança (já recebe o aviso do Pix) ficam de fora.
+  // Desliga sem deploy: system_settings.lola_planos_ativo = '0'.
+  let lembrandoPlanos = false;
+  const lembrarPlanosAbandonados = async (opcoes: { agora?: number } = {}) => {
+    if (lembrandoPlanos) return;
+    if (String((await getSystemSetting(db, 'lola_planos_ativo')) ?? '') === '0') return;
+    const agora = opcoes.agora ?? Date.now();
+    const horaBr = new Date(agora - 3 * 3600_000).getUTCHours();
+    if (horaBr < 8 || horaBr >= 23) return;
+    lembrandoPlanos = true;
+    try {
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const candidatos = (await queryAll(db,
+        `SELECT f.user_id, MAX(f.created_at) AS ultimo
+           FROM funil_assinatura f
+          WHERE f.evento = 'planos_abriu' AND f.user_id IS NOT NULL AND f.created_at >= ?
+          GROUP BY f.user_id
+         HAVING MAX(f.created_at) <= ?`,
+        [iso(agora - 6 * 3600_000), iso(agora - 60 * 60_000)],
+      )) as any[];
+      if (!candidatos.length) return;
+      const assinaturasLigadas = await getSubscriptionsEnabled(db);
+      const preco = precoLabel(await precoDoPlanoCents(env));
+      const oficial = await garantirContaOficial();
+      let enviados = 0;
+      for (const c of candidatos.slice(0, 150)) {
+        const userId = String(c.user_id);
+        const u = (await queryOne(db, 'SELECT id, name, email, gender, state, is_premium, trial_ends_at, hub_license_end_at, is_banned FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+        if (!u || Number(u.is_banned || 0) === 1) continue;
+        if (String(u.gender || '') === 'Mulher' || String(u.state || '').trim().toUpperCase() === 'PT') continue;
+        if (hasPremiumAccess(u, assinaturasLigadas, env.BILLING_TEST_EMAILS)) continue;
+        const depois = await queryOne(db,
+          "SELECT 1 AS x FROM funil_assinatura WHERE user_id = ? AND ((evento IN ('cobranca_pediu', 'cobranca_gerou', 'pagou') AND created_at >= ?) OR (evento = 'lola_planos' AND created_at >= ?)) LIMIT 1",
+          [userId, iso(agora - 24 * 3600_000), iso(agora - 14 * 24 * 3600_000)]);
+        if (depois) continue;
+        if (await queryOne(db, 'SELECT 1 AS x FROM checkout_generations WHERE user_id = ? AND created_at >= ? LIMIT 1', [userId, iso(agora - 24 * 3600_000)])) continue;
+        if (await queryOne(db, "SELECT 1 AS x FROM site_visits WHERE user_id = ? AND UPPER(COALESCE(country, '')) = 'PT' LIMIT 1", [userId])) continue;
+        if (await queryOne(db, 'SELECT 1 AS x FROM blocks WHERE blocker_user_id = ? AND blocked_user_id = ?', [userId, oficial])) continue;
+        // Registra antes de mandar: se cair no meio, não repete.
+        await run(db, 'INSERT INTO funil_assinatura (id, user_id, evento, tela, detalhe, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [randomUUID(), userId, 'lola_planos', null, null, nowIso()]);
+        const nome = String(u.name || '').trim().split(/\s+/)[0] || '';
+        const url = '/subscriptions?metodo=pix';
+        try {
+          await enviarMensagemOficial(userId,
+            `💋 Lola: Oi${nome ? `, ${nome}` : ''}! Vi que você deu uma olhada nos planos 😉 Dá pra liberar seu acesso por R$ ${preco} no Pix: aprovado na hora, sem cartão e sem cobrança automática. É só tocar aqui: ${origemFrontend(env)}${url}`);
+          await createNotification({ db, io: app.get('io') as SocketIOServer | undefined }, {
+            userId, type: 'assinatura.lembrete', title: `Seu acesso por R$ ${preco} no Pix`,
+            description: 'Aprovado na hora, sem cartão. Toque para liberar.', dataJson: { url },
+          });
+          enviados += 1;
+        } catch (err) {
+          console.error('[lola-planos] falhou', userId, err);
+        }
+      }
+      if (enviados) console.log(`[lola-planos] recado para ${enviados} pessoa(s)`);
+    } finally {
+      lembrandoPlanos = false;
+    }
+  };
+  if (process.env.VITEST !== 'true') setInterval(() => void lembrarPlanosAbandonados().catch((err) => console.error('[lola-planos]', err)), 10 * 60 * 1000);
+  app.set('lembrarPlanosAbandonados', lembrarPlanosAbandonados);
+
   // A Casa: boate virtual de sexta e sábado (casa.ts).
   registrarCasa(app, {
     db,

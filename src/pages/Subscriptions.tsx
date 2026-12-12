@@ -16,6 +16,7 @@ import { hasPremiumAccess } from '@/utils/premium';
 import { cn } from '@/lib/utils';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { dataCurta, situacaoDoAcesso } from '@/utils/situacaoDoAcesso';
+import { metodoPadrao } from '@/utils/metodoPadrao';
 
 type Plan = {
   id: string;
@@ -112,7 +113,7 @@ export default function Subscriptions() {
   // Cartão é o padrão (recorrência, decisão de 02/08/2026). ?metodo=pix vem da
   // tela de volta do pagamento quando o cartão não passou: abre já no Pix.
   const metodoInicial: 'PIX' | 'CREDIT_CARD' =
-    new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : 'CREDIT_CARD';
+    new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : metodoPadrao(user as any);
   const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
   const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
   // Boleto é o único que exige documento em qualquer gateway (é do título

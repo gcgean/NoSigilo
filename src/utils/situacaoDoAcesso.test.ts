@@ -28,4 +28,14 @@ describe('situacaoDoAcesso', () => {
     expect(situacaoDoAcesso({ trialEndsAt: '2099-01-01T00:00:00Z' }, AGORA)).toBeNull();
     expect(situacaoDoAcesso({}, AGORA)).toBeNull();
   });
+
+  it('homem novo que nunca pagou nem teve dia grátis não vê "Vencido" (12/12/2026)', () => {
+    const agora = Date.parse('2026-12-12T15:00:00.000Z');
+    expect(situacaoDoAcesso({ trialEndsAt: '2026-12-12T10:00:00.000Z', createdAt: '2026-12-12T10:00:00.000Z' }, agora)).toBeNull();
+    // Casal que usou 7 dias grátis continua vendo que venceu.
+    expect(situacaoDoAcesso({ trialEndsAt: '2026-12-08T10:00:00.000Z', createdAt: '2026-12-01T10:00:00.000Z' }, agora)?.tipo).toBe('vencido');
+    // Quem já pagou e venceu também.
+    expect(situacaoDoAcesso({ trialEndsAt: '2026-12-01T10:00:00.000Z', createdAt: '2026-12-01T10:00:00.000Z', hubLicenseEndAt: '2026-12-10T10:00:00.000Z' }, agora)?.tipo).toBe('vencido');
+  });
 });
+

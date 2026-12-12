@@ -87,6 +87,7 @@ export function getNotificationHref(notification: any): string | null {
   if (type.startsWith('name_change.')) return '/settings';
   // Convites d'A Casa trazem o link da sala (/casa?sala=...).
   if (type.startsWith('casa.')) return typeof data?.url === 'string' && data.url.startsWith('/casa') ? data.url : '/casa';
+  if (type.startsWith('assinatura.')) return typeof data?.url === 'string' && data.url.startsWith('/subscriptions') ? data.url : '/subscriptions';
 
   return null;
 }

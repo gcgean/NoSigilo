@@ -10,6 +10,7 @@ import { subscriptionsService, authService } from '@/services/api';
 import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
 import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
+import { metodoPadrao } from '@/utils/metodoPadrao';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
@@ -76,8 +77,8 @@ export default function SubscribeModal({ open, onClose }: Props) {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [billingLegalName, setBillingLegalName] = useState('');
   const [billingDocument, setBillingDocument] = useState('');
-  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>('CREDIT_CARD');
-  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>('CREDIT_CARD');
+  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(() => metodoPadrao(user as any));
+  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(() => metodoPadrao(user as any));
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkout, setCheckout] = useState<CheckoutPayload | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);

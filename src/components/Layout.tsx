@@ -214,6 +214,8 @@ export default function Layout() {
   const isMobileGroupChatRoute = isMobile && location.pathname.startsWith('/chat/group/');
   // N'A Casa os avisos do topo empurravam o mapa para baixo (11/12/2026).
   const isCasaRoute = location.pathname === '/casa' || location.pathname.startsWith('/casa/');
+  // Na tela de planos o aviso do app empurrava o preço e o pagamento para baixo (12/12/2026).
+  const isPlanosRoute = location.pathname.startsWith('/subscriptions');
   const isMobileChatRoute = isMobile && (location.pathname === '/chat' || location.pathname.startsWith('/chat/') || isMobileGroupChatRoute);
   const isMobileReelsRoute = isMobile && location.pathname === '/reels';
   const [isChatConvOpen, setIsChatConvOpen] = useState(false);
@@ -1235,7 +1237,7 @@ export default function Layout() {
                 </div>
               </div>
             ) : null}
-            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isCasaRoute && showPwaInstallPrompt}>
+            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isCasaRoute && !isPlanosRoute && showPwaInstallPrompt}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-primary/25 bg-primary/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1262,7 +1264,7 @@ export default function Layout() {
               </div>
             </BannerSlot>
 
-            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isCasaRoute && hasEmptyInterests}>
+            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isCasaRoute && !isPlanosRoute && hasEmptyInterests}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
