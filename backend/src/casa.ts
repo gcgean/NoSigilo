@@ -2565,11 +2565,30 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       const daqui15 = noiteDoHorario(new Date(Date.now() + 15 * 60_000));
       if (!daqui15 || !(await umaVez(`casa_lembrete15:${daqui15.chave}`))) return;
       const t = await temaDaFesta(daqui15.chave, daqui15.tema);
-      const ids = ((await db.queryAll('SELECT user_id FROM casa_reservas WHERE noite = ? AND lembrete = 1', [daqui15.chave])) as any[]).map((r) => String(r.user_id));
-      for (const id of ids) {
-        await deps.push(id, { title: '⏰ Faltam 15 minutos para A Casa!', body: `${t.nome} começa às ${HORA_DE_ABRIR[daqui15.tema]}h.${t.dress ? ` Dress code: ${t.dress}.` : ''} Seu lugar está reservado: chega cedo pra pegar a sala cheia 😈`, url: '/casa', tag: 'casa-15min' }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 60));
+      const reservas = (await db.queryAll(
+        'SELECT r.user_id, u.gender FROM casa_reservas r JOIN users u ON u.id = r.user_id WHERE r.noite = ? AND r.lembrete = 1',
+        [daqui15.chave],
+      )) as any[];
+      // 12/12/2026: em 11/12 só 120 de 621 reservas entraram, e a maioria não tem
+      // notificação do celular ligada. Agora vai também como recado da Lola (chat e
+      // sino), com o tema e o empurrão: metade das mulheres e quase metade dos casais
+      // entram na primeira hora (04, 05 e 11/12).
+      const naoQuerem = await naoQueremConvite();
+      const hora = HORA_DE_ABRIR[daqui15.tema];
+      for (const r of reservas) {
+        const id = String(r.user_id);
+        const homem = String(r.gender || '') === 'Homem';
+        const empurrao = homem ? 'As mulheres e os casais chegam logo no começo' : 'Os casais e os solteiros chegam logo no começo';
+        await deps.push(id, { title: '⏰ Faltam 15 minutos para A Casa!', body: `${t.nome} começa às ${hora}h.${t.dress ? ` Dress code: ${t.dress}.` : ''} ${empurrao}: chega cedo 😈`, url: '/casa', tag: 'casa-15min' }).catch(() => {});
+        if (deps.recadoDaLola && !naoQuerem.has(id)) {
+          await deps.recadoDaLola(id, {
+            texto: `Faltam 15 minutinhos! Hoje é ${t.nome}${t.dress ? ` (dress code: ${t.dress})` : ''}. ${empurrao}, então chega às ${hora}h que seu lugar está guardado 😈`,
+            titulo: `⏰ ${t.nome} começa às ${hora}h`, descricao: `${empurrao}: chega cedo!`, url: '/casa',
+          }).catch(() => false);
+        }
+        await new Promise((res) => setTimeout(res, 60));
       }
+      console.log(`[casa] lembrete das ${hora - 1}h45 para ${reservas.length} reserva(s)`);
       return;
     }
     if (noite.forcada || noite.teste) return;
@@ -4323,6 +4342,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const id = randomUUID();
     await registrarIniciativa(userId, paraId);
     convites.set(id, { de: userId, para: paraId, sala: sala.id, criadoEm: Date.now() });
+    registrarEvento(sala.id, 'convite_cabine', userId, paraId);
     emitirPara(paraId, 'casa.convite', { id, de: { id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat }, sala: sala.nome });
     avisarSeFora(paraId, `🚪 ${p.nome} te chamou pra cabine na Casa!`, 'Toque para abrir a Casa e responder.');
     res.json({ ok: true, id });
@@ -4845,6 +4865,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const de = sala?.presentes.get(c.de);
     const eu = sala?.presentes.get(userId);
     if (!aceitar) {
+      registrarEvento(c.sala, 'convite_recusado', userId, c.de);
       emitirPara(c.de, 'casa.convite.resposta', { aceito: false });
       res.json({ ok: true });
       return;

@@ -3268,6 +3268,10 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
   const br = new Date(Date.now() - 3 * 60 * 60 * 1000);
   // Domingo: "seu perfil está bombando" (números reais). Sexta e sábado: convite d'A Casa.
   const ehDomingo = br.getUTCDay() === 0;
+  // 12/12/2026 (pedido do dono): o convite de sexta e sábado saiu para 10.907
+  // pessoas em 11/12 e só 1 entrou n'A Casa. Desligado; quem reservou já recebe o
+  // "A Casa abriu" (casa.ts). Sobra só o domingo.
+  if (!ehDomingo) return;
   const campanha = ehDomingo ? 'perfil_bombando' : 'casa_convite';
   const rotulo = ehDomingo ? 'E-mail "perfil bombando"' : "Convite d'A Casa por e-mail";
   const startOfBrDayUtcIso = new Date(Date.UTC(br.getUTCFullYear(), br.getUTCMonth(), br.getUTCDate(), 3, 0, 0)).toISOString();
