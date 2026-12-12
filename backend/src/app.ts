@@ -200,16 +200,10 @@ type InviteEntryRow = {
   invitee_avatar?: string | null;
 };
 
-// Admin emails: can be overridden via ADMIN_EMAILS env var (comma-separated)
-function getAdminEmails(): Set<string> {
-  const envList = process.env.ADMIN_EMAILS;
-  if (envList) {
-    return new Set(envList.split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
-  }
-  // Fallback defaults (override with ADMIN_EMAILS env var in production)
-  return new Set(['admin@nosigilo.com']);
-}
-const ADMIN_EMAILS = getAdminEmails();
+// Admin nunca vem do e-mail do cadastro: o site não confere a posse do e-mail,
+// então uma lista de "e-mails de admin" deixava qualquer um se cadastrar com
+// eles e virar admin (aconteceu com admin@nosigilo.com em 22/09/2026). Admin só
+// é dado por quem já é admin, direto no banco.
 const GENERATED_VAPID_KEYS = webpush.generateVAPIDKeys();
 let hasWarnedAboutEphemeralVapidKeys = false;
 
@@ -435,9 +429,6 @@ function decodeOptionalUserId(env: Env, req: express.Request) {
   }
 }
 
-function isAdministrativeEmail(email?: string | null) {
-  return ADMIN_EMAILS.has(String(email || '').trim().toLowerCase());
-}
 
 // ─── Contagens de visitas sem varrer o detalhe inteiro ──────────────────────
 // site_visits guarda 90 dias de detalhe (~3,5 milhões de linhas). Total e
@@ -1096,17 +1087,6 @@ async function markInviteeAction(
 }
 // ───────────────────────────────────────────────────────────────────────────
 
-export async function ensureAdministrativeAccess(db: DbHandle) {
-  if (ADMIN_EMAILS.size === 0) return;
-  const emails = Array.from(ADMIN_EMAILS);
-  const placeholders = emails.map(() => '?').join(', ');
-  await run(
-    db,
-    `UPDATE users SET is_admin = 1 WHERE LOWER(email) IN (${placeholders})`,
-    emails.map((email) => email.toLowerCase())
-  );
-  await db.persist();
-}
 
 function getHubConfig(env: Env) {
   return {
@@ -5303,7 +5283,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
         parsed.data.lookingFor ? JSON.stringify(parsed.data.lookingFor) : null,
         0,
         0,
-        isAdministrativeEmail(email) ? 1 : 0,
+        0,
         createdAt,
         createdAt,
         trialEndsAt,
@@ -7697,7 +7677,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
             id, email, name, '',
             city, state, gender,
             gender ? JSON.stringify(googleDefaultLookingFor(gender)) : null,
-            isAdministrativeEmail(email) ? 1 : 0,
+            0,
             createdAt, createdAt, trialEndsAt,
             registrationIpHash, googleId, signupSource,
           ]

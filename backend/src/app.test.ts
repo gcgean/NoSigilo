@@ -6471,3 +6471,30 @@ describe('nosigilo backend', () => {
     expect(galeria.body.length).toBe(40);
   });
 });
+
+describe('admin nunca vem do cadastro', () => {
+  let ctx: Ctx;
+  let sponsor: { token: string };
+  beforeAll(async () => {
+    ctx = await createTestCtx();
+    sponsor = await createBootstrapSponsor(ctx, { email: 'sponsor-admin@example.com', name: 'Sponsor Admin' });
+  });
+  afterAll(async () => {
+    await ctx.cleanup();
+  });
+
+  it('cadastro com e-mail de cara administrativa nunca vira admin', async () => {
+    const reg = await registerInvitedUser(ctx, sponsor.token, {
+      name: 'Tentativa Admin',
+      email: 'admin@nosigilo.com',
+      password: 'senha123',
+      birthDate: '1990-01-01',
+      gender: 'Homem',
+      lookingFor: ['Mulher'],
+    });
+    expect(reg.user.isAdmin).toBeFalsy();
+    const linha = (await queryOne(ctx.db, 'SELECT is_admin FROM users WHERE id = ?', [reg.user.id])) as any;
+    expect(Number(linha.is_admin)).toBe(0);
+    await request(ctx.app).get('/api/admin/promoters').set('Authorization', `Bearer ${reg.token}`).expect(403);
+  });
+});

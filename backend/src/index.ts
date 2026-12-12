@@ -5,7 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { env } from './env.js';
 import { initDb, type DbHandle } from './db.js';
 import { runShowcaseRotation, seedInterestForNewUsers, runShowcaseFeedLikes, runShowcaseStoryEngagement, backfillOrphanShowcaseDMs, runShowcaseProfileLikes } from './showcase.js';
-import { createApp, premiarTopDoDia, ensureAdministrativeAccess, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler, startFalhasDePagamentoScheduler } from './app.js';
+import { createApp, premiarTopDoDia, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler, startFalhasDePagamentoScheduler } from './app.js';
 import { seedBrazilianCities, seedPortugalCities } from './seedCities.js';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
@@ -561,7 +561,6 @@ async function main() {
   if (env.SEED_DEMO) {
     await seedDemo(db, env);
   }
-  await ensureAdministrativeAccess(db);
 
   const app = createApp({ db, env });
   // No contêiner ponte do deploy nenhuma tarefa agendada roda (ver modoPonte.ts).
