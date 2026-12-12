@@ -2197,8 +2197,8 @@ export default function Casa() {
 
       {vendo && (
         <div className="fixed inset-0 z-[9996] flex flex-col bg-black" onContextMenu={(e) => e.preventDefault()}>
-          <button type="button" onClick={() => setVendo(null)} className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-10 rounded-full bg-white/15 p-2" aria-label="Fechar">
-            <X className="h-5 w-5" />
+          <button type="button" onClick={() => setVendo(null)} className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-10 flex items-center gap-1 rounded-full bg-black/75 px-3 py-2 text-sm font-semibold text-white shadow-lg ring-1 ring-white/50" aria-label="Fechar">
+            <X className="h-4 w-4" /> Fechar
           </button>
           {/* A mídia ocupa o espaço que sobra; a barra fica embaixo, sem cobrir a foto. */}
           <div className="flex min-h-0 flex-1 items-center justify-center">
