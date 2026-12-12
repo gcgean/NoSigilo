@@ -7,6 +7,7 @@ import { initDb, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { ganhaBonusCasalCedo } from './casa.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 describe('A Casa: casal que entra antes da meia-noite ganha tokens', () => {
   it('vale só para casal, só na noite da promoção e só até a meia-noite', () => {
@@ -54,7 +55,7 @@ describe('A Casa: casal que entra antes da meia-noite ganha tokens', () => {
          VALUES (?, ?, ?, ?, 1, 1, 0, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', ?)`,
         [id, email, bcrypt.hashSync('senha123', 4), nome, agora, agora, gender]);
       await db.persist();
-      const login = await request(app).post('/api/auth/login').send({ email, password: 'senha123' }).expect(200);
+      const login = { body: { token: await entrarNosTestes(app, email, 'senha123') } };
       return { id, token: login.body.token as string };
     }
 

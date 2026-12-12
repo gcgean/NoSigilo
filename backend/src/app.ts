@@ -1,5 +1,6 @@
 import { HORA_INCENTIVO_MULHER, HORA_STORIES_NOVOS, INTERVALO_INCENTIVO_DIAS, MAX_STORIES_NOVOS_POR_SEMANA, MIN_STORIES_PARA_AVISO, MIN_VIEWS_PARA_INCENTIVO, semanaDoStory, textoIncentivoMulher, textoStoriesNovos } from './avisosDeStories.js';
 import { ordenarStories } from './ordemDosStories.js';
+import { cifrarSegredo, conferirCodigo, decifrarSegredo, enderecoOtpauth, hashRecuperacao, normalizarRecuperacao, novoSegredo, novosCodigosDeRecuperacao } from './totp.js';
 import { montarCrescimento, paisDaConta } from './crescimentoBase.js';
 import { MODO_PONTE } from './modoPonte.js';
 import cors from 'cors';
@@ -423,7 +424,7 @@ function decodeOptionalUserId(env: Env, req: express.Request) {
   if (!token) return null;
   try {
     const payload = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
-    return typeof payload?.sub === 'string' ? payload.sub : null;
+    return ehTokenDeSessao(payload) ? String(payload.sub) : null;
   } catch {
     return null;
   }
@@ -3051,6 +3052,15 @@ function issueToken(env: Env, user: { id: string; isAdmin: boolean }) {
   return jwt.sign({ sub: user.id, admin: user.isAdmin }, env.JWT_SECRET, { expiresIn: '7d' });
 }
 
+/**
+ * Token de sessão é só o que issueToken emite. Os tokens com "purpose" (link de
+ * renovação, winback, desafio do autenticador…) são assinados com o mesmo
+ * segredo e também têm "sub", mas nunca podem valer como login.
+ */
+function ehTokenDeSessao(decoded: any): boolean {
+  return !!decoded && typeof decoded.sub === 'string' && decoded.sub !== '' && decoded.purpose === undefined;
+}
+
 function requireAuth(env: Env, db: DbHandle): express.RequestHandler {
   return async (req, res, next) => {
     const header = req.headers.authorization;
@@ -3061,13 +3071,30 @@ function requireAuth(env: Env, db: DbHandle): express.RequestHandler {
     const token = header.slice('Bearer '.length);
     try {
       const decoded = jwt.verify(token, env.JWT_SECRET) as any;
+      if (!ehTokenDeSessao(decoded)) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
       const userId = String(decoded.sub || '');
-      const userRow = (await queryOne(db, 'SELECT id, is_admin FROM users WHERE id = ?', [userId])) as any;
+      const userRow = (await queryOne(db, 'SELECT id, is_admin, totp_ativado_em, tokens_validos_desde FROM users WHERE id = ?', [userId])) as any;
       if (!userRow) {
         res.status(401).json({ error: 'unauthorized' });
         return;
       }
-      req.auth = { userId, isAdmin: !!userRow.is_admin };
+      // Logins emitidos antes de tokens_validos_desde (ativou o autenticador,
+      // por exemplo) não valem mais.
+      const desde = userRow.tokens_validos_desde ? Date.parse(String(userRow.tokens_validos_desde)) : NaN;
+      if (Number.isFinite(desde) && Number(decoded.iat || 0) < Math.floor(desde / 1000)) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+      // Admin só com o aplicativo autenticador ativado. Ativar derruba todos os
+      // logins anteriores (tokens_validos_desde) e, dali em diante, o login de
+      // admin sempre pede o código (o do Google é recusado). Então todo token
+      // aceito aqui para essa conta passou pelo autenticador. Sem ele ativado,
+      // a conta funciona como uma conta comum.
+      const comAutenticador = !!userRow.totp_ativado_em;
+      req.auth = { userId, isAdmin: !!userRow.is_admin && comAutenticador, adminSemAutenticador: !!userRow.is_admin && !comAutenticador };
       next();
     } catch {
       res.status(401).json({ error: 'unauthorized' });
@@ -5530,6 +5557,14 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     )) as any;
     if (!row || Number(row.is_banned || 0) === 1 || row.deleted_at) { res.status(403).json({ error: 'account_unavailable' }); return; }
 
+    // Admin sem autenticador: o código do e-mail confirmou que é a pessoa;
+    // agora configura o aplicativo. Não entra sem isso nem vira aparelho de confiança.
+    if (Number(row.is_admin || 0) === 1) {
+      if (row.totp_ativado_em) { res.status(409).json({ error: 'totp_ja_ativo', message: 'Volte e entre de novo com a senha.' }); return; }
+      res.json(novaConfiguracaoTotp(row));
+      return;
+    }
+
     const ua = String(req.headers['user-agent'] || '');
     const deviceToken = parsed.data.trustDevice ? await confiarNoAparelho(String(row.id), ua) : undefined;
     await persist();
@@ -5546,6 +5581,137 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     ).catch((err) => console.error('[2fa] aviso de aparelho novo falhou:', err));
 
     await concluirLogin(req, res, row, deviceToken ? { deviceToken } : {});
+  });
+
+  // ─── Aplicativo autenticador (admin) ──────────────────────────────────────
+  // O segredo novo viaja dentro do próprio token de configuração (cifrado e
+  // assinado), então nada fica gravado até o primeiro código bater.
+  const novaConfiguracaoTotp = (row: any) => {
+    const segredo = novoSegredo();
+    const setupToken = jwt.sign(
+      { sub: String(row.id), purpose: 'totp_setup', s: cifrarSegredo(segredo, env.JWT_SECRET) },
+      env.JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+    return { requiresTotpSetup: true, setupToken, secret: segredo, otpauthUrl: enderecoOtpauth(segredo, String(row.email)) };
+  };
+  // Cinco erros seguidos travam a conta por 15 minutos, além do limite por IP.
+  const errosTotp = new Map<string, { n: number; ate: number }>();
+  const totpTravado = (userId: string) => {
+    const e = errosTotp.get(userId);
+    return !!e && e.n >= 5 && e.ate > Date.now();
+  };
+  const totpErrou = (userId: string) => {
+    const e = errosTotp.get(userId);
+    const n = e && e.ate > Date.now() ? e.n + 1 : 1;
+    errosTotp.set(userId, { n, ate: Date.now() + 15 * 60_000 });
+  };
+  const lerDesafioTotp = (token: string, purpose: string): any => {
+    try {
+      const d = jwt.verify(token, env.JWT_SECRET) as any;
+      return d?.purpose === purpose && typeof d.sub === 'string' ? d : null;
+    } catch {
+      return null;
+    }
+  };
+  const linhaParaLogin = async (userId: string) => (await queryOne(
+    db,
+    `SELECT u.*, inviter.name AS inviter_name, inviter.avatar AS inviter_avatar
+     FROM users u LEFT JOIN users inviter ON inviter.id = u.invited_by_user_id
+     WHERE u.id = ? LIMIT 1`,
+    [userId]
+  )) as any;
+  const avisarAparelhoNovo = (row: any, ua: string) => {
+    void sendNewDeviceLoginEmail(
+      { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: env.APP_NAME, siteUrl: env.FRONTEND_ORIGIN },
+      {
+        to: String(row.email),
+        userName: row.name ? String(row.name) : null,
+        aparelho: nomeDoAparelho(ua),
+        quando: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+      }
+    ).catch((err) => console.error('[totp] aviso de login falhou:', err));
+  };
+
+  // Login de admin, segundo passo: código do app ou um código de recuperação.
+  app.post('/api/auth/login/totp', authRateLimiter, async (req, res) => {
+    const parsed = z.object({ challengeId: z.string().min(1).max(2000), code: z.string().trim().min(6).max(20) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input', message: 'Digite os 6 números do aplicativo.' }); return; }
+    const desafio = lerDesafioTotp(parsed.data.challengeId, 'totp_login');
+    if (!desafio) { res.status(400).json({ error: 'code_expirado', message: 'Passou do tempo. Volte e entre de novo com a senha.' }); return; }
+    const userId = String(desafio.sub);
+    if (totpTravado(userId)) { res.status(429).json({ error: 'too_many_requests', message: 'Muitos códigos errados. Espere 15 minutos.' }); return; }
+    const row = await linhaParaLogin(userId);
+    if (!row || Number(row.is_banned || 0) === 1 || row.deleted_at || !row.totp_secret) { res.status(403).json({ error: 'account_unavailable' }); return; }
+    const segredo = decifrarSegredo(String(row.totp_secret), env.JWT_SECRET);
+    if (!segredo) { res.status(500).json({ error: 'totp_indisponivel', message: 'Não foi possível conferir o código. Fale com o suporte técnico.' }); return; }
+
+    const codigo = parsed.data.code;
+    let aceito = false;
+    let usouRecuperacao = false;
+    if (/^\d{6}$/.test(codigo.replace(/\s/g, ''))) {
+      const passo = conferirCodigo(segredo, codigo);
+      // O mesmo código (mesmo passo de 30 s) não vale duas vezes.
+      if (passo !== null && passo > Number(row.totp_ultimo_passo || 0)) {
+        await run(db, 'UPDATE users SET totp_ultimo_passo = ? WHERE id = ?', [passo, userId]);
+        aceito = true;
+      }
+    } else if (normalizarRecuperacao(codigo).length === 10) {
+      let lista: string[] = [];
+      try { lista = JSON.parse(String(row.totp_recuperacao_json || '[]')); } catch { lista = []; }
+      const h = hashRecuperacao(codigo);
+      if (lista.includes(h)) {
+        await run(db, 'UPDATE users SET totp_recuperacao_json = ? WHERE id = ?', [JSON.stringify(lista.filter((x) => x !== h)), userId]);
+        aceito = true;
+        usouRecuperacao = true;
+      }
+    }
+    if (!aceito) {
+      totpErrou(userId);
+      res.status(400).json({ error: 'code_invalido', message: 'Código incorreto. Confira o aplicativo e tente de novo.' });
+      return;
+    }
+    errosTotp.delete(userId);
+    await persist();
+    avisarAparelhoNovo(row, String(req.headers['user-agent'] || ''));
+    if (usouRecuperacao) console.warn(`[totp] login de admin com código de recuperação: ${userId}`);
+    await concluirLogin(req, res, row);
+  });
+
+  // Primeira configuração, no próprio login: confere o primeiro código do app,
+  // liga o autenticador, derruba todos os logins antigos da conta e devolve os
+  // códigos de recuperação (mostrados uma única vez).
+  app.post('/api/auth/login/totp-setup', authRateLimiter, async (req, res) => {
+    const parsed = z.object({ setupToken: z.string().min(1).max(4000), code: z.string().trim().regex(/^\d{6}$/) }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input', message: 'Digite os 6 números do aplicativo.' }); return; }
+    const desafio = lerDesafioTotp(parsed.data.setupToken, 'totp_setup');
+    if (!desafio) { res.status(400).json({ error: 'code_expirado', message: 'Passou do tempo. Volte e entre de novo com a senha.' }); return; }
+    const userId = String(desafio.sub);
+    if (totpTravado(userId)) { res.status(429).json({ error: 'too_many_requests', message: 'Muitos códigos errados. Espere 15 minutos.' }); return; }
+    const segredo = decifrarSegredo(String(desafio.s || ''), env.JWT_SECRET);
+    const row = await linhaParaLogin(userId);
+    if (!segredo || !row || Number(row.is_banned || 0) === 1 || row.deleted_at || Number(row.is_admin || 0) !== 1) { res.status(403).json({ error: 'account_unavailable' }); return; }
+    if (row.totp_ativado_em) { res.status(409).json({ error: 'totp_ja_ativo', message: 'O autenticador já está ativo. Volte e entre de novo.' }); return; }
+    const passo = conferirCodigo(segredo, parsed.data.code);
+    if (passo === null) {
+      totpErrou(userId);
+      res.status(400).json({ error: 'code_invalido', message: 'Código incorreto. Confira se o relógio do celular está certo e tente de novo.' });
+      return;
+    }
+    errosTotp.delete(userId);
+    const recuperacao = novosCodigosDeRecuperacao();
+    const agora = nowIso();
+    // Um segundo antes: o login que sai daqui (emitido agora) continua valendo.
+    const desde = new Date(Date.now() - 1000).toISOString();
+    await run(
+      db,
+      'UPDATE users SET totp_secret = ?, totp_ativado_em = ?, totp_ultimo_passo = ?, totp_recuperacao_json = ?, tokens_validos_desde = ? WHERE id = ?',
+      [cifrarSegredo(segredo, env.JWT_SECRET), agora, passo, JSON.stringify(recuperacao.map(hashRecuperacao)), desde, userId]
+    );
+    await persist();
+    console.log(`[totp] autenticador ativado para admin ${userId}`);
+    avisarAparelhoNovo(row, String(req.headers['user-agent'] || ''));
+    await concluirLogin(req, res, row, { recoveryCodes: recuperacao });
   });
 
   // Reenviar o código do login (no máximo um por minuto).
@@ -5791,6 +5957,24 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     const ok = bcrypt.compareSync(parsed.data.password, String(row.password_hash));
     if (!ok) {
       res.status(401).json({ error: 'invalid_credentials' });
+      return;
+    }
+    // Admin: aplicativo autenticador sempre, em todo login, sem aparelho de
+    // confiança. Quem ainda não configurou primeiro confirma o código do
+    // e-mail (sempre, mesmo em aparelho de confiança) e só então configura:
+    // a senha sozinha não basta para cadastrar um celular na conta.
+    if (Number(row.is_admin || 0) === 1) {
+      if (row.totp_secret && row.totp_ativado_em) {
+        const challengeId = jwt.sign({ sub: String(row.id), purpose: 'totp_login' }, env.JWT_SECRET, { expiresIn: '5m' });
+        res.json({ requires2fa: true, method: 'totp', challengeId });
+        return;
+      }
+      const desafio = await criarDesafioDoisFatores(row, 'login');
+      if ('erro' in desafio) {
+        res.status(500).json({ error: 'email_send_failed', message: 'Não foi possível enviar o código agora. Tente de novo em instantes.' });
+        return;
+      }
+      res.json({ requires2fa: true, challengeId: desafio.id, emailMasked: mascararEmail(String(row.email)), ...(desafio.previewCode ? { previewCode: desafio.previewCode } : {}) });
       return;
     }
     // Verificação em duas etapas: aparelho que ainda não é de confiança recebe
@@ -7463,7 +7647,14 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     // O cliente usa a flag para nao cobrar cidade de perfil vitrine.
     const isShowcase = Number((row as any)?.is_showcase || 0) === 1;
     const portugal = await situacaoPortugal(db, req, req.auth!.userId);
-    res.json({ ...user, isPromoter: !!promoterRow, isShowcase, dePortugal: portugal.dePortugal });
+    // Admin com login antigo (sem o autenticador): a tela trata como conta
+    // comum e avisa para entrar de novo, que é quando o autenticador é pedido.
+    const semAutenticador = !!req.auth!.adminSemAutenticador;
+    res.json({
+      ...user,
+      ...(semAutenticador ? { isAdmin: false, adminPrecisaAutenticador: true } : {}),
+      isPromoter: !!promoterRow, isShowcase, dePortugal: portugal.dePortugal,
+    });
   });
 
   app.post('/api/auth/refresh', requireAuth(env, db), async (req, res) => {
@@ -7607,7 +7798,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
         userRow = (await queryOne(
           db, 'SELECT * FROM users WHERE email = ? LIMIT 1', [googleEmail]
         )) as any;
-        if (userRow) {
+        if (userRow && Number(userRow.is_admin || 0) !== 1) {
           await run(db, 'UPDATE users SET google_id = ? WHERE id = ?', [googleId, String(userRow.id)]);
           await persist();
         }
@@ -7615,6 +7806,11 @@ export function createApp(options: { db: DbHandle; env: Env }) {
 
       // ── Check banned/deactivated before issuing token ────────────────────
       if (userRow) {
+        // Admin entra só com senha + aplicativo autenticador.
+        if (Number(userRow.is_admin || 0) === 1) {
+          res.redirect(`${frontendOrigin}/login?error=admin_usa_senha`);
+          return;
+        }
         if (userRow.is_banned) {
           res.redirect(`${frontendOrigin}/login?error=account_banned`);
           return;

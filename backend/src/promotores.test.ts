@@ -9,6 +9,7 @@ import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas } from './promotores.js';
 import { diaDoProximoPix, textoDaComissao, emailDoPromotor } from './promotores.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 const SEGREDO = 'segredo-webhook-promotores';
 
@@ -94,7 +95,7 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
        VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', 'Homem', ?)`,
       [id, email, bcrypt.hashSync('senha123', 4), nome, extra.admin ? 1 : 0, antigo, antigo, extra.ipHash ?? null]);
     await db.persist();
-    const login = await request(app).post('/api/auth/login').send({ email, password: 'senha123' }).expect(200);
+    const login = { body: { token: await entrarNosTestes(app, email, 'senha123') } };
     return { id, token: login.body.token as string };
   }
 

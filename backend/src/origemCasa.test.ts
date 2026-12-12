@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { initDb, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 describe('cadastro pela página "casa de swing online"', () => {
   let db: DbHandle;
@@ -59,7 +60,7 @@ describe('cadastro pela página "casa de swing online"', () => {
        VALUES ('adm-origem', 'adm-origem@example.com', ?, 'Adm', 1, 1, 1, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', 'Homem')`,
       [bcrypt.hashSync('senha123', 4), agora, agora]);
     await db.persist();
-    const login = await request(app).post('/api/auth/login').send({ email: 'adm-origem@example.com', password: 'senha123' }).expect(200);
+    const login = { body: { token: await entrarNosTestes(app, 'adm-origem@example.com', 'senha123') } };
 
     const res = await request(app).get('/api/admin/users').query({ origem: '/swing/casa-de-swing-online/' })
       .set('Authorization', `Bearer ${login.body.token}`).expect(200);

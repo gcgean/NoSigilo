@@ -1237,6 +1237,15 @@ export default function Layout() {
                 </div>
               </div>
             ) : null}
+            {user?.adminPrecisaAutenticador && (
+              <div className="mb-4 rounded-2xl border border-amber-400/50 bg-amber-50 p-4 dark:bg-amber-950/30">
+                <p className="flex items-center gap-2 font-semibold text-amber-800 dark:text-amber-200"><Shield className="h-5 w-5" /> Painel de admin bloqueado até ativar o autenticador</p>
+                <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-100/80">
+                  Conta de administrador agora entra com senha e com o código de um aplicativo autenticador. Saia e entre de novo para configurar: leva um minuto.
+                </p>
+                <Button size="sm" className="mt-3" onClick={() => { logout(); navigate('/login'); }}>Sair e configurar</Button>
+              </div>
+            )}
             <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isCasaRoute && !isPlanosRoute && showPwaInstallPrompt}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-primary/25 bg-primary/10 p-4">

@@ -86,9 +86,14 @@ export interface User {
   /** Perfil vitrine/demo. Vem só do /api/auth/me (sobre si mesmo) — nunca é
    *  exposto sobre outros usuários, senão revelaria quais perfis são vitrine. */
   isShowcase?: boolean;
+  /** Conta admin que ainda não ativou o aplicativo autenticador: até lá, funciona como conta comum. */
+  adminPrecisaAutenticador?: boolean;
 }
 
-export type DesafioDoisFatores = { requires2fa: true; challengeId: string; emailMasked: string; previewCode?: string };
+/** method 'totp': admin, código do aplicativo autenticador (sem e-mail). */
+export type DesafioDoisFatores = { requires2fa: true; challengeId: string; emailMasked?: string; previewCode?: string; method?: 'totp' };
+/** Admin entrando pela primeira vez depois da regra: configurar o aplicativo. */
+export type ConfiguracaoTotp = { requiresTotpSetup: true; setupToken: string; secret: string; otpauthUrl: string };
 
 interface AuthContextType {
   user: User | null;
@@ -96,7 +101,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   /** Devolve o usuário, ou o pedido de código quando a verificação em duas etapas exige. */
   login: (email: string, password: string) => Promise<User | DesafioDoisFatores>;
-  confirmarLoginDoisFatores: (email: string, challengeId: string, code: string, confiar: boolean) => Promise<User>;
+  confirmarLoginDoisFatores: (email: string, challengeId: string, code: string, confiar: boolean) => Promise<User | ConfiguracaoTotp>;
+  confirmarLoginTotp: (challengeId: string, code: string) => Promise<User>;
+  /** Ativa o app e devolve os códigos de recuperação; a sessão só começa ao chamar entrar(). */
+  ativarTotpNoLogin: (setupToken: string, code: string) => Promise<{ recoveryCodes: string[]; entrar: () => User }>;
   register: (data: RegisterData) => Promise<any>;
   logout: () => void;
   updateUser: (data: Partial<User>) => void;
@@ -342,8 +350,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authService.loginVerify(challengeId, code, confiar),
       appService.getSettings().catch(() => ({ subscriptionsEnabled: true })),
     ]);
+    if (result?.requiresTotpSetup) return result as ConfiguracaoTotp;
     if (result?.deviceToken) guardarTokenDoAparelho(email, String(result.deviceToken));
     return concluirSessao(result, settings);
+  };
+
+  const confirmarLoginTotp = async (challengeId: string, code: string) => {
+    const [result, settings] = await Promise.all([
+      authService.loginTotp(challengeId, code),
+      appService.getSettings().catch(() => ({ subscriptionsEnabled: true })),
+    ]);
+    return concluirSessao(result, settings);
+  };
+
+  // Não grava a sessão ainda: a tela mostra os códigos de recuperação primeiro
+  // e só entra quando a pessoa confirmar que guardou (ver Login.tsx).
+  const ativarTotpNoLogin = async (setupToken: string, code: string) => {
+    const [result, settings] = await Promise.all([
+      authService.loginTotpSetup(setupToken, code),
+      appService.getSettings().catch(() => ({ subscriptionsEnabled: true })),
+    ]);
+    return {
+      recoveryCodes: (result.recoveryCodes || []) as string[],
+      entrar: () => concluirSessao(result, settings),
+    };
   };
 
   const register = async (data: RegisterData) => {
@@ -471,6 +501,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: USE_MOCKS ? !!user : !!user && !!localStorage.getItem('token'),
         login,
         confirmarLoginDoisFatores,
+        confirmarLoginTotp,
+        ativarTotpNoLogin,
         register,
         logout,
         updateUser,

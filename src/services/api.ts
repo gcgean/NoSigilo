@@ -68,6 +68,18 @@ export const authService = {
     return response.data;
   },
 
+  // Admin: código do aplicativo autenticador (ou de recuperação).
+  loginTotp: async (challengeId: string, code: string) => {
+    const response = await apiClient.post('/auth/login/totp', { challengeId, code });
+    return response.data;
+  },
+
+  // Admin, primeira vez: confere o primeiro código do app e ativa.
+  loginTotpSetup: async (setupToken: string, code: string) => {
+    const response = await apiClient.post('/auth/login/totp-setup', { setupToken, code });
+    return response.data;
+  },
+
   loginResend: async (challengeId: string): Promise<{ challengeId: string; previewCode?: string }> => {
     const response = await apiClient.post('/auth/login/2fa/resend', { challengeId });
     return response.data;

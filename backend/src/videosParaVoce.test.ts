@@ -7,6 +7,7 @@ import { initDb, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { limparCacheParaVoce, ordenarParaLeitor, qualidadeDoVideo, type GostoDoLeitor } from './videosParaVoce.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 const gostoVazio = (): GostoDoLeitor => ({ razaoPorPost: new Map(), autores: new Map(), temas: new Map(), tipos: new Map(), curtiuOuSegue: new Set() });
 const semSorteio = () => 0.5;
@@ -102,7 +103,7 @@ describe('rotas de vídeo assistido e Para você', () => {
        VALUES (?, ?, ?, ?, 1, 1, 0, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', ?)`,
       [id, email, bcrypt.hashSync('senha123', 4), nome, agoraIso, agoraIso, gender]);
     await db.persist();
-    const login = await request(app).post('/api/auth/login').send({ email, password: 'senha123' }).expect(200);
+    const login = { body: { token: await entrarNosTestes(app, email, 'senha123') } };
     return { id, token: login.body.token as string };
   }
 

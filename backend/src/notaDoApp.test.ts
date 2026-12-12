@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { initDb, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 describe('motivo da nota baixa do app', () => {
   let db: DbHandle;
@@ -39,7 +40,7 @@ describe('motivo da nota baixa do app', () => {
        VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', 'Homem')`,
       [id, email, bcrypt.hashSync('senha123', 4), nome, isAdmin, antigo, antigo]);
     await db.persist();
-    const login = await request(app).post('/api/auth/login').send({ email, password: 'senha123' }).expect(200);
+    const login = { body: { token: await entrarNosTestes(app, email, 'senha123') } };
     return { id, token: login.body.token as string };
   }
 

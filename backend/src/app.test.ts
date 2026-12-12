@@ -257,7 +257,7 @@ describe('nosigilo backend', () => {
       gender: 'Homem',
     });
 
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [reg.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [reg.user.id]);
 
     const adminUsers = await request(ctx.app)
       .get('/api/admin/users')
@@ -296,7 +296,7 @@ describe('nosigilo backend', () => {
       gender: 'Homem',
     });
 
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
 
     const upload = await request(ctx.app)
       .post('/api/media/upload')
@@ -328,7 +328,7 @@ describe('nosigilo backend', () => {
       gender: 'Homem',
     });
 
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
 
     await request(ctx.app)
       .put(`/api/admin/users/${target.user.id}/deactivate`)
@@ -738,7 +738,7 @@ describe('nosigilo backend', () => {
     const u = await registerInvitedUser(ctx, sponsorToken, { name: 'Verificada Tipo', email: 'verificada-tipo@example.com', password: 'senha123', gender: 'Mulher' });
     const uid = String(u.user.id);
     const admin = await createBootstrapSponsor(ctx, { email: 'admin-tipo@example.com', name: 'Admin Tipo' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
     await run(ctx.db, "UPDATE users SET is_verified = 1, trial_ends_at = '2099-12-31T23:59:59.000Z' WHERE id = ?", [uid]);
     await run(ctx.db, "INSERT INTO verificacoes_perfil (id, user_id, codigo, status, created_at) VALUES ('ver-tipo', ?, 'ABC123', 'aprovada', ?)", [uid, new Date().toISOString()]);
     await request(ctx.app).post('/api/profile/gender-change-request').set({ Authorization: `Bearer ${u.token}` })
@@ -788,7 +788,7 @@ describe('nosigilo backend', () => {
     const br = await createBootstrapSponsor(ctx, { email: 'brasil-tok@example.com', name: 'Brasil Tokens' });
     const pt = await createBootstrapSponsor(ctx, { email: 'portugal-tok@example.com', name: 'Portugal Tokens' });
     const admin = await createBootstrapSponsor(ctx, { email: 'admin-cotacao@example.com', name: 'Admin Cotacao' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
     await run(ctx.db, "UPDATE users SET city = 'Lisboa', state = 'PT' WHERE id = ?", [pt.id]);
     const hBr = { Authorization: `Bearer ${br.token}` };
     const hPt = { Authorization: `Bearer ${pt.token}` };
@@ -866,7 +866,7 @@ describe('nosigilo backend', () => {
     const dono = await createBootstrapSponsor(ctx, { email: 'dono-mod@example.com', name: 'Dono Mod' });
     const outro = await createBootstrapSponsor(ctx, { email: 'outro-mod@example.com', name: 'Outro Mod' });
     const admin = await createBootstrapSponsor(ctx, { email: 'admin-mod@example.com', name: 'Admin Mod' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
     const post = (await request(ctx.app).post('/api/posts').set('Authorization', `Bearer ${dono.token}`)
       .send({ content: 'Conteúdo a moderar' }).expect(200)).body;
     const postId = String(post.id || post.post?.id);
@@ -945,7 +945,7 @@ describe('nosigilo backend', () => {
       state: 'CE',
     });
 
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [adminProfile.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [adminProfile.user.id]);
 
     const adminPost = await request(ctx.app)
       .post('/api/posts')
@@ -2738,7 +2738,7 @@ describe('nosigilo backend', () => {
   // ── Comunicado unico sobre o pagamento de comissao ────────────────────────
   it('comunicado de regras: previa nao envia, e cada promotor recebe uma unica vez', async () => {
     const admin = await createBootstrapSponsor(ctx, { email: 'admin-comunicado@example.com', name: 'Admin Comunicado' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
 
     const promotor = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Promotor Comunicado', email: 'promotor-comunicado@example.com', password: 'senha123', gender: 'Mulher',
@@ -3091,7 +3091,7 @@ describe('nosigilo backend', () => {
     const equipe = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Equipe Atendente', email: 'equipe-atendente@example.com', password: 'senha123', gender: 'Homem',
     });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [equipe.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [equipe.user.id]);
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
     const antes = await request(ctx.app).get('/api/promoter/support').set(auth(cliente.token)).expect(200);
@@ -3330,7 +3330,7 @@ describe('nosigilo backend', () => {
     const visitante = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Visitante Ranking', email: 'visitante-ranking@example.com', password: 'senha123', gender: 'Mulher',
     });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const comoAdmin = { Authorization: `Bearer ${admin.token}` };
     const comoPromotor = { Authorization: `Bearer ${promotor.token}` };
 
@@ -3444,7 +3444,7 @@ describe('nosigilo backend', () => {
     const d1 = await registerInvitedUser(ctx, sponsorToken, { name: 'Denunciante Um', email: 'denunciante-um@example.com', password: 'senha123', gender: 'Mulher' });
     const d2 = await registerInvitedUser(ctx, sponsorToken, { name: 'Denunciante Dois', email: 'denunciante-dois@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     const admin = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Denuncias', email: 'admin-denuncias@example.com', password: 'senha123', gender: 'Homem' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const alvoId = String(alvo.user.id);
     const d1Id = String(d1.user.id);
     // Conversa entre a denunciante 1 e o alvo.
@@ -3510,7 +3510,7 @@ describe('nosigilo backend', () => {
     const autor = await registerInvitedUser(ctx, sponsorToken, { name: 'Autor Audio', email: 'autor-audio@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     const outro = await registerInvitedUser(ctx, sponsorToken, { name: 'Outro Audio', email: 'outro-audio@example.com', password: 'senha123', gender: 'Mulher' });
     const admin = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Audio', email: 'admin-audio@example.com', password: 'senha123', gender: 'Homem' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const A = { Authorization: `Bearer ${autor.token}` };
     const O = { Authorization: `Bearer ${outro.token}` };
     const ADM = { Authorization: `Bearer ${admin.token}` };
@@ -3560,7 +3560,7 @@ describe('nosigilo backend', () => {
     const admin = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Admin Contos', email: 'admin-contos@example.com', password: 'senha123', gender: 'Homem',
     });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const A = { Authorization: `Bearer ${autor.token}` };
     const L = { Authorization: `Bearer ${leitor.token}` };
     const ADM = { Authorization: `Bearer ${admin.token}` };
@@ -3843,7 +3843,7 @@ describe('nosigilo backend', () => {
     const assinante = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Carla Assinante', email: 'carla-pagto@example.com', password: 'senha123', gender: 'Mulher',
     });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     await request(ctx.app).post('/api/promoter/activate').set({ Authorization: `Bearer ${promotor.token}` })
       .send({ fullName: 'Promotor Pagamento', pixKey: 'chave-pix-1234', acceptTerms: true }).expect(200);
 
@@ -3930,7 +3930,7 @@ describe('nosigilo backend', () => {
     expect(unread2.pedidosCount).toBe(0);
 
     // Métricas do admin.
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(homem2.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(homem2.user.id)]);
     const met = (await request(ctx.app).get('/api/admin/analytics/pedidos?dias=30').set(auth(homem2.token)).expect(200)).body;
     expect(met.geral.total).toBeGreaterThanOrEqual(2);
     expect(met.geral.aceitos).toBeGreaterThanOrEqual(1);
@@ -3942,7 +3942,7 @@ describe('nosigilo backend', () => {
   it('avisos do Telegram: admin escolhe por contato; padrão é receber todos; só admin mexe', async () => {
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Avisos', email: 'admin-avisos@example.com', password: 'senha123', gender: 'Mulher' });
     const comum = await registerInvitedUser(ctx, sponsorToken, { name: 'Comum Avisos', email: 'comum-avisos@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     await ctx.db.persist();
     const auth = { Authorization: `Bearer ${adm.token}` };
 
@@ -3974,7 +3974,7 @@ describe('nosigilo backend', () => {
       return u;
     };
     const admin = await novaPessoa('Admin Fogo', 'Mulher');
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
     const naSala: Awaited<ReturnType<typeof registerInvitedUser>>[] = [admin];
     for (let i = 0; i < 7; i++) naSala.push(await novaPessoa(`Fogo Sala ${i}`, 'Mulher'));
     const convidada = await novaPessoa('Fogo Convidada', 'Mulher');
@@ -4112,7 +4112,7 @@ describe('nosigilo backend', () => {
     const admin = await createBootstrapSponsor(ctx, { email: 'casa-admin-pt@example.com', name: 'Admin Casa PT' });
     await run(ctx.db, "UPDATE users SET gender = 'Casal (Ele/Ela)', city = 'Lisboa', state = 'PT' WHERE id = ?", [pt.id]);
     await run(ctx.db, "UPDATE users SET gender = 'Casal (Ele/Ela)', city = 'Recife', state = 'PE' WHERE id = ?", [br.id]);
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
     await ctx.db.persist();
     const h = (u: { token: string }) => ({ Authorization: `Bearer ${u.token}` });
     // Próxima sexta (até 7 dias), para o login de teste continuar valendo.
@@ -4193,7 +4193,7 @@ describe('nosigilo backend', () => {
 
   it('tema da noite de Portugal: próprio quando escolhido, senão o do Brasil; Brasil não muda', async () => {
     const admin = await createBootstrapSponsor(ctx, { email: 'tema-pt-admin@example.com', name: 'Admin Tema PT' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.id]);
     await ctx.db.persist();
     const h = { Authorization: `Bearer ${admin.token}` };
     const lista = async () => (await request(ctx.app).get('/api/casa/admin/temas').set(h).expect(200)).body;
@@ -4234,7 +4234,7 @@ describe('nosigilo backend', () => {
       return u;
     };
     const admin = await nova('Admin Suruba', 'Mulher');
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
     const casal = await nova('Casal Suruba', 'Casal (Ele/Ela)');
     const mulher = await nova('Mulher Suruba', 'Mulher');
     const mulher2 = await nova('Mulher Suruba Dois', 'Mulher');
@@ -4283,7 +4283,7 @@ describe('nosigilo backend', () => {
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Temas', email: 'admin-temas@example.com', password: 'senha123', gender: 'Mulher' });
     const comum = await registerInvitedUser(ctx, sponsorToken, { name: 'Comum Temas', email: 'comum-temas@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     await ctx.db.persist();
     await request(ctx.app).get('/api/casa/admin/temas').set(auth(comum.token)).expect(403);
     const cal = (await request(ctx.app).get('/api/casa/admin/temas').set(auth(adm.token)).expect(200)).body;
@@ -4319,7 +4319,7 @@ describe('nosigilo backend', () => {
         return u;
       };
       const admin = await nova('Admin Cabine Fechada', 'Mulher');
-      await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+      await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
       const casal = await nova('Casal Cabine Fechada', 'Casal (Ele/Ela)');
       const mulher = await nova('Mulher Cabine Fechada', 'Mulher');
       const fora = await nova('Fora Cabine Fechada', 'Mulher');
@@ -4380,7 +4380,7 @@ describe('nosigilo backend', () => {
   it('fundo das salas da Casa: só admin configura e foto ilegível é recusada', async () => {
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Fundos', email: 'admin-fundos@example.com', password: 'senha123', gender: 'Mulher' });
     const comum = await registerInvitedUser(ctx, sponsorToken, { name: 'Comum Fundos', email: 'comum-fundos@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     await ctx.db.persist();
     const auth = { Authorization: `Bearer ${adm.token}` };
 
@@ -4561,7 +4561,7 @@ describe('nosigilo backend', () => {
         return u;
       };
       const admin = await nova('Admin Avalia Casa', 'Mulher');
-      await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+      await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
       const casal = await nova('Casal Avalia Casa', 'Casal (Ele/Ela)');
       await ctx.db.persist();
       await request(ctx.app).post('/api/casa/abrir-agora').set(auth(admin.token)).send({ minutos: 60 }).expect(200);
@@ -4628,7 +4628,7 @@ describe('nosigilo backend', () => {
         return u;
       };
       const admin = await nova('Admin Saida Casa', 'Mulher');
-      await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+      await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
       const verificada = await nova('Verificada Saida Casa', 'Mulher');
       await run(ctx.db, 'UPDATE users SET is_verified = 1 WHERE id = ?', [String(verificada.user.id)]);
       await ctx.db.persist();
@@ -4694,7 +4694,7 @@ describe('nosigilo backend', () => {
         return u;
       };
       const admin = await nova('Admin Galeria Cabine');
-      await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(admin.user.id)]);
+      await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(admin.user.id)]);
       const [a, b, c, d] = await Promise.all(['Ana Galeria', 'Bia Galeria', 'Cris Galeria', 'Duda Galeria'].map(nova));
       await ctx.db.persist();
 
@@ -4767,7 +4767,7 @@ describe('nosigilo backend', () => {
 
   it('crescimento da base: cadastros, saídas e base por mês no horário de Brasília (24/11/2026)', async () => {
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Base', email: 'admin-base@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const criar = async (n: number, criadoEm: string, vitrine = 0) => {
       const r = await registerInvitedUser(ctx, sponsorToken, { name: `Base ${n}`, email: `base-${n}@example.com`, password: 'senha123', gender: 'Mulher' });
       await run(ctx.db, 'UPDATE users SET created_at = ?, is_showcase = ? WHERE id = ?', [criadoEm, vitrine, String(r.user.id)]);
@@ -4806,7 +4806,7 @@ describe('nosigilo backend', () => {
 
   it('cadastros por período: conta só quem entrou entre as datas (horário de Brasília) e une a cidade', async () => {
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Periodo', email: 'admin-periodo@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const criar = async (n: number, cidade: string, uf: string, criadoEm: string) => {
       const r = await registerInvitedUser(ctx, sponsorToken, { name: `Periodo ${n}`, email: `periodo-${n}@example.com`, password: 'senha123', gender: 'Mulher' });
       await run(ctx.db, 'UPDATE users SET city = ?, state = ?, created_at = ? WHERE id = ?', [cidade, uf, criadoEm, String(r.user.id)]);
@@ -4858,7 +4858,7 @@ describe('nosigilo backend', () => {
 
     // Admin vê, recusa com motivo; depois a pessoa pede de novo e o admin aprova.
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Genero', email: 'admin-genero@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const admAuth = { Authorization: `Bearer ${adm.token}` };
     let lista = (await request(ctx.app).get('/api/admin/gender-change-requests').set(admAuth).expect(200)).body.requests as any[];
     const pedido = lista.find((p) => p.userId === u.user.id);
@@ -5106,7 +5106,7 @@ describe('nosigilo backend', () => {
     const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
     const C = auth(casal.token); const H = auth(homem.token);
     await grantPremium(ctx, homem.user.id);
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [casal.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [casal.user.id]);
     await request(ctx.app).post('/api/casa/abrir-agora').set(C).send({ minutos: 60 }).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(C).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(H).expect(200);
@@ -5137,7 +5137,7 @@ describe('nosigilo backend', () => {
   it('A Casa: admin abre, cota de homens, sala dos casais, chat sem link e cabine com aceite', async () => {
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
     const casal = await registerInvitedUser(ctx, sponsorToken, { name: 'Casal Casa', email: 'casal-casa@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(casal.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(casal.user.id)]);
     const homens: Awaited<ReturnType<typeof registerInvitedUser>>[] = [];
     for (let i = 0; i < 3; i++) {
       const h = await registerInvitedUser(ctx, sponsorToken, { name: `Homem Casa ${i}`, email: `homem-casa-${i}@example.com`, password: 'senha123', gender: 'Homem' });
@@ -5484,7 +5484,7 @@ describe('nosigilo backend', () => {
 
   it('nota do app: histórico de comentários paginado, com filtro por faixa e busca', async () => {
     const admin = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Notas', email: 'admin-notas@example.com', password: 'senha123', gender: 'Homem' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const agora = Date.now();
     for (let i = 0; i < 35; i++) {
       await run(ctx.db, 'INSERT INTO app_ratings (id, user_id, nota, sugestao, created_at) VALUES (?, ?, ?, ?, ?)',
@@ -5573,7 +5573,7 @@ describe('nosigilo backend', () => {
     const ana = await registerInvitedUser(ctx, sponsorToken, { name: 'Ana Verifica', email: 'ana-verifica@example.com', password: 'senha123', gender: 'Mulher' });
     const homem = await registerInvitedUser(ctx, sponsorToken, { name: 'Homem Verifica', email: 'homem-verifica@example.com', password: 'senha123', gender: 'Homem' });
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Verifica', email: 'admin-verifica@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     await ctx.db.persist();
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
@@ -5656,7 +5656,7 @@ describe('nosigilo backend', () => {
 
   it('desempenho do servidor: só admin; recursos e respostas por período; consultas indisponíveis fora do Postgres', async () => {
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Desempenho', email: 'admin-desempenho@example.com', password: 'senha123', gender: 'Mulher' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const agora = new Date().toISOString();
     await run(ctx.db, "INSERT INTO recursos_amostras (id, medido_em, cpu, memoria, disco, carga, videos_fila) VALUES ('ra-teste-1', ?, 42.5, 20.1, 39.8, 0.3, 0)", [agora]);
     await run(ctx.db, "INSERT INTO desempenho_respostas (id, inicio, pedidos, media_ms, p95_ms, max_ms, erros, lentas_json) VALUES ('dr-teste-1', ?, 120, 85, 310, 900, 1, ?)",
@@ -5686,7 +5686,7 @@ describe('nosigilo backend', () => {
     await request(ctx.app).get('/api/promoter/assets').expect(401);
     await request(ctx.app).get('/api/promoter/assets').set(auth).expect(403);
     await request(ctx.app).post('/api/promoter/activate').set(auth).send({ fullName: 'Central Promotor', pixKey: 'central@pix.com', acceptTerms: true }).expect(200);
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [admin.user.id]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [admin.user.id]);
     const now = new Date().toISOString();
     for (let i = 0; i < 105; i++) {
       await run(ctx.db, "INSERT INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, created_at) VALUES (?, ?, ?, 990, 198, ?, ?)", [`central-${i}`, p.user.id, admin.user.id, i === 104 ? 'cancelled' : 'approved', now]);
@@ -5840,7 +5840,7 @@ describe('nosigilo backend', () => {
   it('LGPD: selfie de verificação vira privada e é apagada depois da análise', async () => {
     const eva = await registerInvitedUser(ctx, sponsorToken, { name: 'Eva Selfie', email: 'eva-selfie@example.com', password: 'senha123', gender: 'Mulher' });
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Selfie', email: 'admin-selfie@example.com', password: 'senha123', gender: 'Homem' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const selfie = `selfie-lgpd-${Date.now()}`;
     // Simula o app antigo, que mandava a selfie como pública.
     await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, source, created_at) VALUES (?, ?, ?, 'image/webp', 0, 0, 'chat', ?)", [selfie, String(eva.user.id), `${selfie}.webp`, new Date().toISOString()]);
@@ -5985,7 +5985,7 @@ describe('nosigilo backend', () => {
   it('dicas no Chat: conta oficial dá boas-vindas, fica fora da busca e PARAR encerra', async () => {
     const novo = await registerInvitedUser(ctx, sponsorToken, { name: 'Casal Novato', email: 'casal-novato@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     const adm = await registerInvitedUser(ctx, sponsorToken, { name: 'Admin Dicas', email: 'admin-dicas@example.com', password: 'senha123', gender: 'Homem' });
-    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [String(adm.user.id)]);
+    await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(adm.user.id)]);
     const novoId = String(novo.user.id);
     const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 

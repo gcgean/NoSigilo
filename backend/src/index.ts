@@ -601,7 +601,9 @@ async function main() {
       return;
     }
     try {
-      jwt.verify(token, env.JWT_SECRET);
+      // Só token de sessão: link de e-mail (purpose) não abre o tempo real.
+      const d: any = jwt.verify(token, env.JWT_SECRET);
+      if (!d?.sub || d.purpose !== undefined) throw new Error('not_session');
       next();
     } catch {
       next(new Error('unauthorized'));
@@ -612,7 +614,7 @@ async function main() {
     let userId: string | null = null;
     try {
       const decoded: any = jwt.verify(String(token), env.JWT_SECRET);
-      if (decoded?.sub) userId = String(decoded.sub);
+      if (decoded?.sub && decoded.purpose === undefined) userId = String(decoded.sub);
     } catch {}
     if (userId) {
       onlineCounts.set(userId, (onlineCounts.get(userId) ?? 0) + 1);

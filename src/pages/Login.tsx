@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth, type DesafioDoisFatores } from '@/contexts/AuthContext';
+import { useAuth, type ConfiguracaoTotp, type DesafioDoisFatores } from '@/contexts/AuthContext';
+import QRCode from 'qrcode';
 import { authService } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Mail, Lock, Eye, EyeOff, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowLeft, ShieldCheck, Smartphone, KeyRound, Copy } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiErrorInfo } from '@/utils/apiError';
 import BrandLogo from '@/components/BrandLogo';
@@ -17,12 +18,18 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const { login, confirmarLoginDoisFatores, isAuthenticated } = useAuth();
+  const { login, confirmarLoginDoisFatores, confirmarLoginTotp, ativarTotpNoLogin, isAuthenticated } = useAuth();
   // Segundo passo: verificação em duas etapas pediu código neste aparelho.
   const [desafio, setDesafio] = useState<DesafioDoisFatores | null>(null);
   const [codigo, setCodigo] = useState('');
   const [confiar, setConfiar] = useState(true);
   const [reenviando, setReenviando] = useState(false);
+  // Admin: aplicativo autenticador. Primeira vez = configurar (QR code) e
+  // depois mostrar os códigos de recuperação antes de entrar.
+  const [configTotp, setConfigTotp] = useState<ConfiguracaoTotp | null>(null);
+  const [qrTotp, setQrTotp] = useState('');
+  const [usarRecuperacao, setUsarRecuperacao] = useState(false);
+  const [recuperacao, setRecuperacao] = useState<{ codes: string[]; entrar: () => { id: string; avatar?: string | null } } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
@@ -35,6 +42,18 @@ export default function Login() {
       setEmail(storedEmail);
     }
   }, []);
+
+  useEffect(() => {
+    if (!configTotp) { setQrTotp(''); return; }
+    QRCode.toDataURL(configTotp.otpauthUrl, { margin: 1, width: 220 }).then(setQrTotp).catch(() => setQrTotp(''));
+  }, [configTotp]);
+
+  // Login pelo Google recusado: conta admin entra só com senha + autenticador.
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('error') === 'admin_usa_senha') {
+      toast({ title: 'Conta de administrador', description: 'Entre com e-mail e senha. O site vai pedir o código do aplicativo autenticador.', variant: 'destructive' });
+    }
+  }, [location.search, toast]);
 
   // Campanha win-back: usuário chegou pelo link de "30 dias grátis"
   useEffect(() => {
@@ -83,14 +102,51 @@ export default function Login() {
     if (!desafio) return;
     setIsLoading(true);
     try {
-      const loggedUser = await confirmarLoginDoisFatores(email, desafio.challengeId, codigo.trim(), confiar);
-      concluirEntrada(loggedUser);
+      if (desafio.method === 'totp') {
+        concluirEntrada(await confirmarLoginTotp(desafio.challengeId, codigo.trim()));
+        return;
+      }
+      const resultado = await confirmarLoginDoisFatores(email, desafio.challengeId, codigo.trim(), confiar);
+      if ('requiresTotpSetup' in resultado) {
+        setDesafio(null);
+        setCodigo('');
+        setConfigTotp(resultado);
+        return;
+      }
+      concluirEntrada(resultado);
     } catch (error) {
       const info = getApiErrorInfo(error, { title: 'Código não aceito', description: 'Confira o código e tente de novo.' });
       toast({ title: info.title, description: info.description, variant: 'destructive' });
       setCodigo('');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleAtivarTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!configTotp) return;
+    setIsLoading(true);
+    try {
+      const r = await ativarTotpNoLogin(configTotp.setupToken, codigo.trim());
+      setConfigTotp(null);
+      setCodigo('');
+      setRecuperacao({ codes: r.recoveryCodes, entrar: r.entrar });
+    } catch (error) {
+      const info = getApiErrorInfo(error, { title: 'Código não aceito', description: 'Confira o código no aplicativo e tente de novo.' });
+      toast({ title: info.title, description: info.description, variant: 'destructive' });
+      setCodigo('');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const copiarTexto = async (texto: string, aviso: string) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      toast({ title: aviso });
+    } catch {
+      toast({ title: 'Não foi possível copiar', description: 'Selecione e copie à mão.', variant: 'destructive' });
     }
   };
 
@@ -119,6 +175,7 @@ export default function Login() {
       if ('requires2fa' in resultado) {
         setDesafio(resultado);
         setCodigo('');
+        setUsarRecuperacao(false);
         return;
       }
       concluirEntrada(resultado);
@@ -171,7 +228,98 @@ export default function Login() {
             </div>
           </div>
 
-          {desafio ? (
+          {recuperacao ? (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-emerald-400/50 bg-emerald-50 p-4 dark:bg-emerald-950/30">
+                <p className="flex items-center gap-2 font-semibold"><KeyRound className="h-5 w-5 text-emerald-600" /> Autenticador ativado</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Guarde estes códigos de recuperação num lugar seguro (fora do celular). Se perder o celular, cada um deles entra no lugar do código do aplicativo <strong>uma única vez</strong>. Eles não aparecem de novo.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/40 p-4 font-mono text-base">
+                {recuperacao.codes.map((c) => <span key={c} className="text-center tracking-wider">{c}</span>)}
+              </div>
+              <Button type="button" variant="outline" className="w-full" onClick={() => void copiarTexto(recuperacao.codes.join('\n'), 'Códigos copiados')}>
+                <Copy className="mr-2 h-4 w-4" /> Copiar os códigos
+              </Button>
+              <Button type="button" className="w-full" onClick={() => concluirEntrada(recuperacao.entrar())}>
+                Já guardei, entrar
+              </Button>
+            </div>
+          ) : configTotp ? (
+            <form onSubmit={handleAtivarTotp} className="space-y-5">
+              <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
+                <p className="flex items-center gap-2 font-semibold"><Smartphone className="h-5 w-5 text-primary" /> Ative o aplicativo autenticador</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Conta de administrador entra com senha e com o código de um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, Authy ou 1Password). Abra o aplicativo, toque em adicionar e leia o QR code.
+                </p>
+              </div>
+              <div className="flex flex-col items-center gap-3">
+                {qrTotp
+                  ? <img src={qrTotp} alt="QR code para o aplicativo autenticador" className="h-[220px] w-[220px] rounded-lg bg-white p-2" />
+                  : <div className="h-[220px] w-[220px] animate-pulse rounded-lg bg-muted" />}
+                <p className="text-center text-xs text-muted-foreground">Não consegue ler? Digite esta chave no aplicativo:</p>
+                <button type="button" onClick={() => void copiarTexto(configTotp.secret, 'Chave copiada')} className="break-all rounded-lg border bg-muted/40 px-3 py-2 font-mono text-sm tracking-wider">
+                  {configTotp.secret.replace(/(.{4})/g, '$1 ').trim()}
+                </button>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="codigo-totp-novo">Código de 6 números que aparece no aplicativo</Label>
+                <Input
+                  id="codigo-totp-novo"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={codigo}
+                  onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="h-12 text-center text-2xl tracking-[0.5em]"
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={isLoading || codigo.length !== 6}>
+                {isLoading ? 'Conferindo…' : 'Ativar e continuar'}
+              </Button>
+              <button type="button" onClick={() => { setConfigTotp(null); setCodigo(''); }} className="text-sm text-muted-foreground hover:text-foreground">
+                Voltar
+              </button>
+            </form>
+          ) : desafio?.method === 'totp' ? (
+            <form onSubmit={handleCodigo} className="space-y-5">
+              <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
+                <p className="flex items-center gap-2 font-semibold"><Smartphone className="h-5 w-5 text-primary" /> Código do aplicativo autenticador</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {usarRecuperacao
+                    ? 'Digite um dos códigos de recuperação que você guardou. Cada um vale uma vez.'
+                    : 'Abra o aplicativo autenticador e digite o código de 6 números do NoSigilo.'}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="codigo-totp">{usarRecuperacao ? 'Código de recuperação' : 'Código'}</Label>
+                <Input
+                  id="codigo-totp"
+                  inputMode={usarRecuperacao ? 'text' : 'numeric'}
+                  autoComplete="one-time-code"
+                  maxLength={usarRecuperacao ? 11 : 6}
+                  placeholder={usarRecuperacao ? 'xxxxx-xxxxx' : '000000'}
+                  value={codigo}
+                  onChange={(e) => setCodigo(usarRecuperacao ? e.target.value.slice(0, 11) : e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="h-12 text-center text-2xl tracking-[0.3em]"
+                  autoFocus
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={isLoading || (usarRecuperacao ? codigo.replace(/[^0-9a-f]/gi, '').length !== 10 : codigo.length !== 6)}>
+                {isLoading ? 'Conferindo…' : 'Entrar'}
+              </Button>
+              <div className="flex items-center justify-between text-sm">
+                <button type="button" onClick={() => { setDesafio(null); setCodigo(''); }} className="text-muted-foreground hover:text-foreground">
+                  Voltar
+                </button>
+                <button type="button" onClick={() => { setUsarRecuperacao(!usarRecuperacao); setCodigo(''); }} className="text-primary hover:underline">
+                  {usarRecuperacao ? 'Usar o aplicativo' : 'Perdi o celular'}
+                </button>
+              </div>
+            </form>
+          ) : desafio ? (
             <form onSubmit={handleCodigo} className="space-y-5">
               <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
                 <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-5 w-5 text-primary" /> Verificação em duas etapas</p>

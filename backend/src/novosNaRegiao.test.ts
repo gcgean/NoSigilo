@@ -7,6 +7,7 @@ import { initDb, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { combinaComOQueProcura, novosParaLeitor, textoDoAviso, type Leitor, type PerfilNovo } from './novosNaRegiao.js';
+import { entrarNosTestes } from './entrarNosTestes.js';
 
 const FORTALEZA = { lat: -3.7319, lon: -38.5267 };
 const CAUCAIA = { lat: -3.7361, lon: -38.6531 }; // ~14 km
@@ -95,7 +96,7 @@ describe('novosNaRegiao — rotas', () => {
       await run(db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, created_at) VALUES (?, ?, ?, 'image/webp', 0, 1, ?)", [`m-${id}`, id, `${id}.webp`, criado]);
     }
     await db.persist();
-    const login = await request(app).post('/api/auth/login').send({ email, password: 'senha123' }).expect(200);
+    const login = { body: { token: await entrarNosTestes(app, email, 'senha123') } };
     return { id, token: login.body.token as string };
   }
 

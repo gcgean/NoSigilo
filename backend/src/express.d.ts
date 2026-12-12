@@ -6,6 +6,8 @@ declare global {
       auth?: {
         userId: string;
         isAdmin: boolean;
+        /** Conta admin que ainda não ativou o aplicativo autenticador. */
+        adminSemAutenticador?: boolean;
       };
     }
   }
