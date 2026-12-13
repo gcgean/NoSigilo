@@ -3157,6 +3157,17 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const sala = salaDe(req);
     if (!sala) { res.status(404).json({ error: 'not_found' }); return; }
     const userId = userDe(req);
+    // Mede as recusas (cota de homens, Suruba, sala trancada...) em casa_uso:
+    // em 12/12 39% abriram o mapa e não entraram, e só dava para estimar o
+    // motivo pelo log do nginx. Só registra; nunca atrasa nem muda a resposta.
+    const jsonOriginal = res.json.bind(res);
+    res.json = ((corpo: any) => {
+      if (res.statusCode >= 400 && corpo?.error) {
+        void db.run('INSERT INTO casa_uso (id, user_id, evento, detalhe, created_at) VALUES (?, ?, ?, ?, ?)',
+          [randomUUID(), userId, 'entrada_recusada', `${sala.id}:${String(corpo.error)}`.slice(0, 40), new Date().toISOString()]).catch(() => {});
+      }
+      return jsonOriginal(corpo);
+    }) as typeof res.json;
     const noite = await noitePara(userId);
     if (!noite) { res.status(403).json({ error: 'fechada', message: `A Casa abre ${HORARIO_DA_CASA.toLowerCase()}.` }); return; }
     chaveDaNoite = noite.chave;
@@ -3464,7 +3475,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (String(row.autor_id) === userId) { res.status(400).json({ error: 'propria', message: 'É de visualização única: nem quem enviou abre de novo.' }); return; }
     const ja = await db.queryOne('SELECT 1 AS x FROM casa_midia_vistas WHERE mensagem_id = ? AND user_id = ?', [String(row.id), userId]);
     if (ja) { res.status(410).json({ error: 'ja_vista', message: 'Você já abriu esta mídia.' }); return; }
-    await db.run('INSERT INTO casa_midia_vistas (mensagem_id, user_id, viewed_at) VALUES (?, ?, ?)', [String(row.id), userId, new Date().toISOString()]);
+    // ON CONFLICT: toque duplo manda 2 pedidos juntos; os dois passam no 'ja' acima e o 2º estourava a chave (5 erros em 12/12).
+    await db.run('INSERT INTO casa_midia_vistas (mensagem_id, user_id, viewed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [String(row.id), userId, new Date().toISOString()]);
     await db.persist();
     res.json({ url: `/uploads/${String(row.filename)}`, mime: row.mime_type ? String(row.mime_type) : null });
   });
@@ -5090,7 +5102,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       res.status(410).json({ error: 'ja_vista', message: 'Você já abriu esta mídia.' });
       return;
     }
-    await db.run('INSERT INTO casa_midia_vistas (mensagem_id, user_id, viewed_at) VALUES (?, ?, ?)', [String(row.id), userId, new Date().toISOString()]);
+    // ON CONFLICT: toque duplo manda 2 pedidos juntos; os dois passam no 'ja' acima e o 2º estourava a chave (5 erros em 12/12).
+    await db.run('INSERT INTO casa_midia_vistas (mensagem_id, user_id, viewed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [String(row.id), userId, new Date().toISOString()]);
     res.json({ url: `/uploads/${String(row.filename)}`, mime: row.mime_type ? String(row.mime_type) : null });
   });
 
