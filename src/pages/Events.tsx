@@ -50,6 +50,7 @@ import { dataDoEvento } from '@/utils/dataDoEvento';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
 import { eventsService, eventoPublicoService, profileService, usosTokensService } from '@/services/api';
 import SemTokensDialog from '@/components/SemTokensDialog';
+import EditarEventoDialog, { type EventoEditavel } from '@/components/EditarEventoDialog';
 import { CitySearch } from '@/components/CitySearch';
 import BackToTop from '@/components/BackToTop';
 import { resolveServerUrl } from '@/utils/serverUrl';
@@ -306,6 +307,7 @@ export default function Events() {
   // 🎉 Destacar evento: 30 tokens, fica no topo da lista até a data do evento.
   const [destacandoEvento, setDestacandoEvento] = useState<string | null>(null);
   const [semTokensEvento, setSemTokensEvento] = useState(false);
+  const [editandoEvento, setEditandoEvento] = useState<EventoEditavel | null>(null);
   const destacarEvento = async (eventId: string) => {
     setDestacandoEvento(eventId);
     try {
@@ -1191,6 +1193,12 @@ export default function Events() {
                 </Button>
               )}
               {event.souCriador && !event.encerrado && (
+                <Button type="button" variant="outline" onClick={() => setEditandoEvento({ ...event, perfisPermitidos: event.perfisPermitidos ?? [] })}
+                  className="mt-2 w-full">
+                  ✏️ Editar ou excluir evento
+                </Button>
+              )}
+              {event.souCriador && !event.encerrado && (
                 <Button type="button" variant="outline" disabled={divulgandoEvento === event.id} onClick={() => void divulgarEvento(event)}
                   className="mt-2 w-full border-fuchsia-400/50 text-fuchsia-600 hover:bg-fuchsia-400/10 dark:text-fuchsia-300">
                   🔗 Divulgar fora do app (Instagram, WhatsApp)
@@ -1276,6 +1284,13 @@ export default function Events() {
         </div>
       )}
 
+      <EditarEventoDialog
+        evento={editandoEvento}
+        grupos={GRUPOS_DE_PERFIL}
+        onClose={() => setEditandoEvento(null)}
+        onSalvo={(id, ev) => setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, ...normalizeEvent({ ...e, ...ev }), attendees: e.attendees, isGoing: e.isGoing, groupId: e.groupId, souCriador: true, emDestaque: e.emDestaque } : e)))}
+        onExcluido={(id) => setEvents((prev) => prev.filter((e) => e.id !== id))}
+      />
       <SemTokensDialog open={semTokensEvento} onOpenChange={setSemTokensEvento} custo={30} recurso="Destacar o evento" />
       <ReferralPaywallModal open={paywallOpen} onClose={() => setPaywallOpen(false)} />
 

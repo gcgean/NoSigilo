@@ -14045,6 +14045,28 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     res.json({ success: true, blocked: false });
   });
 
+  // Lista de quem EU bloqueei (Configurações → Privacidade). Antes só dava para
+  // desbloquear abrindo o perfil da pessoa, e o bloqueio esconde a pessoa de
+  // busca/feed — na prática não havia como achar. (13/12/2026, suporte)
+  app.get('/api/me/bloqueados', requireAuth(env, db), async (req, res) => {
+    const rows = (await queryAll(
+      db,
+      `SELECT u.id, u.name, u.avatar, u.gender, b.created_at
+         FROM blocks b JOIN users u ON u.id = b.blocked_user_id
+        WHERE b.blocker_user_id = ?
+        ORDER BY b.created_at DESC
+        LIMIT 500`,
+      [req.auth!.userId]
+    )) as any[];
+    res.json(rows.map((r) => ({
+      id: String(r.id),
+      name: r.name ? String(r.name) : 'Perfil',
+      avatar: r.avatar ? String(r.avatar) : null,
+      gender: r.gender ? String(r.gender) : null,
+      bloqueadoEm: String(r.created_at || ''),
+    })));
+  });
+
   app.get('/api/users/:userId/block', requireAuth(env, db), async (req, res) => {
     const targetId = String(req.params.userId || '');
     const viewerId = req.auth!.userId;
@@ -20188,6 +20210,116 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       }];
     });
     res.json(soProximos ? lista.filter((e) => !e.encerrado) : lista);
+  });
+
+  // ── Editar e excluir evento (13/12/2026, pedido de cliente no suporte) ─────
+  // Antes não havia como: quem criou ficava com um evento que não ia mais
+  // acontecer. Só quem criou (ou admin) mexe. Quem confirmou presença recebe
+  // aviso quando muda data/hora/local ou quando o evento é cancelado.
+  const avisarConfirmados = async (
+    io: SocketIOServer | undefined,
+    eventId: string,
+    criadorId: string,
+    titulo: string,
+    descricao: string,
+    url: string
+  ) => {
+    const confirmados = (await queryAll(db, 'SELECT user_id FROM event_attendees WHERE event_id = ? AND user_id != ?', [eventId, criadorId])) as any[];
+    for (const c of confirmados) {
+      try {
+        await createNotification({ db, io }, { userId: String(c.user_id), type: 'event_update', title: titulo, description: descricao, dataJson: { eventId, url } });
+      } catch (err) {
+        console.error('[eventos] aviso aos confirmados falhou:', err);
+      }
+    }
+    return confirmados.length;
+  };
+
+  app.patch('/api/events/:eventId', requireAuth(env, db), async (req, res) => {
+    const eventId = String(req.params.eventId || '');
+    const ev = (await queryOne(db, 'SELECT id, user_id, payload_json FROM events WHERE id = ? LIMIT 1', [eventId])) as any;
+    if (!ev) { res.status(404).json({ error: 'not_found' }); return; }
+    if (String(ev.user_id) !== req.auth!.userId && !req.auth!.isAdmin) { res.status(403).json({ error: 'forbidden' }); return; }
+    const antes = safeJsonParse(ev.payload_json) ?? {};
+    if (eventoEncerrado(antes)) { res.status(400).json({ error: 'evento_encerrado', message: 'Este evento já aconteceu e não pode mais ser editado.' }); return; }
+
+    const body = req.body ?? {};
+    const texto = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+    const payload: any = { ...antes };
+    if (body.title !== undefined) payload.title = texto(body.title, 120);
+    if (body.description !== undefined) payload.description = texto(body.description, 3000);
+    if (body.date !== undefined) payload.date = texto(body.date, 10);
+    if (body.time !== undefined) payload.time = texto(body.time, 5);
+    if (body.location !== undefined) payload.location = texto(body.location, 200);
+    if (body.eventType !== undefined) payload.eventType = texto(body.eventType, 60);
+    if (body.isPrivate !== undefined) payload.isPrivate = !!body.isPrivate;
+    if (body.image !== undefined && (body.image === '' || /^(\/uploads\/|https:\/\/)/.test(String(body.image)))) payload.image = String(body.image) || undefined;
+    if (body.perfisPermitidos !== undefined) payload.perfisPermitidos = perfisPermitidosDoEvento({ perfisPermitidos: body.perfisPermitidos });
+    if (body.maxAttendees !== undefined) payload.maxAttendees = limiteDoEvento({ maxAttendees: body.maxAttendees }) ?? antes.maxAttendees ?? 50;
+
+    // A mensagem de convite não é reenviada na edição; só o texto do evento é checado.
+    const recusa = regraDoEvento({ ...payload, notificationSettings: undefined });
+    if (recusa) { res.status(400).json(recusa); return; }
+    const confirmadosAgora = Number(((await queryOne(db, 'SELECT COUNT(*) as c FROM event_attendees WHERE event_id = ?', [eventId])) as any)?.c || 0);
+    if (Number(payload.maxAttendees) < confirmadosAgora) {
+      res.status(400).json({ error: 'evento_limite_baixo', message: `Já tem ${confirmadosAgora} confirmado(s). O limite não pode ficar abaixo disso.` });
+      return;
+    }
+
+    await run(db, 'UPDATE events SET payload_json = ? WHERE id = ?', [JSON.stringify(payload), eventId]);
+    const mudouQuando = payload.date !== antes.date || payload.time !== antes.time;
+    if (mudouQuando) {
+      await run(db, 'UPDATE event_groups SET expires_at = ? WHERE event_id = ?', [computeEventGroupExpiry(payload), eventId]);
+    }
+    await persist();
+
+    let avisados = 0;
+    if (mudouQuando || payload.location !== antes.location) {
+      const [a, m, d] = String(payload.date).split('-');
+      avisados = await avisarConfirmados(
+        req.app.get('io') as SocketIOServer | undefined,
+        eventId,
+        String(ev.user_id),
+        `Evento alterado: ${payload.title}`,
+        `Agora é ${d}/${m}/${a}${payload.time ? ` às ${payload.time}` : ''}, em ${payload.location}.`,
+        '/events'
+      );
+    }
+    res.json({ ok: true, event: { id: eventId, ...payload, perfisPermitidos: perfisPermitidosDoEvento(payload) }, avisados });
+  });
+
+  app.delete('/api/events/:eventId', requireAuth(env, db), async (req, res) => {
+    const eventId = String(req.params.eventId || '');
+    const ev = (await queryOne(db, 'SELECT id, user_id, payload_json FROM events WHERE id = ? LIMIT 1', [eventId])) as any;
+    if (!ev) { res.status(404).json({ error: 'not_found' }); return; }
+    if (String(ev.user_id) !== req.auth!.userId && !req.auth!.isAdmin) { res.status(403).json({ error: 'forbidden' }); return; }
+    const payload = safeJsonParse(ev.payload_json) ?? {};
+
+    // Avisa antes de apagar (depois não sobra a lista de confirmados).
+    const avisados = eventoEncerrado(payload)
+      ? 0
+      : await avisarConfirmados(
+          req.app.get('io') as SocketIOServer | undefined,
+          eventId,
+          String(ev.user_id),
+          `Evento cancelado: ${String(payload.title || 'evento')}`,
+          'Quem organizou cancelou este evento.',
+          '/events'
+        );
+
+    const grupo = (await queryOne(db, 'SELECT id FROM event_groups WHERE event_id = ?', [eventId])) as any;
+    if (grupo?.id) {
+      const g = String(grupo.id);
+      await run(db, 'DELETE FROM event_group_message_views WHERE message_id IN (SELECT id FROM event_group_messages WHERE group_id = ?)', [g]);
+      await run(db, 'DELETE FROM event_group_bans WHERE group_id = ?', [g]);
+      await run(db, 'DELETE FROM event_group_messages WHERE group_id = ?', [g]);
+      await run(db, 'DELETE FROM event_group_members WHERE group_id = ?', [g]);
+      await run(db, 'DELETE FROM event_groups WHERE id = ?', [g]);
+    }
+    await run(db, 'DELETE FROM event_attendees WHERE event_id = ?', [eventId]);
+    await run(db, 'DELETE FROM events WHERE id = ?', [eventId]);
+    await persist();
+    res.json({ ok: true, avisados });
   });
 
   // ── Grupo-por-evento ────────────────────────────────────────────────────────

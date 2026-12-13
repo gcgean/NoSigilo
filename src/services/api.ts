@@ -994,6 +994,10 @@ export const usersService = {
     const response = await apiClient.delete(`/users/${userId}/block`);
     return response.data as { success: boolean; blocked: boolean };
   },
+
+  /** Quem eu bloqueei (Configurações › Privacidade). */
+  listarBloqueados: async () =>
+    (await apiClient.get('/me/bloqueados')).data as Array<{ id: string; name: string; avatar: string | null; gender: string | null; bloqueadoEm: string }>,
 };
 
 export const privatePhotosService = {
@@ -1901,6 +1905,14 @@ export const eventsService = {
     const response = await apiClient.delete(`/events/${eventId}/attend`);
     return response.data;
   },
+
+  /** Só quem criou: muda os dados do evento (avisa confirmados se mudar data/hora/local). */
+  editarEvento: async (eventId: string, data: Record<string, unknown>): Promise<{ ok: boolean; event: any; avisados: number }> =>
+    (await apiClient.patch(`/events/${eventId}`, data)).data,
+
+  /** Só quem criou: cancela e apaga o evento (avisa quem confirmou). */
+  excluirEvento: async (eventId: string): Promise<{ ok: boolean; avisados: number }> =>
+    (await apiClient.delete(`/events/${eventId}`)).data,
 };
 
 // Admin Service
