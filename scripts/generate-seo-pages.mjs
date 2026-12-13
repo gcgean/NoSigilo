@@ -498,6 +498,34 @@ for (const [estado, cidades] of Object.entries(NOVAS_CIDADES_2026_11B)) {
   for (const c of cidades) if (!ja.has(c.slug)) ENABLED_CITIES[estado].push(c);
 }
 
+// Cidades novas de 13/12/2026, saídas de `--candidatas` (15+ perfis). De fora:
+// "Jardim Paulista" (bairro de SP) e Lisboa/Porto/Braga (Portugal, sem UF).
+const NOVAS_CIDADES_2026_12 = {
+  'bahia': [{ name: "Itabuna", slug: 'itabuna' }, { name: "Luís Eduardo Magalhães", slug: 'luis-eduardo-magalhaes' }, { name: "Jequié", slug: 'jequie' }, { name: "Paulo Afonso", slug: 'paulo-afonso' }, { name: "Teixeira de Freitas", slug: 'teixeira-de-freitas' }],
+  'ceara': [{ name: "Quixeramobim", slug: 'quixeramobim' }, { name: "Barbalha", slug: 'barbalha' }, { name: "Jijoca de Jericoacoara", slug: 'jijoca-de-jericoacoara' }, { name: "Camocim", slug: 'camocim' }, { name: "Maranguape", slug: 'maranguape' }, { name: "Canindé", slug: 'caninde' }],
+  'espirito-santo': [{ name: "São Mateus", slug: 'sao-mateus' }],
+  'goias': [{ name: "Luziânia", slug: 'luziania' }, { name: "Caldas Novas", slug: 'caldas-novas' }, { name: "Itumbiara", slug: 'itumbiara' }, { name: "Novo Gama", slug: 'novo-gama' }],
+  'maranhao': [{ name: "Barra do Corda", slug: 'barra-do-corda' }, { name: "Timon", slug: 'timon' }],
+  'mato-grosso': [{ name: "Lucas do Rio Verde", slug: 'lucas-do-rio-verde' }, { name: "Sorriso", slug: 'sorriso' }],
+  'mato-grosso-do-sul': [{ name: "Três Lagoas", slug: 'tres-lagoas' }, { name: "Ponta Porã", slug: 'ponta-pora' }],
+  'minas-gerais': [{ name: "Araxá", slug: 'araxa' }, { name: "Pouso Alegre", slug: 'pouso-alegre' }, { name: "Pirapora", slug: 'pirapora' }, { name: "Alfenas", slug: 'alfenas' }, { name: "Pará de Minas", slug: 'para-de-minas' }, { name: "Passos", slug: 'passos' }, { name: "Ituiutaba", slug: 'ituiutaba' }, { name: "Teófilo Otoni", slug: 'teofilo-otoni' }, { name: "Barbacena", slug: 'barbacena' }, { name: "Nova Lima", slug: 'nova-lima' }, { name: "Patos de Minas", slug: 'patos-de-minas' }],
+  'para': [{ name: "Altamira", slug: 'altamira' }],
+  'paraiba': [{ name: "Santa Rita", slug: 'santa-rita' }, { name: "Cajazeiras", slug: 'cajazeiras' }],
+  'parana': [{ name: "Francisco Beltrão", slug: 'francisco-beltrao' }, { name: "Guarapuava", slug: 'guarapuava' }, { name: "Araucária", slug: 'araucaria' }, { name: "Paranaguá", slug: 'paranagua' }, { name: "Arapongas", slug: 'arapongas' }, { name: "Colombo", slug: 'colombo' }, { name: "Campo Mourão", slug: 'campo-mourao' }, { name: "Pinhais", slug: 'pinhais' }, { name: "Guaratuba", slug: 'guaratuba' }, { name: "Fazenda Rio Grande", slug: 'fazenda-rio-grande' }, { name: "Campo Largo", slug: 'campo-largo' }, { name: "Apucarana", slug: 'apucarana' }, { name: "Medianeira", slug: 'medianeira' }, { name: "Irati", slug: 'irati' }, { name: "Matinhos", slug: 'matinhos' }, { name: "Sarandi", slug: 'sarandi' }, { name: "Pato Branco", slug: 'pato-branco' }],
+  'pernambuco': [{ name: "Carpina", slug: 'carpina' }],
+  'piaui': [{ name: "Parnaíba", slug: 'parnaiba' }],
+  'rio-de-janeiro': [{ name: "Nova Friburgo", slug: 'nova-friburgo' }, { name: "Itaperuna", slug: 'itaperuna' }, { name: "Mesquita", slug: 'mesquita' }, { name: "Angra dos Reis", slug: 'angra-dos-reis' }, { name: "Araruama", slug: 'araruama' }, { name: "Magé", slug: 'mage' }],
+  'rio-grande-do-sul': [{ name: "Uruguaiana", slug: 'uruguaiana' }, { name: "Bento Gonçalves", slug: 'bento-goncalves' }, { name: "Bagé", slug: 'bage' }, { name: "Cachoeirinha", slug: 'cachoeirinha' }, { name: "Erechim", slug: 'erechim' }, { name: "Esteio", slug: 'esteio' }, { name: "Torres", slug: 'torres' }, { name: "Viamão", slug: 'viamao' }, { name: "Sapucaia do Sul", slug: 'sapucaia-do-sul' }, { name: "Montenegro", slug: 'montenegro' }, { name: "Venâncio Aires", slug: 'venancio-aires' }],
+  'santa-catarina': [{ name: "Lages", slug: 'lages' }, { name: "Araranguá", slug: 'ararangua' }, { name: "Içara", slug: 'icara' }, { name: "Navegantes", slug: 'navegantes' }, { name: "Garopaba", slug: 'garopaba' }, { name: "Imbituba", slug: 'imbituba' }, { name: "Xanxerê", slug: 'xanxere' }, { name: "Camboriú", slug: 'camboriu' }, { name: "Concórdia", slug: 'concordia' }, { name: "Sombrio", slug: 'sombrio' }, { name: "Penha", slug: 'penha' }, { name: "Tijucas", slug: 'tijucas' }, { name: "São Francisco do Sul", slug: 'sao-francisco-do-sul' }, { name: "Biguaçu", slug: 'biguacu' }, { name: "São Bento do Sul", slug: 'sao-bento-do-sul' }, { name: "Laguna", slug: 'laguna' }],
+  'sao-paulo': [{ name: "Rio Claro", slug: 'rio-claro' }, { name: "Guaratinguetá", slug: 'guaratingueta' }, { name: "Birigui", slug: 'birigui' }, { name: "Bragança Paulista", slug: 'braganca-paulista' }, { name: "Itanhaém", slug: 'itanhaem' }, { name: "Marília", slug: 'marilia' }, { name: "Jandira", slug: 'jandira' }, { name: "Ubatuba", slug: 'ubatuba' }, { name: "Mogi Mirim", slug: 'mogi-mirim' }, { name: "Jaguariúna", slug: 'jaguariuna' }, { name: "Santana de Parnaíba", slug: 'santana-de-parnaiba' }, { name: "Itapetininga", slug: 'itapetininga' }, { name: "Franco da Rocha", slug: 'franco-da-rocha' }, { name: "Barretos", slug: 'barretos' }],
+  'sergipe': [{ name: "Nossa Senhora do Socorro", slug: 'nossa-senhora-do-socorro' }],
+  'tocantins': [{ name: "Araguaína", slug: 'araguaina' }, { name: "Gurupi", slug: 'gurupi' }],
+};
+for (const [estado, cidades] of Object.entries(NOVAS_CIDADES_2026_12)) {
+  const ja = new Set((ENABLED_CITIES[estado] ||= []).map((c) => c.slug));
+  for (const c of cidades) if (!ja.has(c.slug)) ENABLED_CITIES[estado].push(c);
+}
+
 const ALL_STATES = STATES;
 const SELECTED_STATES = ENABLED_STATES === 'all'
   ? ALL_STATES
@@ -842,9 +870,12 @@ function citiesOf(stateSlug) {
  *  cruzados. Sinaliza ao Google que estas páginas formam um conjunto regional,
  *  em vez de 27 páginas soltas que so trocam o nome da cidade. */
 function neighborCities(city) {
+  // A capital de cada estado vizinho. Antes eram as 6 primeiras cidades da
+  // região na ordem da lista, e todas as páginas apontavam para as mesmas
+  // poucas cidades; as capitais que ficaram sem link não eram indexadas.
   return SELECTED_CITIES
-    .filter((c) => c.state.region === city.state.region && c.state.slug !== city.state.slug)
-    .slice(0, 6);
+    .filter((c) => c.state.region === city.state.region && c.state.slug !== city.state.slug
+      && slugCidade(c.name) === slugCidade(c.state.capital));
 }
 
 /** Números reais da cidade, vindos do banco no momento do build. */
