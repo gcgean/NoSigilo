@@ -192,3 +192,31 @@ export function pixelsTodosBrancos(dados: ArrayLike<number>): boolean {
   }
   return dados.length > 0;
 }
+
+export const FOTO_NAO_LE =
+  'Não conseguimos ler essa foto no seu celular. Se ela está só na nuvem (Google Fotos/iCloud), baixe para o aparelho e escolha de novo, ou tire um print dela e envie o print.';
+
+/**
+ * Copia os bytes da foto para a memória antes do envio. Se o celular não
+ * consegue ler o arquivo (foto só na nuvem, acesso perdido), o navegador
+ * mandava o envio e caía em "Network Error" sem chegar ao servidor.
+ */
+export async function fotoLidaNaMemoria(file: File): Promise<File> {
+  let bytes: ArrayBuffer;
+  try {
+    bytes = typeof file.arrayBuffer === 'function' ? await file.arrayBuffer() : await lerComFileReader(file);
+  } catch {
+    throw new Error(FOTO_NAO_LE);
+  }
+  if (file.size > 0 && bytes.byteLength === 0) throw new Error(FOTO_NAO_LE);
+  return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+}
+
+function lerComFileReader(file: File): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onload = () => (leitor.result instanceof ArrayBuffer ? resolve(leitor.result) : reject(new Error('sem bytes')));
+    leitor.onerror = () => reject(leitor.error || new Error('leitura falhou'));
+    leitor.readAsArrayBuffer(file);
+  });
+}

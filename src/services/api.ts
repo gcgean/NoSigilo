@@ -1,5 +1,5 @@
 import apiClient from '@/utils/apiClient';
-import { compressImageFile, ehFotoHeic } from '@/utils/mediaCompression';
+import { compressImageFile, ehFotoHeic, fotoLidaNaMemoria } from '@/utils/mediaCompression';
 import type { DadosDaFoto } from '@/utils/dadosDaFoto';
 import { marcarEngajamento } from '@/utils/modoDeUso';
 import axios from 'axios';
@@ -465,7 +465,11 @@ export const profileService = {
   ) => {
     let uploadFile = file;
     if (file.type.startsWith('image/') || ehFotoHeic(file)) {
-      uploadFile = await compressImageFile(file, { maxDimension: 1600, quality: 0.82 });
+      // 18/12/2026: foto que o celular não consegue ler (só na nuvem do Google
+      // Fotos, ou acesso perdido depois de escolher) saía como "Network Error"
+      // sem nem chegar ao servidor. Lê os bytes antes para avisar direito.
+      uploadFile = await fotoLidaNaMemoria(file);
+      uploadFile = await compressImageFile(uploadFile, { maxDimension: 1600, quality: 0.82 });
     }
     const formData = new FormData();
     formData.append('file', uploadFile);
@@ -506,6 +510,9 @@ export const profileService = {
       // dizia nada à pessoa.
       if (axios.isAxiosError(error) && !error.response && uploadFile.type.startsWith('video/')) {
         throw new Error('O envio do vídeo falhou. Se ele está só na nuvem (Google Fotos/iCloud), baixe para o celular e escolha de novo; se não, tente outra vez.');
+      }
+      if (axios.isAxiosError(error) && !error.response) {
+        throw new Error('A conexão caiu durante o envio. Confira a internet e toque em Publicar de novo.');
       }
       throw error;
     }
