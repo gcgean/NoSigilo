@@ -168,8 +168,16 @@ export default function OnboardingModal() {
 
   const { pathname } = useLocation();
   const naTelaDePlanos = pathname.startsWith('/subscriptions');
+  // Dentro d'A Casa não abre (e fecha se já estava aberta): ficava por cima da pulseira e do
+  // tour da sala, e o 1º toque em "Pular" só fechava a janela escondida atrás (18/12/2026).
+  // Volta a aparecer quando a pessoa sai da Casa.
+  const naCasa = pathname === '/casa' || pathname.startsWith('/casa/');
+  useEffect(() => {
+    if (naCasa) setVisible(false);
+  }, [naCasa]);
   useEffect(() => {
     if (!user) return;
+    if (naCasa) return;
     try {
       if (localStorage.getItem(STORAGE_KEY) === user.id) return;
     } catch {}
@@ -178,7 +186,7 @@ export default function OnboardingModal() {
     // Nunca por cima da tela de planos (12/12/2026: cobria o preço de quem ia assinar).
     if (naTelaDePlanos) return;
     if (needsOnboarding(user)) setVisible(true);
-  }, [user?.id, naTelaDePlanos]);
+  }, [user?.id, naTelaDePlanos, naCasa]);
 
   // Limpa travas de scroll/pointer-events deixadas por Radix Dialog após navegação SPA
   useEffect(() => {
