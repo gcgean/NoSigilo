@@ -38,8 +38,11 @@ async function fileToHtmlImage(file: File): Promise<HTMLImageElement> {
   }
 }
 
-async function loadImageSource(file: File): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; close?: () => void }> {
+type FonteDaImagem = { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; close?: () => void };
+
+async function loadImageSource(file: File, semBitmap = false): Promise<FonteDaImagem> {
   try {
+    if (semBitmap) throw new Error('usar <img>');
     const bitmap = await fileToImageBitmap(file);
     return {
       width: bitmap.width,
@@ -121,9 +124,10 @@ async function comprimir(file: File, options?: CompressOptions): Promise<File> {
   if (!file.type.startsWith('image/')) return file;
   if (file.size < 150 * 1024) return file;
 
-  const imageSource = await loadImageSource(file);
+  let imageSource = await loadImageSource(file);
   const srcW = imageSource.width;
   const srcH = imageSource.height;
+  if (!srcW || !srcH) throw new Error('imagem sem tamanho');
 
   const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
   const targetW = Math.max(1, Math.round(srcW * scale));
@@ -136,10 +140,21 @@ async function comprimir(file: File, options?: CompressOptions): Promise<File> {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return file;
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, targetW, targetH);
-  imageSource.draw(ctx, targetW, targetH);
-  imageSource.close?.();
+  const desenhar = (fonte: FonteDaImagem) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    fonte.draw(ctx, targetW, targetH);
+    fonte.close?.();
+  };
+  desenhar(imageSource);
+  // Em alguns Android a foto não chega a ser desenhada (pouca memória, foto ainda baixando da
+  // nuvem) e sobrava só o fundo branco: o post saía todo branco (18/12/2026). Tenta pelo outro
+  // jeito de abrir a foto e, se ainda vier em branco, manda a original para o servidor comprimir.
+  if (canvasEmBranco(canvas)) {
+    imageSource = await loadImageSource(file, true);
+    desenhar(imageSource);
+    if (canvasEmBranco(canvas)) throw new Error('foto saiu em branco');
+  }
 
   const outputType = getImageType(file.type);
   let nextQuality = quality;
@@ -154,4 +169,26 @@ async function comprimir(file: File, options?: CompressOptions): Promise<File> {
 
   const name = file.name.replace(/\.(png|jpg|jpeg|webp)$/i, '.webp');
   return new File([blob], name, { type: blob.type, lastModified: Date.now() });
+}
+
+// Foto que ficou só com o fundo branco: todos os pontos de uma miniatura são branco puro.
+export function canvasEmBranco(canvas: HTMLCanvasElement): boolean {
+  try {
+    const mini = document.createElement('canvas');
+    mini.width = 32;
+    mini.height = 32;
+    const c = mini.getContext('2d');
+    if (!c) return false;
+    c.drawImage(canvas, 0, 0, 32, 32);
+    return pixelsTodosBrancos(c.getImageData(0, 0, 32, 32).data);
+  } catch {
+    return false;
+  }
+}
+
+export function pixelsTodosBrancos(dados: ArrayLike<number>): boolean {
+  for (let i = 0; i < dados.length; i += 4) {
+    if (dados[i] < 254 || dados[i + 1] < 254 || dados[i + 2] < 254) return false;
+  }
+  return dados.length > 0;
 }

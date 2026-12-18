@@ -202,10 +202,6 @@ export default function Settings() {
   const rotulosDoCasal = getCoupleLabels(profile.gender);
 
   const [privacy, setPrivacy] = useState({
-    profilePublic: true,
-    showOnline: true,
-    showLastSeen: true,
-    showDistance: true,
     allowMessages: (user?.allowMessages || 'everyone') as any,
     blockOutsidePrefs: !!((user as any)?.blockOutsidePrefs),
     contactProfileTypes: user?.contactProfileTypes ?? [],
@@ -1575,54 +1571,8 @@ export default function Settings() {
 
         {/* Privacy Tab */}
         <TabsContent value="privacy" className="space-y-6">
-          <div className="glass rounded-xl p-4 sm:p-6 space-y-6">
-            <h3 className="font-semibold">Visibilidade do Perfil</h3>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">Perfil Público</p>
-                <p className="text-sm text-muted-foreground">Permitir que outros vejam seu perfil</p>
-              </div>
-              <Switch
-                checked={privacy.profilePublic}
-                onCheckedChange={(v) => setPrivacy({ ...privacy, profilePublic: v })}
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">Mostrar Status Online</p>
-                <p className="text-sm text-muted-foreground">Outros podem ver quando você está online</p>
-              </div>
-              <Switch
-                checked={privacy.showOnline}
-                onCheckedChange={(v) => setPrivacy({ ...privacy, showOnline: v })}
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">Mostrar Última Visita</p>
-                <p className="text-sm text-muted-foreground">Exibir quando esteve online por último</p>
-              </div>
-              <Switch
-                checked={privacy.showLastSeen}
-                onCheckedChange={(v) => setPrivacy({ ...privacy, showLastSeen: v })}
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-medium">Mostrar Distância</p>
-                <p className="text-sm text-muted-foreground">Exibir distância para outros usuários</p>
-              </div>
-              <Switch
-                checked={privacy.showDistance}
-                onCheckedChange={(v) => setPrivacy({ ...privacy, showDistance: v })}
-              />
-            </div>
-          </div>
-
+          {/* "Perfil Público", "Status Online", "Última Visita" e "Distância" não eram salvos em lugar nenhum:
+              a pessoa desmarcava achando que tinha se escondido (18/12/2026). Saíram até existirem de verdade. */}
           <div className="glass rounded-xl p-4 sm:p-6 space-y-4">
             <h3 className="font-semibold">Quem pode enviar mensagens</h3>
             <Select

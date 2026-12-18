@@ -3,6 +3,7 @@ import { BadgeCheck, Camera, Clock, Image as ImageIcon, Loader2, RefreshCw } fro
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { profileService, verificacaoService, type SituacaoVerificacao } from '@/services/api';
+import { lerDadosDaFoto, type DadosDaFoto } from '@/utils/dadosDaFoto';
 
 const dataCurta = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 
@@ -15,7 +16,8 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
   const { toast } = useToast();
   const [sit, setSit] = useState<SituacaoVerificacao | null>(null);
   const [codigo, setCodigo] = useState<string | null>(null);
-  const [foto, setFoto] = useState<{ file: File; preview: string } | null>(null);
+  // dados: câmera, data e marcas de IA do arquivo ORIGINAL (a compressão apaga), para a equipe.
+  const [foto, setFoto] = useState<{ file: File; preview: string; dados: Promise<DadosDaFoto> } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const arquivo = useRef<HTMLInputElement>(null);
   // Galeria: em celular com pouca memória, abrir a câmera pelo site faz o Android fechar o navegador
@@ -45,14 +47,17 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
     setOcupado(true);
     try {
       // Privada: só o admin vê. Aprovada é apagada na hora; recusada, em até 7 dias.
+      const dados = await foto.dados;
       const { id } = await profileService.uploadMedia(foto.file, { source: 'chat', isPrivate: true });
-      await verificacaoService.enviar(id);
+      await verificacaoService.enviar(id, dados);
       toast({ title: 'Foto enviada ✅', description: 'A equipe vai analisar e você recebe a resposta nas notificações.' });
       setFoto(null);
       setCodigo(null);
       await carregar();
       onMudou?.();
     } catch (e: any) {
+      // Código vencido (vale 30 min): volta para o começo, com um código novo.
+      if (e?.response?.data?.error === 'codigo_expirado') { setFoto(null); setCodigo(null); await carregar(); }
       toast({ title: 'Não foi possível enviar', description: e?.response?.data?.message || 'Tente de novo.', variant: 'destructive' });
     } finally {
       setOcupado(false);
@@ -117,6 +122,11 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
             </>
           )}
         </p>
+        {sit.pedido?.status === 'expirado' && !codigo && (
+          <p className="mt-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+            O código anterior venceu (cada código vale 30 minutos). Toque abaixo para gerar um novo.
+          </p>
+        )}
         {sit.pedido?.status === 'recusada' && (
           <p className="mt-2 rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
             Sua última foto não foi aprovada{sit.pedido.motivo ? `: ${sit.pedido.motivo}` : '.'} Pode tentar de novo.
@@ -133,12 +143,12 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
           <div className="rounded-xl bg-background/80 p-3 text-center">
             <p className="text-xs text-muted-foreground">Escreva este código num papel</p>
             <p className="font-mono text-4xl font-extrabold tracking-[0.3em] text-primary">{codigo}</p>
-            <p className="mt-1 text-xs font-medium text-foreground">Este código é novo a cada tentativa: não use o papel de uma tentativa anterior.</p>
+            <p className="mt-1 text-xs font-medium text-foreground">Vale por 30 minutos e é novo a cada tentativa: não use o papel de uma tentativa anterior.</p>
           </div>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-            <li>Escreva o código à mão num papel.</li>
+            <li>Escreva o código <strong className="text-foreground">à mão num papel</strong>. Não vale mostrar o código na tela do celular.</li>
             <li>
-              {casal ? 'Tirem uma foto segurando o papel' : 'Tire uma foto segurando o papel'}, com o código bem legível.{' '}
+              {casal ? 'Tirem uma foto na hora segurando o papel' : 'Tire uma foto na hora segurando o papel'}, com o código bem legível.{' '}
               <strong className="text-foreground">Não precisa mostrar o rosto</strong> — pode ser só o corpo, de costas ou de máscara.
             </li>
             <li>Na foto precisa dar para ver <strong className="text-foreground">{quemAparece}</strong>: é isso que confirma o tipo do seu perfil.</li>
@@ -154,7 +164,7 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) setFoto({ file: f, preview: URL.createObjectURL(f) });
+                if (f) setFoto({ file: f, preview: URL.createObjectURL(f), dados: lerDadosDaFoto(f, i === 0 ? 'camera' : 'galeria') });
                 e.target.value = '';
               }}
             />

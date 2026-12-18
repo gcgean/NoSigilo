@@ -37,6 +37,7 @@ import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
 import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste } from './emailRenovacao.js';
 import {
   cancelHubSubscription,
@@ -12645,7 +12646,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const schema = z
       .object({
         name: z.string().min(1).max(60).optional(),
-        avatar: z.string().url().max(500).optional().nullable(),
+        // Foto enviada pelo app fica como '/uploads/…' (não é URL completa) e o .url() recusava o
+        // perfil inteiro: 1.075 salvamentos perdidos em 10 dias (18/12/2026).
+        avatar: z.union([z.literal(''), z.string().max(500).regex(/^(https?:\/\/|\/uploads\/)[^\s<>"']+$/)]).optional().nullable(),
         bio: z.string().max(500).optional().nullable(),
         bioLink: z.string().max(200).optional().nullable(),
         status: z.string().max(150).optional().nullable(),
@@ -13097,7 +13100,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // vitalício) ou recusa com motivo (pode tentar de novo).
   const situacaoVerificacao = async (userId: string) => {
     const u = (await queryOne(db, 'SELECT gender, is_verified, trial_ends_at, is_showcase FROM users WHERE id = ?', [userId])) as any;
-    const v = (await queryOne(db, 'SELECT id, codigo, status, motivo, enviado_em FROM verificacoes_perfil WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [userId])) as any;
+    const v = (await queryOne(db, 'SELECT id, codigo, status, motivo, enviado_em, created_at FROM verificacoes_perfil WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [userId])) as any;
+    // Código vencido (vale CODIGO_VERIFICACAO_MIN): a tela pede um novo. Foto pronta
+    // de antes (ou feita por IA com calma) não serve com o código de agora.
+    const vencido = v && String(v.status) === 'aguardando_foto' && codigoVerificacaoVencido(String(v.created_at || ''));
     return {
       // Todos podem ganhar o selo; só para mulher a verificação dá acesso vitalício.
       podeVerificar: !!u && Number(u?.is_showcase || 0) !== 1,
@@ -13105,7 +13111,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       genero: u?.gender ? String(u.gender) : null,
       verificada: Number(u?.is_verified || 0) === 1,
       acessoAte: u?.trial_ends_at ? String(u.trial_ends_at) : null,
-      pedido: v ? { codigo: String(v.codigo), status: String(v.status), motivo: v.motivo ? String(v.motivo) : null, enviadoEm: v.enviado_em ? String(v.enviado_em) : null } : null,
+      pedido: v ? { codigo: vencido ? '' : String(v.codigo), status: vencido ? 'expirado' : String(v.status), motivo: v.motivo ? String(v.motivo) : null, enviadoEm: v.enviado_em ? String(v.enviado_em) : null } : null,
     };
   };
 
@@ -13131,8 +13137,13 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   app.post('/api/verificacao/enviar', requireAuth(env, db), async (req, res) => {
     const userId = req.auth!.userId;
     const mediaId = String(req.body?.mediaId || '');
-    const v = (await queryOne(db, "SELECT id FROM verificacoes_perfil WHERE user_id = ? AND status = 'aguardando_foto' ORDER BY created_at DESC LIMIT 1", [userId])) as any;
+    const v = (await queryOne(db, "SELECT id, created_at FROM verificacoes_perfil WHERE user_id = ? AND status = 'aguardando_foto' ORDER BY created_at DESC LIMIT 1", [userId])) as any;
     if (!v) { res.status(400).json({ error: 'sem_codigo', message: 'Gere o código antes de enviar a foto.' }); return; }
+    if (codigoVerificacaoVencido(String(v.created_at || ''))) {
+      res.status(400).json({ error: 'codigo_expirado', message: `O código venceu (cada código vale ${CODIGO_VERIFICACAO_MIN} minutos). Gere um novo, escreva no papel e tire a foto na hora.` });
+      return;
+    }
+    const dadosDaFoto = limparDadosDaFoto(req.body?.dadosDaFoto);
     const midia = (await queryOne(db, 'SELECT user_id, mime_type, filename FROM media WHERE id = ?', [mediaId])) as any;
     if (!midia || String(midia.user_id) !== userId || !String(midia.mime_type || '').startsWith('image/')) {
       res.status(400).json({ error: 'foto_invalida', message: 'Envie uma foto sua.' });
@@ -13143,7 +13154,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     // "chat" a mantém fora das galerias.
     await run(db, "UPDATE media SET is_private = 1, source = 'chat' WHERE id = ?", [mediaId]);
     ensureMediaFileInExpectedDir(String(midia.filename || ''), true);
-    await run(db, "UPDATE verificacoes_perfil SET media_id = ?, status = 'em_analise', enviado_em = ? WHERE id = ?", [mediaId, nowIso(), String(v.id)]);
+    await run(db, "UPDATE verificacoes_perfil SET media_id = ?, status = 'em_analise', enviado_em = ?, dados_foto_json = ? WHERE id = ?", [mediaId, nowIso(), dadosDaFoto ? JSON.stringify(dadosDaFoto) : null, String(v.id)]);
     await persist();
     const quem = (await queryOne(db, 'SELECT name, email FROM users WHERE id = ?', [userId])) as any;
     void notifyAdminsTelegram({ db, env },
@@ -13157,7 +13168,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   const montarPedidosDeVerificacao = async (filtro: string, ordem: string) => {
     const rows = (await queryAll(
       db,
-      `SELECT v.id, v.user_id, v.codigo, v.enviado_em, v.motivo, v.reviewed_at, m.id AS selfie_id, m.filename AS selfie, m.is_private AS selfie_privada,
+      `SELECT v.id, v.user_id, v.codigo, v.created_at AS codigo_em, v.dados_foto_json, v.enviado_em, v.motivo, v.reviewed_at, m.id AS selfie_id, m.filename AS selfie, m.is_private AS selfie_privada,
               u.name, u.email, u.gender, u.created_at AS conta_desde, u.avatar
          FROM verificacoes_perfil v
          JOIN users u ON u.id = v.user_id
@@ -13190,6 +13201,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         eraHomem: !!(await queryOne(db, "SELECT 1 AS x FROM gender_change_requests WHERE user_id = ? AND current_gender = 'Homem' AND status = 'approved' LIMIT 1", [String(r.user_id)])),
         contaDesde: r.conta_desde ? String(r.conta_desde) : null,
         codigo: String(r.codigo),
+        codigoEm: r.codigo_em ? String(r.codigo_em) : null,
+        dadosDaFoto: (() => { try { return r.dados_foto_json ? JSON.parse(String(r.dados_foto_json)) : null; } catch { return null; } })(),
         enviadoEm: r.enviado_em ? String(r.enviado_em) : null,
         motivo: r.motivo ? String(r.motivo) : null,
         recusadaEm: r.reviewed_at ? String(r.reviewed_at) : null,

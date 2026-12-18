@@ -12,6 +12,7 @@ import { verificacaoService, type PedidoVerificacao } from '@/services/api';
 const MOTIVOS_PRONTOS = [
   'O código não aparece na foto ou não dá para ler.',
   'O número no papel é diferente do código pedido. O código muda a cada tentativa.',
+  'O código precisa estar escrito à mão num papel. Não vale mostrar o código na tela do celular.',
   'Na foto não dá para ver que o perfil é do tipo indicado (casal, mulher ou homem). Não precisa mostrar o rosto.',
   'A pessoa da selfie não aparece nas fotos do perfil.',
   'Perfil de casal: as duas pessoas precisam aparecer na foto com o código (o rosto não é obrigatório).',
@@ -30,6 +31,54 @@ const seloDoTipo = (genero: string | null) => {
 const RECUSA_CASAL = 'Perfil de casal: as duas pessoas precisam aparecer juntas na selfie segurando o código. Mande uma nova foto com vocês dois.';
 const RECUSA_ILEGIVEL = 'O papel com o código não aparece ou não dá para ler na foto. Tente de novo com letra grande, caneta escura e boa luz, com o papel inteiro na foto.';
 const RECUSA_CODIGO_DIFERENTE = 'O número no papel é diferente do código pedido. O código muda a cada tentativa: escreva num papel novo o número que aparecer agora na tela.';
+
+// Código na tela do celular em vez do papel (é o que imagem feita por IA costuma imitar).
+const RECUSA_TELA = 'O código precisa estar escrito à mão num papel, segurado por você na foto. Não vale mostrar o código na tela do celular. Gere um código novo e tire a foto na hora.';
+
+const duracao = (min: number) => {
+  const m = Math.abs(min);
+  if (m < 1) return 'menos de 1 min';
+  if (m < 60) return `${Math.round(m)} min`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h`;
+  return `${Math.round(m / 1440)} dias`;
+};
+
+/**
+ * O que o arquivo original da selfie diz (lido no celular antes de comprimir):
+ * câmera, quando foi tirada em relação ao código, programa e marcas de IA.
+ * É pista: quem souber apaga esses dados. Sem dados não prova nada sozinho.
+ */
+function DadosDaFotoDoPedido({ p }: { p: PedidoVerificacao }) {
+  const d = p.dadosDaFoto;
+  const base = 'rounded-full px-2.5 py-0.5 text-xs font-semibold';
+  const vermelho = `${base} bg-red-600 text-white`;
+  const amarelo = `${base} border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300`;
+  const neutro = `${base} border border-border bg-muted/50 text-foreground`;
+  if (!d) return <p className="mt-2 text-[11px] text-muted-foreground">Sem dados do arquivo (pedido enviado antes da atualização de 17/12 ou por versão antiga do app).</p>;
+  const codigoEm = p.codigoEm ? Date.parse(p.codigoEm) : NaN;
+  const depois = (iso: string | null) => (iso && Number.isFinite(codigoEm) ? (Date.parse(iso) - codigoEm) / 60000 : null);
+  const tirada = depois(d.tiradaEm);
+  const salvo = depois(d.arquivoEm);
+  const aparelho = [d.marca, d.modelo && d.marca && d.modelo.toLowerCase().startsWith(d.marca.toLowerCase()) ? d.modelo.slice(d.marca.length).trim() : d.modelo].filter(Boolean).join(' ');
+  const semCamera = !d.marca && !d.modelo && !d.tiradaEm;
+  return (
+    <div className="mt-2 rounded-lg border border-dashed p-2">
+      <p className="mb-1.5 text-[11px] font-semibold text-muted-foreground">Dados do arquivo da foto</p>
+      <div className="flex flex-wrap gap-1.5">
+        {d.marcasIa.length > 0 && <span className={vermelho}>🚨 Marca de imagem feita por IA: {d.marcasIa.join(', ')}</span>}
+        {tirada !== null && tirada < -2 && <span className={vermelho}>⏱️ Foto tirada {duracao(tirada)} ANTES do código</span>}
+        {semCamera && <span className={amarelo}>🚩 Sem dados de câmera (print, imagem baixada ou gerada)</span>}
+        {tirada === null && salvo !== null && salvo < -2 && <span className={amarelo}>📁 Arquivo é de {duracao(salvo)} antes do código</span>}
+        <span className={d.origem === 'camera' ? neutro : amarelo}>{d.origem === 'camera' ? '📷 Tirada pela câmera do app' : '🖼️ Escolhida da galeria'}</span>
+        {aparelho && <span className={neutro}>📱 {aparelho}</span>}
+        {tirada !== null && tirada >= -2 && <span className={neutro}>⏱️ Tirada {duracao(tirada)} depois do código</span>}
+        {d.programa && <span className={neutro}>🛠️ {d.programa}</span>}
+        {d.credencialC2pa && d.marcasIa.length === 0 && <span className={neutro} title="Credencial de conteúdo: câmeras novas também gravam">🔏 Credencial C2PA</span>}
+      </div>
+      {d.nomeArquivo && <p className="mt-1 truncate text-[11px] text-muted-foreground" title={d.nomeArquivo}>Arquivo: {d.nomeArquivo}{d.tipo ? ` · ${d.tipo}` : ''}</p>}
+    </div>
+  );
+}
 
 const dataHora = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
@@ -153,6 +202,7 @@ export default function AdminVerificacoes() {
                 </div>
               </div>
             </div>
+            <DadosDaFotoDoPedido p={p} />
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={ocupado === p.id} onClick={() => void decidir(p, 'aprovar')}>
                 {ocupado === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aprovar verificação'}
@@ -171,6 +221,10 @@ export default function AdminVerificacoes() {
               <Button size="sm" variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-300" disabled={ocupado === p.id}
                 onClick={() => { if (window.confirm(`Recusar ${p.nome}: o número no papel não é ${p.codigo}?`)) void decidir(p, 'recusar', RECUSA_CODIGO_DIFERENTE); }}>
                 🔢 Recusar: código diferente
+              </Button>
+              <Button size="sm" variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-300" disabled={ocupado === p.id}
+                onClick={() => { if (window.confirm(`Recusar ${p.nome}: o código aparece na tela do celular, não num papel?`)) void decidir(p, 'recusar', RECUSA_TELA); }}>
+                📱 Recusar: código na tela, não no papel
               </Button>
               {/* Fake (ex.: homem cadastrado como mulher): corrige o tipo e o pedido continua aqui com o tipo novo. */}
               <MudarTipoDoPerfil userId={p.userId} nome={p.nome} generoAtual={p.genero} onMudou={() => void carregar()} />

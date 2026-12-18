@@ -1,5 +1,6 @@
 import apiClient from '@/utils/apiClient';
 import { compressImageFile, ehFotoHeic } from '@/utils/mediaCompression';
+import type { DadosDaFoto } from '@/utils/dadosDaFoto';
 import { marcarEngajamento } from '@/utils/modoDeUso';
 import axios from 'axios';
 
@@ -1478,7 +1479,7 @@ export type SituacaoVerificacao = {
   genero?: string | null;
   verificada: boolean;
   acessoAte: string | null;
-  pedido: { codigo: string; status: 'aguardando_foto' | 'em_analise' | 'aprovada' | 'recusada' | string; motivo: string | null; enviadoEm: string | null } | null;
+  pedido: { codigo: string; status: 'aguardando_foto' | 'expirado' | 'em_analise' | 'aprovada' | 'recusada' | string; motivo: string | null; enviadoEm: string | null } | null;
 };
 export type PedidoVerificacao = {
   id: string;
@@ -1495,11 +1496,15 @@ export type PedidoVerificacao = {
   selfie: string | null;
   fotosDoPerfil: string[];
   fotosPrivadas?: string[];
+  /** Dados do arquivo original da selfie (câmera, data, marcas de IA). Null em pedidos antigos. */
+  dadosDaFoto?: DadosDaFoto | null;
+  /** Quando o código foi gerado (para comparar com a data da foto). */
+  codigoEm?: string | null;
 };
 export const verificacaoService = {
   situacao: async (): Promise<SituacaoVerificacao> => (await apiClient.get('/verificacao')).data,
   gerarCodigo: async (): Promise<{ codigo: string }> => (await apiClient.post('/verificacao/codigo')).data,
-  enviar: async (mediaId: string) => (await apiClient.post('/verificacao/enviar', { mediaId })).data as { ok: boolean },
+  enviar: async (mediaId: string, dadosDaFoto?: DadosDaFoto) => (await apiClient.post('/verificacao/enviar', { mediaId, dadosDaFoto })).data as { ok: boolean },
   listarPendentes: async (): Promise<{ pedidos: PedidoVerificacao[] }> => (await apiClient.get('/admin/verificacoes')).data,
   listarRecusadas: async (): Promise<{ pedidos: PedidoVerificacao[]; diasGuardada: number }> => (await apiClient.get('/admin/verificacoes/recusadas')).data,
   melhorarMotivo: async (rascunho: string, genero?: string | null): Promise<{ texto: string }> =>
