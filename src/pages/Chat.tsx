@@ -1766,6 +1766,13 @@ export default function Chat() {
                 title="Nenhuma conversa por aqui"
                 description="Quando alguém falar com você, a conversa aparece nesta lista."
               />
+              {/* Conta nova caía aqui sem nada para fazer e ia embora: leva para
+                  quem está online, onde dá para puxar a primeira conversa. */}
+              {conversations.length === 0 && caixa === 'conversas' && !search.trim() && (
+                <Button className="mt-3 w-full" onClick={() => navigate('/search')} data-testid="chat-vazio-buscar">
+                  Ver quem está online agora
+                </Button>
+              )}
             </div>
           ) : null}
           {!isLoadingConversations && (USE_MOCKS ? [] : visibleConversations).map((conversation) => {

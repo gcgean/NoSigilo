@@ -34,7 +34,9 @@ export default function CapaDoPerfil({
           <button
             type="button"
             onClick={onEditar}
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-sm font-medium text-white/90 hover:text-white"
+            // No celular a foto de perfil sobe ~60px sobre a capa e cobria a frase
+            // de baixo: o texto fica no alto da capa, longe da foto.
+            className="absolute inset-0 flex flex-col items-center justify-start gap-1 pt-4 text-sm font-medium text-white/90 hover:text-white sm:justify-center sm:pt-0"
           >
             <ImagePlus className="h-6 w-6" />
             Adicione fotos à sua capa
