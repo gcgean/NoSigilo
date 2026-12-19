@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Coins } from 'lucide-react';
-import { tokenService } from '@/services/api';
+import { authService, tokenService } from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -20,6 +21,7 @@ export default function TokenBadge({ className, semLink = false }: { className?:
   const floatKeyRef = useRef(0);
   const { on, off } = useSocket();
   const { toast } = useToast();
+  const { updateUser } = useAuth();
 
   useEffect(() => {
     let cancelled = false;
@@ -49,6 +51,9 @@ export default function TokenBadge({ className, semLink = false }: { className?:
       }
 
       if (Number(data?.freeDaysGranted || 0) > 0) {
+        // O dia grátis já vale no servidor; recarrega o acesso para destravar
+        // mensagens e perfis sem a pessoa precisar fechar o app (Seuprazer_634, 19/12).
+        authService.getMe().then((me) => { if (me) updateUser(me as any); }).catch(() => {});
         setCelebrate(true);
         window.setTimeout(() => setCelebrate(false), 1700);
         toast({

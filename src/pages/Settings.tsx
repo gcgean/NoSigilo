@@ -72,6 +72,9 @@ export default function Settings() {
   const [myVideos, setMyVideos] = useState<Array<{ id: string; postId: string; url: string }>>([]);
   const [loadingVideos, setLoadingVideos] = useState(true);
   const [deletingVideoId, setDeletingVideoId] = useState<string | null>(null);
+  // Só um vídeo carregado por vez, e só depois do toque: vários <video> abertos
+  // juntos derrubavam a página em celular antigo (Galaxy J2, Android 6).
+  const [videoAberto, setVideoAberto] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isLoadingPushState, setIsLoadingPushState] = useState(true);
   const initialSubTab = (() => {
@@ -1106,7 +1109,19 @@ export default function Settings() {
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {myVideos.map((v) => (
                       <div key={v.id} className="group relative aspect-[9/16] overflow-hidden rounded-xl bg-black">
-                        <video src={v.url} className="h-full w-full object-cover" preload="metadata" playsInline controls />
+                        {videoAberto === v.id ? (
+                          <video src={v.url} className="h-full w-full object-cover" preload="metadata" playsInline controls autoPlay />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setVideoAberto(v.id)}
+                            className="flex h-full w-full flex-col items-center justify-center gap-2 text-white/80"
+                            data-testid="abrir-video-config"
+                          >
+                            <Film className="h-8 w-8" />
+                            <span className="text-xs">Toque para ver</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handleDeleteVideo(v.id)}
