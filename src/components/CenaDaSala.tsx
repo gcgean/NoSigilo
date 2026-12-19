@@ -30,13 +30,23 @@ export default function CenaDaSala({ salaId, foto }: { salaId: string; foto?: Fo
       <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: cenaDaSala(salaId) }} />
       {foto && (
         <>
+          {/* A foto aparece inteira (contain); atrás, a mesma foto bem desfocada
+              cobre as faixas que sobram quando a tela tem outro formato. */}
           <div
             className="pointer-events-none absolute inset-0 -z-10 bg-cover bg-center"
             style={{
               backgroundImage: `url("${resolveServerUrl(foto.url)}")`,
+              opacity: foto.intensidade * 0.6,
+              filter: 'grayscale(1) brightness(.6) blur(18px)',
+              transform: 'scale(1.15)',
+            }}
+          />
+          <div
+            className="pointer-events-none absolute inset-0 -z-10 bg-contain bg-center bg-no-repeat"
+            style={{
+              backgroundImage: `url("${resolveServerUrl(foto.url)}")`,
               opacity: foto.intensidade,
-              filter: 'grayscale(1) contrast(1.15) brightness(.8) blur(1.5px)',
-              transform: 'scale(1.03)',
+              filter: 'grayscale(1) contrast(1.15) brightness(.8) blur(1px)',
             }}
           />
           <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: TINTA_DA_SALA[salaId] ?? TINTA_DA_SALA.salao, mixBlendMode: 'color' }} />

@@ -1396,7 +1396,8 @@ export default function Casa() {
       className={cn('fixed inset-0 z-[9990] flex flex-col overflow-hidden text-white', temaDaSala(estado.sala.id).fundo)}
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      {salaDoFundo && (
+      {/* Sala com foto configurada pelo admin: a foto é o fundo, o 3D não a cobre. */}
+      {salaDoFundo && !estado.sala.fundo && (
         <div className="pointer-events-none absolute inset-0 opacity-45" style={{ zIndex: -5 }} aria-hidden="true">
           <Suspense fallback={null}><FundoDaSala3D sala={salaDoFundo} /></Suspense>
         </div>
