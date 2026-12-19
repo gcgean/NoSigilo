@@ -69,7 +69,7 @@ type Info = {
   cabinesFechadas?: CabineFechada[];
 };
 type DrinkRecebido = { de: { id: string; nome: string; avatar: string | null; cat: Categoria }; drink: string; tokens: number; mensagem?: string };
-type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean };
+type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean; pausada?: boolean };
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string } };
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
@@ -82,7 +82,7 @@ type Jogo = {
 type Estado = {
   sala: { id: string; nome: string; emoji: string; descricao: string; nivel: string; fundo?: FotoDeFundo | null };
   mensagens: Msg[]; presentes: Pessoa[]; espiando: number; jogo: Jogo | null;
-  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean };
+  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null };
   sala_anonima?: boolean;
   midiasVistas: string[];
 };
@@ -513,7 +513,11 @@ export default function Casa() {
       try { jaPerguntou = localStorage.getItem(chavePergunta) === '1'; localStorage.setItem(chavePergunta, '1'); } catch { /* modo restrito */ }
       if (!silencioso && !jaPerguntou && data?.eu?.podeFalar && !data?.eu?.querBrincar) setPerguntaBrincar(salaId);
     } catch (e) {
-      if ((e as any)?.response?.data?.error === 'lotada_homens') {
+      const dados = (e as any)?.response?.data;
+      if (dados?.error === 'suruba_merito' && dados?.titulo) {
+        // 19/12/2026: mostra quanto falta (em 18/12, 112 solteiros barrados e nenhum entrou depois).
+        if (!silencioso) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
+      } else if (dados?.error === 'lotada_homens') {
         if (!silencioso) toast({ title: 'Cota de homens cheia nesta sala', description: 'Toque em "Entrar na fila" e a gente te chama quando abrir vaga.' });
       } else if (!silencioso) toast({ title: erroDe(e, 'Não foi possível entrar agora.'), variant: 'destructive' });
       setEstado(null);
@@ -1023,6 +1027,18 @@ export default function Casa() {
     setEstado({ ...estado, eu: { ...estado.eu, querBrincar: quer } });
     try { await apiClient.post(`/casa/${salaAtual}/brincar`, { quer }); } catch { /* volta no próximo estado */ }
   };
+  // 19/12/2026: mulher pausa as abordagens de homens por 15 min (em 18/12 7 de 10 saíram em até 13 min).
+  const alternarPausa = async () => {
+    if (!salaAtual || !estado) return;
+    const ligar = !(estado.eu.pausaAte && estado.eu.pausaAte > Date.now());
+    try {
+      const { data } = await apiClient.post(`/casa/${salaAtual}/pausar-abordagens`, { ligar });
+      setEstado((e) => e ? { ...e, eu: { ...e.eu, pausaAte: data?.pausaAte ?? null } } : e);
+      toast(ligar
+        ? { title: '🤫 Abordagens pausadas por 15 min', description: 'Os homens não conseguem te marcar, olhar, mandar drink nem chamar pra cabine. Casais e mulheres continuam podendo.' }
+        : { title: 'Você voltou a receber abordagens 😈' });
+    } catch (e) { toast({ title: erroDe(e, 'Não foi possível agora.'), variant: 'destructive' }); }
+  };
   const escolherPulseira = async (cor: Pulseira) => {
     setEscolhendoPulseira(false);
     try { localStorage.setItem(chavePulseira(), cor); } catch { /* sem storage */ }
@@ -1490,6 +1506,21 @@ export default function Casa() {
             {corDaPulseira(estado.eu.pulseira)?.emoji ?? '⚪'}
           </button>
         )}
+        {estado.eu.podePausar && (() => {
+          const pausada = !!estado.eu.pausaAte && estado.eu.pausaAte > Date.now();
+          return (
+            <button
+              type="button"
+              onClick={() => void alternarPausa()}
+              className={cn('rounded-full border px-2 py-1.5 text-xs', pausada ? 'border-amber-300 bg-amber-500/25 text-amber-100' : 'border-white/20')}
+              aria-label={pausada ? 'Voltar a receber abordagens' : 'Pausar abordagens de homens por 15 minutos'}
+              title={pausada ? 'Abordagens pausadas: toque para voltar a receber' : 'Pausar abordagens de homens (15 min)'}
+              data-testid="pausar-abordagens"
+            >
+              {pausada ? '🤫 Pausada' : '🤫 Pausar'}
+            </button>
+          );
+        })()}
         </div>
         {estado.eu.podeFalar && estado.eu.pulseira !== 'vermelha' && (
           <button
@@ -1514,7 +1545,7 @@ export default function Casa() {
           <button key={p.id} type="button" onClick={() => setPessoaAberta(p)} className={cn('flex w-14 shrink-0 flex-col items-center gap-1', p.ausente && 'opacity-45 grayscale')} title={p.ausente ? `${p.nome} saiu um pouquinho e volta já` : undefined}>
             <div className="relative">
               <Avatar p={p} tamanho="h-11 w-11" comStory={comStoryNovo.has(p.id)} />
-              {p.ausente ? <span className="absolute -bottom-1 -right-1 text-xs">💤</span> : p.querBrincar && <span className="absolute -bottom-1 -right-1 text-xs">🔥</span>}
+              {p.ausente ? <span className="absolute -bottom-1 -right-1 text-xs">💤</span> : p.pausada ? <span className="absolute -bottom-1 -right-1 text-xs" title="Pausou as abordagens por uns minutos">🤫</span> : p.querBrincar && <span className="absolute -bottom-1 -right-1 text-xs">🔥</span>}
               {p.rei && <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-sm">👑</span>}
               {/* O servidor só manda a cidade de quem é do mesmo estado: 📍 = perto de você. */}
               {p.cidade && !p.ausente && p.id !== estado.eu.idPublico && <span className="absolute -right-1 -top-1 rounded-full bg-emerald-600 px-1 text-[9px] leading-4 ring-2 ring-zinc-950" title="Do mesmo estado que você">📍</span>}

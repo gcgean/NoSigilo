@@ -310,6 +310,21 @@ const FOGO_MAX_CONVITES = 300;
 // Suruba: o solteiro precisa de pontos na noite ou de curtidas de casais/mulheres.
 const SURUBA_MIN_PONTOS = 10;
 const SURUBA_MIN_CURTIDAS = 2;
+/** Proteção das mulheres: quantos homens diferentes podem abordar a mesma mulher na janela. */
+const ABORDAGENS_MAX_HOMENS = 3;
+const ABORDAGENS_JANELA_MS = 5 * 60_000;
+const PAUSA_ABORDAGENS_MS = 15 * 60_000;
+
+/** Recusa da Suruba com o progresso do solteiro (19/12/2026). */
+export function textoDaSuruba(pontos: number, curtidas: number, agora: string | null) {
+  const faltamPontos = Math.max(0, SURUBA_MIN_PONTOS - pontos);
+  const faltamCurtidas = Math.max(0, SURUBA_MIN_CURTIDAS - curtidas);
+  const jeitos = 'Ative "Quero brincar" 🔥 e cumpra um desafio da Lola (foto = 10 pontos, primeiro no Relâmpago = 15)';
+  return {
+    titulo: `🔒 Suruba: você tem ${pontos} de ${SURUBA_MIN_PONTOS} pontos e ${curtidas} de ${SURUBA_MIN_CURTIDAS} curtidas de casais/mulheres`,
+    dica: `${agora ? `${agora} ` : ''}Faltam ${faltamPontos} ponto${faltamPontos === 1 ? '' : 's'} ou ${faltamCurtidas} curtida${faltamCurtidas === 1 ? '' : 's'}. ${jeitos}, ou peça pra um casal te chamar 😈`,
+  };
+}
 // Cabine fechada entra na lista da entrada se teve conversa nos últimos 10 min.
 const CABINE_CONVERSANDO_MS = 10 * 60_000;
 const INTERVALO_JOGO_MS = () => (7 + Math.random() * 4) * 60_000;
@@ -1297,13 +1312,55 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
   const ehRei = (userId: string) => !!chaveDaNoite && reisDaNoite.get(userId) === chaveDaNoite;
   // Cidade só aparece para quem é do mesmo estado (igual ao chat) e nunca no Glory Hole.
   const ufDeQuemVe = new Map<string, string | null>();
-  const resumoPresentes = (sala: Sala, quemVe?: string) => {
+
+  // Proteção das mulheres (19/12/2026): em 18/12 só 10 mulheres entraram e 7
+  // saíram em até 13 min; duas foram abordadas 8 e 11 vezes em 3–4 min. Homem
+  // aborda mulher (marcar/responder no chat, olhar, bater, drink, cabine) no
+  // máximo em 3 homens diferentes a cada 5 min, e ela pode pausar os homens.
+  const pausaDeAbordagens = new Map<string, number>(); // mulher -> até quando
+  const abordagensRecentes = new Map<string, Map<string, number>>(); // mulher -> homem -> quando
+  const pausaAtiva = (userId: string) => {
+    const ate = pausaDeAbordagens.get(userId) ?? 0;
+    if (ate > Date.now()) return ate;
+    if (ate) pausaDeAbordagens.delete(userId);
+    return null;
+  };
+  const presenteNaCasa = (userId: string) => {
+    for (const s of salas.values()) { const x = s.presentes.get(userId); if (x) return x; }
+    return null;
+  };
+  /** Só limita homem abordando mulher. Devolve o motivo da recusa ou null. */
+  const abordagemRecusada = (de: string, para: string, agora = Date.now()) => {
+    if (de === para) return null;
+    const alvo = presenteNaCasa(para);
+    const autor = presenteNaCasa(de);
+    if (!alvo || alvo.cat !== 'mulher' || !autor || autor.cat !== 'homem') return null;
+    if (pausaAtiva(para)) return { error: 'abordagens_pausadas', message: 'Ela pausou as abordagens por uns minutos 🤫 Curte o clima da sala e tenta de novo daqui a pouco.' };
+    const recentes = abordagensRecentes.get(para) ?? new Map<string, number>();
+    for (const [homem, quando] of recentes) if (agora - quando > ABORDAGENS_JANELA_MS) recentes.delete(homem);
+    if (!recentes.has(de) && recentes.size >= ABORDAGENS_MAX_HOMENS) {
+      return { error: 'abordagens_lotadas', message: 'Ela está recebendo muitas abordagens agora 😅 Dá um tempinho e tenta de novo em alguns minutos.' };
+    }
+    recentes.set(de, agora);
+    abordagensRecentes.set(para, recentes);
+    return null;
+  };
+  const abordagemPermitida = (res: express.Response, de: string, para: string) => {
+    const recusa = abordagemRecusada(de, para);
+    if (!recusa) return true;
+    // 409 e não 429: o envio de mensagem repete sozinho em 429.
+    res.status(409).json(recusa);
+    return false;
+  };
+
+  const resumoPresentes =(sala: Sala, quemVe?: string) => {
     const ufVe = quemVe ? ufDeQuemVe.get(quemVe) ?? null : null;
     return {
       sala: sala.id,
       presentes: [...sala.presentes.values()].filter((p) => p.podeFalar).map((p) => ({
         id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, querBrincar: p.querBrincar, rei: ehRei(p.id), pulseira: p.pulseira,
         ...(p.semSinal ? { ausente: true } : {}),
+        ...(pausaAtiva(p.id) ? { pausada: true } : {}),
         cidade: !sala.anonima && ufVe && p.uf === ufVe && p.cidade ? p.cidade : null,
       })),
       espiando: sala.espiando.size + [...sala.presentes.values()].filter((p) => !p.podeFalar).length,
@@ -2601,8 +2658,13 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         [noite.chave],
       )) as any[];
       const tf = await temaDaFesta(noite.chave, noite.tema);
+      // 19/12/2026: com o número ao vivo ("já tem 23 pessoas lá dentro"), que chama mais que "começou".
+      const agoraNaCasa = naCasaAgora();
+      const corpoAbriu = agoraNaCasa >= 5
+        ? `A ${tf.nome} começou e já tem ${agoraNaCasa} pessoas lá dentro agora 🔥 Seu lugar está reservado, entra!`
+        : `A ${tf.nome} começou agora e o seu lugar está reservado. Entra enquanto a sala enche 😈`;
       for (const r of naoEntraram) {
-        await deps.push(String(r.user_id), { title: '🚪 A Casa já abriu!', body: `A ${tf.nome} começou agora e o seu lugar está reservado. Entra enquanto a sala enche 😈`, url: '/casa', tag: 'casa-abriu' }).catch(() => {});
+        await deps.push(String(r.user_id), { title: '🚪 A Casa já abriu!', body: corpoAbriu, url: '/casa', tag: 'casa-abriu' }).catch(() => {});
         await new Promise((res) => setTimeout(res, 60));
       }
       console.log(`[casa] aviso "já abriu" para ${naoEntraram.length} reserva(s)`);
@@ -2617,7 +2679,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       [noite.chave],
     )) as any[];
     const corpo = pessoas >= 5
-      ? `Várias pessoas lá dentro${nCabines > 0 ? ' e cabines rolando' : ''} 🔥 Seu lugar está te esperando, entra!`
+      ? `Já tem ${pessoas} pessoas lá dentro${nCabines > 0 ? ` e ${nCabines} cabine${nCabines === 1 ? '' : 's'} rolando` : ''} 🔥 Seu lugar está te esperando, entra!`
       : 'A Lola já está puxando as brincadeiras 🔥 Seu lugar está te esperando, entra!';
     // A maioria de quem reserva não tem notificação no celular ligada (31/10: 34 de 190):
     // o recado no chat e no sino alcança quem abrir o site.
@@ -2628,7 +2690,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       await deps.push(id, { title: '🔥 A Casa está pegando fogo', body: corpo, url: '/casa', tag: 'casa-20min' }).catch(() => {});
       if (deps.recadoDaLola && !naoQuerem.has(id)) {
         await deps.recadoDaLola(id, {
-          texto: `A ${t.nome} já começou e seu lugar está guardado até ${HORA_DE_FECHAR[noite.tema]}h 🔥 Vem pra Casa:`,
+          texto: `A ${t.nome} já começou${pessoas >= 5 ? ` e tem ${pessoas} pessoas lá dentro agora` : ''}. Seu lugar está guardado até ${HORA_DE_FECHAR[noite.tema]}h 🔥 Vem pra Casa:`,
           titulo: '🔥 Seu lugar n\'A Casa está guardado', descricao: `A ${t.nome} já começou. Entra!`, url: '/casa',
         }).catch(() => false);
       }
@@ -2961,17 +3023,28 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const convitesDeSala = new Map<string, { sala: SalaId; ate: number }>();
   // Suruba: solteiro entra se animou a noite (pontos no ranking) ou se casais e mulheres
   // curtiram o perfil dele nas últimas 24 h (contando pessoas diferentes).
-  const solteiroMereceSuruba = async (userId: string) => {
-    const pontos = (await db.queryOne('SELECT COALESCE(SUM(pontos), 0) AS n FROM casa_pontos WHERE noite = ? AND user_id = ?', [chaveDaNoite, userId])) as any;
-    if (Number(pontos?.n || 0) >= SURUBA_MIN_PONTOS) return true;
-    const curtidas = (await db.queryOne(
+  // 19/12/2026: em 18/12 a Suruba barrou 112 solteiros (306 tentativas) e nenhum
+  // entrou depois: a recusa não dizia o quanto faltava. Agora devolve o progresso.
+  const progressoNaSuruba = async (userId: string) => {
+    const pontos = Number(((await db.queryOne('SELECT COALESCE(SUM(pontos), 0) AS n FROM casa_pontos WHERE noite = ? AND user_id = ?', [chaveDaNoite, userId])) as any)?.n || 0);
+    const curtidas = Number(((await db.queryOne(
       `SELECT COUNT(DISTINCT l.user_id) AS n FROM likes l JOIN users u ON u.id = l.user_id
         WHERE l.target_type = 'user' AND l.target_id = ? AND l.created_at >= ?
           AND (LOWER(u.gender) LIKE 'casal%' OR LOWER(u.gender) LIKE 'mulher%')`,
       [userId, new Date(Date.now() - 24 * 3_600_000).toISOString()],
-    )) as any;
-    return Number(curtidas?.n || 0) >= SURUBA_MIN_CURTIDAS;
+    )) as any)?.n || 0);
+    return { pontos, curtidas, merece: pontos >= SURUBA_MIN_PONTOS || curtidas >= SURUBA_MIN_CURTIDAS };
   };
+  /** Brincadeira rolando agora em que um solteiro pode ganhar pontos (fora da Suruba). */
+  const jogoQueDaPontosAgora = () => {
+    for (const s of salas.values()) {
+      const j = s.jogo;
+      if (s.id === 'glory' || !j || j.fimEm < Date.now()) continue;
+      if (j.tipo === 'relampago' && j.quem === 'todos') return `Agora mesmo tem um ⚡ Relâmpago no ${s.nome}: cumpre e já ganha pontos!`;
+    }
+    return null;
+  };
+  const dicaDaSuruba = (pontos: number, curtidas: number) => textoDaSuruba(pontos, curtidas, jogoQueDaPontosAgora());
 
   // Mulher entra grátis com tudo liberado (é quem segura a sala); o resto precisa assinar.
   const podeFalarNaCasa = async (userId: string, cat: Categoria | undefined) => cat === 'mulher' || (await deps.temPremium(userId));
@@ -3148,7 +3221,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     presentes: resumoPresentes(sala, userId).presentes,
     espiando: resumoPresentes(sala, userId).espiando,
     jogo: jogoPublico(sala.jogo, userId),
-    eu: { podeFalar: !!p?.podeFalar, querBrincar: !!p?.querBrincar, espiando: !p, pulseira: p?.pulseira ?? null, idPublico: p?.idPublico ?? null, revelado: !!p && p.nome === p.nomeReal, primeiraNoite: p?.podeFalar ? await ehPrimeiraNoite(userId) : false },
+    eu: { podeFalar: !!p?.podeFalar, querBrincar: !!p?.querBrincar, espiando: !p, pulseira: p?.pulseira ?? null, idPublico: p?.idPublico ?? null, revelado: !!p && p.nome === p.nomeReal, primeiraNoite: p?.podeFalar ? await ehPrimeiraNoite(userId) : false,
+      podePausar: p?.cat === 'mulher', pausaAte: pausaAtiva(userId) },
     sala_anonima: sala.anonima,
   });
 
@@ -3190,8 +3264,14 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (sala.id === 'glory' && perfil.cat === 'homem' && !perfil.admin && !sala.presentes.has(userId)) {
       const convite = convitesDeSala.get(userId);
       const chamado = !!convite && convite.sala === sala.id && convite.ate > Date.now();
-      if (!chamado && !(await solteiroMereceSuruba(userId))) {
-        res.status(403).json({ error: 'suruba_merito', message: `A Suruba é para casais, mulheres e os solteiros que mais animaram a noite. Faça ${SURUBA_MIN_PONTOS} pontos nas brincadeiras, receba curtidas de ${SURUBA_MIN_CURTIDAS} casais ou mulheres hoje ou peça pra um casal te chamar 😈` });
+      const progresso = chamado ? null : await progressoNaSuruba(userId);
+      if (progresso && !progresso.merece) {
+        const { titulo, dica } = dicaDaSuruba(progresso.pontos, progresso.curtidas);
+        res.status(403).json({
+          error: 'suruba_merito', titulo, dica,
+          pontos: progresso.pontos, minPontos: SURUBA_MIN_PONTOS, curtidas: progresso.curtidas, minCurtidas: SURUBA_MIN_CURTIDAS,
+          message: `A Suruba é para casais, mulheres e os solteiros que mais animaram a noite. ${titulo.replace('🔒 Suruba: v', 'V')}. ${dica}`,
+        });
         return;
       }
     }
@@ -3695,6 +3775,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (autorRespondido) contatos.add(autorRespondido.id);
     contatos.delete(p.id);
     for (const alvoId of contatos) if (!(await contatoPermitido(res, p.id, alvoId))) return;
+    for (const alvoId of contatos) if (!abordagemPermitida(res, p.id, alvoId)) return;
     for (const alvoId of contatos) await registrarIniciativa(p.id, alvoId);
     const publicada = publicarMsg(sala, { tipo: 'pessoa', autor: { id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat }, texto, ...(resposta ? { resposta } : {}) });
     moderarDepois(p.nome, texto, sala.nome, contextoDe(sala.mensagens, publicada.id));
@@ -3893,6 +3974,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (minhas.some((x) => x.para === alvo.id)) { res.status(409).json({ error: 'repetida', message: 'Você já tem um desafio esperando essa pessoa.' }); return; }
     if (await bloqueados(userId, alvo.id)) { res.status(404).json({ error: 'fora_da_sala' }); return; }
     if (!(await contatoPermitido(res, userId, alvo.id))) return;
+    if (!abordagemPermitida(res, userId, alvo.id)) return;
     const id = randomUUID();
     const pago = await deps.debitar(userId, tokens, 'casa_desafio_reservado', `casa-proposta-${id}`);
     if (!pago) { res.status(402).json({ error: 'insufficient_tokens', message: `Você não tem ${tokens} tokens.` }); return; }
@@ -4219,9 +4301,25 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (Date.now() - ultimo < 3 * 60_000) { res.status(429).json({ error: 'devagar', message: 'Espere um pouco antes de bater de novo 😏' }); return; }
     if (await bloqueados(userId, alvo.id)) { res.status(404).json({ error: 'fora_da_sala' }); return; }
     if (!(await contatoPermitido(res, userId, alvo.id))) return;
+    if (!abordagemPermitida(res, userId, alvo.id)) return;
     p.olhares.set(`bater:${alvo.id}`, Date.now());
     emitirPara(alvo.id, 'casa.batida', { de: { id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat } });
     res.json({ ok: true });
+  });
+
+  // Mulher pausa as abordagens de homens por 15 min (ou volta a receber). Discreto:
+  // a sala não é avisada, só aparece 🤫 ao lado do nome dela.
+  app.post('/api/casa/:sala/pausar-abordagens', deps.requireAuth, async (req, res) => {
+    const sala = salaDe(req);
+    const userId = userDe(req);
+    const p = sala?.presentes.get(userId);
+    if (!sala || !p) { res.status(404).json({ error: 'fora_da_sala' }); return; }
+    if (p.cat !== 'mulher') { res.status(403).json({ error: 'so_mulher', message: 'A pausa de abordagens é para as mulheres da Casa.' }); return; }
+    const ligar = (req.body as any)?.ligar !== false;
+    if (ligar) pausaDeAbordagens.set(userId, Date.now() + PAUSA_ABORDAGENS_MS);
+    else pausaDeAbordagens.delete(userId);
+    for (const s of salas.values()) if (s.presentes.has(userId)) avisarPresentes(s);
+    res.json({ ok: true, pausaAte: pausaAtiva(userId) });
   });
 
   // Pulseira da noite.
@@ -4277,6 +4375,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (Date.now() - ultimo < 10 * 60_000) { res.json({ ok: true, repetido: true }); return; }
     if (await bloqueados(userId, paraId)) { res.status(404).json({ error: 'fora_da_sala' }); return; }
     if (!(await contatoPermitido(res, userId, paraId))) return;
+    if (!abordagemPermitida(res, userId, paraId)) return;
     p.olhares.set(paraId, Date.now());
     const devolveu = (alvo.olhares.get(userId) ?? 0) > Date.now() - 20 * 60_000;
     if (devolveu) {
@@ -4309,6 +4408,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     }
     if (await bloqueados(userId, paraId)) { res.status(404).json({ error: 'fora_da_sala' }); return; }
     if (!(await contatoPermitido(res, userId, paraId))) return;
+    if (!abordagemPermitida(res, userId, paraId)) return;
     const pagou = await deps.transferirTokens(userId, paraId, drink.tokens, `casa-drink-${randomUUID()}`);
     if (!pagou) { res.status(402).json({ error: 'insufficient_tokens', message: `${drink.nome[0].toUpperCase()}${drink.nome.slice(1)} custa ${drink.tokens} tokens.` }); return; }
     publicarMsg(sala, {
@@ -4350,6 +4450,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (Date.now() - p.ultimoConvite < 45_000) { res.status(429).json({ error: 'devagar', message: 'Espere um pouquinho antes de chamar de novo.' }); return; }
     if (await bloqueados(userId, paraId)) { res.status(404).json({ error: 'fora_da_sala', message: 'Essa pessoa não está disponível.' }); return; }
     if (!(await contatoPermitido(res, userId, paraId))) return;
+    if (!abordagemPermitida(res, userId, paraId)) return;
     p.ultimoConvite = Date.now();
     const id = randomUUID();
     await registrarIniciativa(userId, paraId);
@@ -5427,6 +5528,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (c.membros.size >= MAX_NA_CABINE) { res.status(409).json({ error: 'lotada', message: 'A cabine está cheia.' }); return; }
     for (const id of c.membros.keys()) if (await bloqueados(alvo.id, id)) { res.status(404).json({ error: 'fora' }); return; }
     for (const id of c.membros.keys()) if (!(await contatoPermitido(res, id, alvo.id))) return;
+    if (!abordagemPermitida(res, userId, alvo.id)) return;
     const existente = c.entradas.get(alvo.id);
     const e: Entrada = existente ?? { tipo: 'convite', pessoa: membroDe(alvo), aprovados: new Set(), convidadoAceitou: false, criadoEm: Date.now() };
     if (quemDecide(c).includes(userId)) e.aprovados.add(userId);
