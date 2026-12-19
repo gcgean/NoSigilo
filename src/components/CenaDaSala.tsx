@@ -16,6 +16,9 @@ const TINTA_DA_SALA: Record<string, string> = {
   salao: '#a855f7', casais: '#f43f5e', quarto: '#dc2626', cuckold: '#d97706', glory: '#b91c1c',
 };
 
+// Esmaece as quatro bordas da foto para ela se fundir ao fundo desfocado.
+const MASCARA_DAS_BORDAS = 'linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent), linear-gradient(to right, transparent, #000 12%, #000 88%, transparent)';
+
 export type FotoDeFundo = { url: string; intensidade: number };
 
 /**
@@ -30,25 +33,35 @@ export default function CenaDaSala({ salaId, foto }: { salaId: string; foto?: Fo
       <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: cenaDaSala(salaId) }} />
       {foto && (
         <>
-          {/* A foto aparece inteira (contain); atrás, a mesma foto bem desfocada
-              cobre as faixas que sobram quando a tela tem outro formato. */}
+          {/* A foto aparece inteira; atrás, a mesma foto bem desfocada cobre a tela
+              toda. A foto inteira tem as bordas esmaecidas (máscara no próprio <img>,
+              que tem o tamanho da foto), senão vira uma faixa com corte reto no
+              celular em pé (18/12/2026). */}
           <div
             className="pointer-events-none absolute inset-0 -z-10 bg-cover bg-center"
             style={{
               backgroundImage: `url("${resolveServerUrl(foto.url)}")`,
-              opacity: foto.intensidade * 0.6,
-              filter: 'grayscale(1) brightness(.6) blur(18px)',
+              opacity: foto.intensidade,
+              filter: 'grayscale(1) brightness(.7) blur(14px)',
               transform: 'scale(1.15)',
             }}
           />
-          <div
-            className="pointer-events-none absolute inset-0 -z-10 bg-contain bg-center bg-no-repeat"
-            style={{
-              backgroundImage: `url("${resolveServerUrl(foto.url)}")`,
-              opacity: foto.intensidade,
-              filter: 'grayscale(1) contrast(1.15) brightness(.8) blur(1px)',
-            }}
-          />
+          <div className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center">
+            <img
+              src={resolveServerUrl(foto.url)}
+              alt=""
+              draggable={false}
+              className="max-h-full max-w-full"
+              style={{
+                opacity: foto.intensidade,
+                filter: 'grayscale(1) contrast(1.15) brightness(.8) blur(1px)',
+                WebkitMaskImage: MASCARA_DAS_BORDAS,
+                maskImage: MASCARA_DAS_BORDAS,
+                WebkitMaskComposite: 'source-in',
+                maskComposite: 'intersect',
+              }}
+            />
+          </div>
           <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: TINTA_DA_SALA[salaId] ?? TINTA_DA_SALA.salao, mixBlendMode: 'color' }} />
           <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-black/50 via-black/10 to-black/60" />
         </>
