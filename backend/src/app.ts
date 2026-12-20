@@ -27162,6 +27162,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
   };
 
+  const conversaEsperandoResposta = async (userId: string) => {
+    const handoff = (await queryOne(db, 'SELECT value FROM system_settings WHERE key = ?', [`support_handoff:${userId}`])) as any;
+    if (String(handoff?.value || '').trim()) return true;
+    const ultima = (await queryOne(
+      db,
+      'SELECT sender_type, created_at FROM promoter_support_messages WHERE promoter_user_id = ? AND COALESCE(automatica, 0) = 0 ORDER BY created_at DESC LIMIT 1',
+      [userId]
+    )) as any;
+    return String(ultima?.sender_type || '') === 'promoter' && Date.now() - new Date(String(ultima.created_at)).getTime() < 3_600_000;
+  };
+
   // 2) Boas-vindas da Lola: dias 1, 3 e 7 depois de virar promotor.
   const enviarBoasVindasPromotores = async () => {
     try {
@@ -27179,6 +27190,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         // Só a próxima etapa que já venceu (uma por rodada, nunca duas no mesmo dia).
         const etapa = DIAS_DAS_BOAS_VINDAS.findIndex((_, i) => !feitas.has(i));
         if (etapa < 0 || Date.now() < ativadoMs + DIAS_DAS_BOAS_VINDAS[etapa] * 86_400_000) continue;
+        // 20/12/2026 (Gean): pediu atendente, perguntou algo e as boas-vindas
+        // chegaram por cima, parecendo resposta; a pergunta ficou 10h parada.
+        // Com atendente chamado ou pergunta da última hora sem resposta, espera
+        // (a etapa não é marcada, então sai na rodada seguinte à resposta).
+        if (await conversaEsperandoResposta(userId)) continue;
         // 05/12/2026: promotor que ainda não gerou link recebia "gere o seu link em
         // nosigilo.net/promoter" no lugar do link (e o mesmo endereço para A Casa).
         // Agora o link é criado aqui, igual ao botão do painel.

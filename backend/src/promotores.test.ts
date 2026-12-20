@@ -276,6 +276,25 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
     expect(depois).toHaveLength(2);
     expect(depois[1].message).toContain('story hoje');
   });
+
+  it('boas-vindas esperam quando a pessoa chamou atendente ou tem pergunta sem resposta', async () => {
+    const novo = await criar('Esperando');
+    await virarPromotor(novo.id, new Date(Date.now() - 60_000).toISOString());
+    const agora = new Date().toISOString();
+    await run(db, "INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES (?, ?, 'promoter', ?, 'Como ganho mais?', ?)", [`m-${novo.id}`, novo.id, novo.id, agora]);
+    await run(db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)', [`support_handoff:${novo.id}`, agora, agora]);
+    await db.persist();
+    const automaticas = async () => ((await queryAll(db, 'SELECT message FROM promoter_support_messages WHERE promoter_user_id = ? AND automatica = 1', [novo.id])) as any[]).length;
+
+    await tarefas().enviarBoasVindasPromotores();
+    expect(await automaticas()).toBe(0);
+
+    // Atendente respondeu e encerrou: agora as boas-vindas saem.
+    await run(db, 'UPDATE system_settings SET value = ? WHERE key = ?', ['', `support_handoff:${novo.id}`]);
+    await run(db, "INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES (?, ?, 'admin', 'equipe', 'Respondido', ?)", [`r-${novo.id}`, novo.id, new Date(Date.now() + 1000).toISOString()]);
+    await tarefas().enviarBoasVindasPromotores();
+    expect(await automaticas()).toBe(1);
+  });
 });
 
 describe('e-mails dos promotores (textos)', () => {
