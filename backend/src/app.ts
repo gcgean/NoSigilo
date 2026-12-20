@@ -3293,12 +3293,16 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
     // (último caractere par = sexta, ímpar = sábado): cada pessoa recebe 1 por
     // semana. Portugal fica de fora (o horário é o de Brasília). Quem recebeu
     // outro e-mail de reengajamento nas últimas 48 h também fica para a outra semana.
-    // Domingo (pedido do dono, 10/12/2026): todos os sumidos há mais de 7 dias que
+    // Domingo (pedido do dono, 10/12/2026; limite de 30 dias desde 19/12): os sumidos há 7 a 30 dias que
     // tiveram movimento real no perfil desde a última visita; quem recebeu este
     // e-mail nos últimos 13 dias fica para o próximo domingo (a lista gira).
     const ha7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const ha48h = new Date(Date.now() - 2 * 86_400_000).toISOString();
     const ha13d = new Date(Date.now() - 13 * 86_400_000).toISOString();
+    // 19/12/2026 (pedido do dono): domingo só para quem sumiu há 7 a 30 dias. No envio
+    // de 13/12 voltaram em 48 h 2,2% dos de 7–14 dias e 0,9% dos de 15–29, contra
+    // 0,6% ou menos dos mais antigos (que só gastavam cota e arriscavam spam).
+    const ha30d = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const ehSabado = br.getUTCDay() === 6;
     const vistoEm = db.mode === 'pg'
       ? `TO_CHAR(u.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
@@ -3318,10 +3322,10 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
        WHERE u.email IS NOT NULL AND u.email != '' AND u.email NOT LIKE '%@nosigilo.internal'
          AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
          AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'
-         AND ${ehDomingo ? 'u.last_seen_at IS NOT NULL AND u.last_seen_at < ?' : '(u.last_seen_at IS NULL OR u.last_seen_at < ?)'}
+         AND ${ehDomingo ? 'u.last_seen_at IS NOT NULL AND u.last_seen_at < ? AND u.last_seen_at >= ?' : '(u.last_seen_at IS NULL OR u.last_seen_at < ?)'}
          AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
          AND ${filtroEnvios}`,
-      [ha7d, ehDomingo ? ha13d : ha48h]
+      ehDomingo ? [ha7d, ha30d, ha13d] : [ha7d, ha48h]
     )) as any[];
     const users = ehDomingo
       ? todos.filter((u: any) => Number(u.visitas || 0) + Number(u.curtidas || 0) + Number(u.mensagens || 0) > 0)
@@ -3639,7 +3643,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)
-  console.log("[weekend-engagement] agendador ativo (sex/sáb 20h BRT: convite d'A Casa; dom 20h: perfil bombando — quem sumiu há mais de 7 dias)");
+  console.log("[weekend-engagement] agendador ativo (sex/sáb 20h BRT: convite d'A Casa; dom 20h: perfil bombando — quem sumiu há 7 a 30 dias)");
 }
 
 // ─── Agendador: resumo diário pro admin no Telegram (todo dia às 8h, BRT) ──────
