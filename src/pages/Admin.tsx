@@ -3291,6 +3291,41 @@ export default function Admin() {
                 </div>
               )}
 
+              {/* Por que não assinaram: cada homem conta numa etapa só, a mais longe
+                  que alcançou (backend/src/ondeParou.ts · docs/por-que-nao-assinaram.md). */}
+              {menConv?.porQueNaoAssinaram && menConv.porQueNaoAssinaram.naoAssinaram > 0 && (
+                <div className="mt-4 rounded-xl border border-border/50 bg-secondary/20 p-4" data-testid="por-que-nao-assinaram">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-amber-500">Por que não assinaram</p>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    Dos {menConv.porQueNaoAssinaram.naoAssinaram} homens que não assinaram, onde cada um parou (cada um conta uma vez, na etapa mais longe)
+                  </p>
+                  <div className="space-y-2">
+                    {menConv.porQueNaoAssinaram.etapas.map((e) => (
+                      <div key={e.key} className="text-xs">
+                        <div className="flex items-center gap-3">
+                          <span className="w-56 shrink-0 text-foreground">{e.label}</span>
+                          <div className="relative h-4 flex-1 overflow-hidden rounded-full bg-background/50">
+                            <div className="h-full rounded-full bg-amber-500/70" style={{ width: `${Math.min(100, e.pct ?? 0)}%` }} />
+                          </div>
+                          <span className="w-20 shrink-0 text-right font-semibold text-foreground">{e.qtd} · {e.pct ?? 0}%</span>
+                        </div>
+                        <p className="mt-0.5 pl-0 text-[11px] text-muted-foreground sm:pl-[14.75rem]">→ {e.acao}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {menConv.porQueNaoAssinaram.telasDoCadeado.length > 0 && (
+                    <p className="mt-3 text-[11px] text-muted-foreground">
+                      Onde viram o cadeado: {menConv.porQueNaoAssinaram.telasDoCadeado.map((t) => `${t.tela} (${t.qtd})`).join(' · ')}
+                    </p>
+                  )}
+                  {menConv.porQueNaoAssinaram.lembretePix.enviados > 0 && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Lembrete do Pix: {menConv.porQueNaoAssinaram.lembretePix.enviados} enviados · {menConv.porQueNaoAssinaram.lembretePix.pagaramDepois} pagaram depois
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Jornada: até onde os que NÃO assinaram chegam antes de sair */}
               {menConv && menConv.jornada && menConv.jornada.base > 0 && (
                 <div className="mt-4 rounded-xl border border-border/50 bg-secondary/20 p-4">

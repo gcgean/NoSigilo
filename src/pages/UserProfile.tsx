@@ -35,7 +35,8 @@ import FollowListDialog, { type TipoDeLista } from '@/components/FollowListDialo
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { hasPremiumAccess } from '@/utils/premium';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
-import SeloAtividade from '@/components/SeloAtividade';
+import SeloAtividade, { faixaDeAtividade } from '@/components/SeloAtividade';
+import { registrarFunil } from '@/utils/funil';
 import CapaDoPerfil from '@/components/CapaDoPerfil';
 import MuralDoPerfil from '@/components/MuralDoPerfil';
 import {
@@ -508,6 +509,50 @@ function PhotoItem({
   );
 }
 
+/**
+ * Cadeado do perfil, versão do teste A/B (20/12/2026): no lugar da lista
+ * genérica de vantagens, o que AQUELE perfil tem. As fotos saem borradas do
+ * servidor (/api/public/amostra-foto), nunca o arquivo original.
+ */
+function TemNestePerfil({ profile }: { profile: any }) {
+  const fotos = Number(profile?.publicPhotosCount || 0) + Number(profile?.privatePhotosCount || 0);
+  const videos = Number(profile?.videosCount || 0);
+  const miniaturas: string[] = Array.isArray(profile?.amostraFotos) ? profile.amostraFotos.slice(0, 3) : [];
+  const atividade = faixaDeAtividade(profile?.lastSeenAt, profile?.isOnline);
+  const itens = [
+    fotos > 0 ? { icon: ImageIcon, texto: `${fotos} ${fotos === 1 ? 'foto' : 'fotos'} no perfil` } : null,
+    videos > 0 ? { icon: Video, texto: `${videos} ${videos === 1 ? 'vídeo' : 'vídeos'}` } : null,
+    atividade.tom === 'online' || atividade.tom === 'hoje' ? { icon: Flame, texto: atividade.tom === 'online' ? 'Online agora' : 'Entrou hoje' } : null,
+    { icon: MessageCircle, texto: 'Conversar no chat sem limite' },
+  ].filter(Boolean) as Array<{ icon: typeof ImageIcon; texto: string }>;
+  return (
+    <div className="mt-4" data-testid="cadeado-tela-nova">
+      {miniaturas.length > 0 && (
+        <div className="mb-4 grid grid-cols-3 gap-2">
+          {miniaturas.map((id) => (
+            <div key={id} className="relative aspect-square overflow-hidden rounded-xl bg-muted">
+              <img src={resolveServerUrl(`/api/public/amostra-foto/${id}`)} alt="" className="h-full w-full object-cover" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
+              <span className="absolute inset-0 flex items-center justify-center bg-black/20">
+                <Lock className="h-5 w-5 text-white/90" />
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <ul className="space-y-2.5">
+        {itens.map((b) => (
+          <li key={b.texto} className="flex items-center gap-2.5 text-sm">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <b.icon className="h-4 w-4 text-primary" />
+            </span>
+            <span>{b.texto}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function UserProfile() {
   const { userId } = useParams();
   const { user: me } = useAuth();
@@ -581,6 +626,29 @@ export default function UserProfile() {
   useDocumentTitle(profile?.name ? `${profile.name}` : 'Perfil');
 
   const premiumAccess = hasPremiumAccess(me);
+
+  // Testes A/B do cadeado (20/12/2026, backend /api/perfis/amostra): metade dos
+  // homens novos vê o primeiro perfil inteiro de graça; outra metade (sorteio
+  // independente) vê no cadeado o que o perfil tem, no lugar da lista genérica.
+  type AmostraPerfil = { liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null };
+  const [amostra, setAmostra] = useState<AmostraPerfil | null>(null);
+  const perfilId = profile?.id ? String(profile.id) : '';
+  useEffect(() => {
+    setAmostra(null);
+    if (isSelf || premiumAccess || !perfilId) return;
+    let cancelado = false;
+    usersService
+      .amostraPerfil(perfilId)
+      .then((r) => { if (!cancelado) setAmostra(r); })
+      .catch(() => { if (!cancelado) setAmostra({ liberado: false, telaNova: false, nuncaAssinou: false }); });
+    return () => { cancelado = true; };
+  }, [isSelf, premiumAccess, perfilId]);
+  // Perfil liberado no teste: vê tudo; conversar e curtir continuam pedindo assinatura.
+  const perfilAberto = premiumAccess || !!amostra?.liberado;
+  const mostrandoCadeado = !isSelf && !premiumAccess && !!amostra && !amostra.liberado;
+  useEffect(() => {
+    if (mostrandoCadeado) registrarFunil('bloqueio_viu', `perfil_${amostra?.telaNova ? 'A' : 'B'}`);
+  }, [mostrandoCadeado, perfilId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   type PlanoResumo = { price?: number; intervalCount?: number };
   // Preço mensal de destaque para o paywall — mesma regra da tela de
@@ -1204,7 +1272,12 @@ export default function UserProfile() {
   const followersCount = Number(profile?.followersCount ?? 0);
   const followingCount = Number(profile?.followingCount ?? 0);
 
-  if (!isSelf && !premiumAccess) {
+  // Enquanto confere o teste, não pisca o cadeado para quem vai ver o perfil.
+  if (!isSelf && !premiumAccess && !amostra) {
+    return <div className="max-w-2xl mx-auto w-full min-w-0 overflow-x-hidden py-16 text-center text-sm text-muted-foreground">Carregando…</div>;
+  }
+
+  if (!isSelf && !perfilAberto) {
     const nome = String(profile?.name || '').trim();
     const local = [profile?.city, profile?.state].filter(Boolean).join('/');
     const precoLabel = precoMensal !== null ? precoMensal.toFixed(2).replace('.', ',') : null;
@@ -1257,9 +1330,16 @@ export default function UserProfile() {
               Assine para ver {nome ? `o perfil de ${nome}` : 'este perfil'}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Seu acesso está inativo. Com o Premium você volta a navegar pela comunidade inteira.
+              {amostra?.perfilGratisUsado
+                ? `Você já viu o perfil de ${amostra.perfilGratisUsado} de graça. Com o Premium você vê ${nome ? `o de ${nome}` : 'este'} e o de todo mundo, e conversa sem limite.`
+                : amostra?.nuncaAssinou
+                  ? `Você acabou de chegar. Com o Premium você vê o perfil completo${nome ? ` de ${nome}` : ''}, as fotos e conversa sem limite.`
+                  : 'Seu acesso está inativo. Com o Premium você volta a navegar pela comunidade inteira.'}
             </p>
 
+            {amostra?.telaNova ? (
+              <TemNestePerfil profile={profile} />
+            ) : (
             <ul className="mt-4 space-y-2.5">
               {beneficios.map((b) => (
                 <li key={b.texto} className="flex items-center gap-2.5 text-sm">
@@ -1270,10 +1350,11 @@ export default function UserProfile() {
                 </li>
               ))}
             </ul>
+            )}
 
             <Button
               className="mt-5 h-12 w-full gap-2 bg-gradient-primary text-base font-semibold shadow-glow hover:opacity-90"
-              onClick={() => navigate('/subscriptions')}
+              onClick={() => { registrarFunil('bloqueio_ver_planos', `perfil_${amostra?.telaNova ? 'A' : 'B'}`); navigate('/subscriptions'); }}
             >
               {precoLabel ? `Assinar por R$ ${precoLabel}/mês` : 'Ver planos'}
             </Button>
@@ -1300,6 +1381,15 @@ export default function UserProfile() {
   return (
     <div className="max-w-2xl lg:max-w-4xl mx-auto w-full min-w-0 overflow-x-hidden">
       <div className="glass rounded-2xl p-6 mb-6">
+        {/* Teste A/B: o primeiro perfil sai de graça para o homem novo. */}
+        {!isSelf && !premiumAccess && amostra?.liberado && (
+          <div className="-mx-6 -mt-6 mb-6 flex flex-col gap-2 rounded-t-2xl bg-gradient-primary px-5 py-3 text-white sm:flex-row sm:items-center sm:justify-between" data-testid="perfil-gratis">
+            <p className="text-sm font-medium">🎁 Este perfil é por nossa conta: veja tudo. Para conversar e ver os outros, assine.</p>
+            <Button size="sm" variant="secondary" className="shrink-0" onClick={() => { registrarFunil('bloqueio_ver_planos', 'perfil_gratis'); navigate('/subscriptions'); }}>
+              Assinar
+            </Button>
+          </div>
+        )}
         {/* Capa: duas fotos públicas lado a lado, com o avatar sobreposto. */}
         <div className="-mx-6 -mt-6">
           <CapaDoPerfil

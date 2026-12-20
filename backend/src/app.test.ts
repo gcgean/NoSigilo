@@ -5890,7 +5890,8 @@ describe('nosigilo backend', () => {
     const a = homens.find((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 0);
     const b = homens.find((h) => parseInt(String(h.user.id).slice(-1), 16) % 2 === 1);
     for (const h of homens) {
-      await run(ctx.db, "UPDATE users SET created_at = ?, trial_ends_at = NULL, is_premium = 0 WHERE id = ?", ['2026-12-11T12:00:00.000Z', h.user.id]);
+      // Depois do início do teste e dentro das 72 h em que o funil grava 'tela'.
+      await run(ctx.db, "UPDATE users SET created_at = ?, trial_ends_at = NULL, is_premium = 0 WHERE id = ?", [new Date(Math.max(Date.now() - 3_600_000, Date.parse('2026-12-11T12:00:00.000Z'))).toISOString(), h.user.id]);
     }
     await ctx.db.persist();
     const A = { Authorization: `Bearer ${a.token}` };

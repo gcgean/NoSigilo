@@ -35,6 +35,14 @@ limpar só o lixo não versionado:
 git ls-files --others --exclude-standard backend/data/ | xargs -r rm -f
 ```
 
+## Conversão: por que o cadastro novo não assina
+
+O mapa de onde cada homem novo para antes de assinar (etapas, eventos do funil,
+testes A/B em andamento, lembrete do Pix) está em
+[docs/por-que-nao-assinaram.md](docs/por-que-nao-assinaram.md). Mexeu em evento
+do funil, cadeado ou etapa de pagamento? Atualize esse documento e
+`backend/src/ondeParou.ts`.
+
 ## Deploy
 
 1. `git push` para o GitHub.

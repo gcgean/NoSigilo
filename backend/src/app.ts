@@ -38,7 +38,8 @@ import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasil
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
 import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
-import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste } from './emailRenovacao.js';
+import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
+import { ondeParou, linhasDoResumo } from './ondeParou.js';
 import {
   cancelHubSubscription,
   createHubCheckout,
@@ -3791,11 +3792,19 @@ async function montarResumoDiario(db: DbHandle, env: Env, dia: string) {
     linhaFalhas = '\n❌ Não aprovados: não foi possível ler do Hub agora.';
   }
 
+  // 19/12/2026: onde pararam os homens que se cadastraram no dia (pedido do dono).
+  let linhaOndeParou = '';
+  try {
+    linhaOndeParou = '\n\n' + linhasDoResumo(await ondeParou(db, { desde: `${dia}T03:00:00.000Z`, ate: `${somarDias(dia, 1)}T03:00:00.000Z` }));
+  } catch (err) {
+    console.error('[admin-daily-summary] onde parou:', err);
+  }
   let texto =
     `${cabecalho}\n\n` +
     `${linhasDoBloco('💰 Dia', hoje)}${linhaFalhas}\n` +
     `${linhasDoBloco('📊 Mês', mes)}\n` +
-    `📈 Previsão: <b>${brl(projecaoCents)}</b>${variacaoMes !== null ? ` (${variacaoMes >= 0 ? '+' : ''}${variacaoMes}% sobre o mês passado)` : ''}`;
+    `📈 Previsão: <b>${brl(projecaoCents)}</b>${variacaoMes !== null ? ` (${variacaoMes >= 0 ? '+' : ''}${variacaoMes}% sobre o mês passado)` : ''}` +
+    linhaOndeParou;
 
   if (env.DEEPSEEK_API_KEY) {
     try {
@@ -7983,6 +7992,33 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     }
   });
 
+  // Miniatura borrada de uma foto PÚBLICA do perfil, para a tela de bloqueio
+  // mostrar o que a pessoa está perdendo (20/12/2026). A foto pública já é
+  // aberta em /uploads; aqui sai só a versão de 360px embaçada no servidor.
+  app.get('/api/public/amostra-foto/:mediaId', async (req, res) => {
+    try {
+      const mediaId = String(req.params.mediaId || '');
+      if (!/^[a-zA-Z0-9-]{1,64}$/.test(mediaId)) { res.status(400).end(); return; }
+      const m = (await queryOne(
+        db,
+        `SELECT m.filename FROM media m JOIN users u ON u.id = m.user_id
+          WHERE m.id = ? AND m.is_private = 0 AND m.mime_type LIKE 'image/%' AND (m.source IS NULL OR m.source != 'chat')
+            AND COALESCE(u.is_banned, 0) = 0 AND COALESCE(u.is_deactivated, 0) = 0 AND u.deleted_at IS NULL LIMIT 1`,
+        [mediaId]
+      )) as any;
+      const filename = String(m?.filename || '');
+      if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) { res.status(404).end(); return; }
+      const caminho = await miniaturaBorrada(filename);
+      if (!caminho) { res.status(404).end(); return; }
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.type('image/jpeg');
+      createReadStream(caminho).pipe(res);
+    } catch (error) {
+      console.error('[amostra-foto]', error);
+      res.status(404).end();
+    }
+  });
+
   app.get('/api/public/espiar', async (req, res) => {
     try {
       const uf = String(req.query.uf || '').trim().toUpperCase().slice(0, 2);
@@ -10913,6 +10949,46 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     await run(db, 'UPDATE users SET videos_amostra_json = ? WHERE id = ?', [JSON.stringify(novos), req.auth!.userId]);
     await persist();
     res.json({ liberado: true, usados: novos.length, limite: AMOSTRA_VIDEOS_LIMITE });
+  });
+
+  // ─── Testes A/B da tela de bloqueio do perfil (20/12/2026) ──────────────────
+  // 72% dos homens novos vão embora no primeiro dia e o cadeado do perfil é onde
+  // mais esbarram. Dois testes, cada um com metade dos homens novos sem
+  // assinatura, por um caractere diferente do id (o dos vídeos usa o último),
+  // para um não misturar com o outro nem com o dos vídeos:
+  //   • perfil grátis (antepenúltimo caractere par): o primeiro perfil que ele
+  //     abre fica liberado inteiro; do segundo em diante, o cadeado.
+  //   • tela nova (penúltimo caractere par): o cadeado mostra o que aquele
+  //     perfil tem (fotos borradas, vídeos, online) no lugar da lista genérica.
+  // O resultado sai do funil_assinatura ('perfil_gratis' e 'bloqueio_viu' com
+  // detalhe perfil_A/perfil_B), comparando a conversão dos grupos.
+  const TESTES_PERFIL_DESDE = '2026-12-20T03:00:00.000Z';
+  const grupoPorCaractere = (userId: string, deTras: number) => (parseInt(userId.slice(-deTras, -deTras + 1 || undefined), 16) % 2 === 0 ? 'A' : 'B');
+  app.post('/api/perfis/amostra', requireAuth(env, db), async (req, res) => {
+    const alvo = String(req.body?.userId || '').trim().slice(0, 64);
+    if (!alvo) { res.status(400).json({ error: 'invalid_input' }); return; }
+    const viewerId = req.auth!.userId;
+    const u = (await queryOne(db, 'SELECT id, email, gender, created_at, is_premium, trial_ends_at, hub_license_end_at FROM users WHERE id = ? LIMIT 1', [viewerId])) as any;
+    const premium = hasPremiumAccess(u, await getSubscriptionsEnabled(db), env.BILLING_TEST_EMAILS || '');
+    const novo = !!u && !premium && String(u.gender || '') === 'Homem' && String(u.created_at || '') >= TESTES_PERFIL_DESDE;
+    // Nunca teve acesso: o texto do cadeado não pode dizer "volte".
+    const nuncaAssinou = !!u && !u.hub_license_end_at;
+    const telaNova = novo && grupoPorCaractere(viewerId, 2) === 'A';
+    const base = { telaNova, nuncaAssinou };
+    if (premium) { res.json({ ...base, liberado: true }); return; }
+    if (!novo || grupoPorCaractere(viewerId, 3) !== 'A' || alvo === viewerId) { res.json({ ...base, liberado: false }); return; }
+    const usado = (await queryOne(db, "SELECT detalhe FROM funil_assinatura WHERE user_id = ? AND evento = 'perfil_gratis' ORDER BY created_at ASC LIMIT 1", [viewerId])) as any;
+    if (usado) {
+      const nomeUsado = usado.detalhe ? String(((await queryOne(db, 'SELECT name FROM users WHERE id = ?', [String(usado.detalhe)])) as any)?.name || '') : '';
+      res.json({ ...base, liberado: String(usado.detalhe) === alvo, perfilGratisUsado: nomeUsado || null });
+      return;
+    }
+    const existe = await queryOne(db, 'SELECT 1 AS x FROM users WHERE id = ? AND COALESCE(is_banned, 0) = 0 AND deleted_at IS NULL', [alvo]);
+    if (!existe) { res.json({ ...base, liberado: false }); return; }
+    await run(db, 'INSERT INTO funil_assinatura (id, user_id, evento, tela, detalhe, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [randomUUID(), viewerId, 'perfil_gratis', '/users/:id', alvo, nowIso()]);
+    await persist();
+    res.json({ ...base, liberado: true, primeiraVez: true });
   });
 
   app.get('/api/videos/search', requireAuth(env, db), async (req, res) => {
@@ -13875,6 +13951,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       capa: await montarCapa(String((row as any).id), (row as any).capa_media_ids),
       capaBorrada: Number((row as any).capa_borrada || 0) === 1,
       capaEscolhida: !!(row as any).capa_media_ids,
+      // Até 3 fotos públicas (só os ids) para a tela de bloqueio mostrar borradas.
+      amostraFotos: viewerId === targetId ? [] : ((await queryAll(db,
+        "SELECT id FROM media WHERE user_id = ? AND is_private = 0 AND mime_type LIKE 'image/%' AND (source IS NULL OR source != 'chat') ORDER BY created_at DESC LIMIT 3",
+        [targetId])) as any[]).map((m) => String(m.id)),
     });
   });
 
@@ -24090,8 +24170,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         [sinceIso, nowIsoJ]
       )) as any;
 
+      // Por que não assinaram: cada homem numa etapa só (ondeParou.ts).
+      const porQueNaoAssinaram = await ondeParou(db, { desde: sinceIso });
       res.json({
         periodDays,
+        porQueNaoAssinaram,
         funnel: { homens, assinaram, conversaoPct: pct(assinaram, homens), naoAssinaram: homens - assinaram, abriramCheckout: abriram, gerouPixNaoPagou: gerouNaoPagou, nuncaAbriuCheckout: nuncaAbriu },
         jornada: {
           base: naoAss,
@@ -26702,6 +26785,93 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   };
   if (process.env.VITEST !== 'true') setInterval(() => void lembrarPlanosAbandonados().catch((err) => console.error('[lola-planos]', err)), 10 * 60 * 1000);
   app.set('lembrarPlanosAbandonados', lembrarPlanosAbandonados);
+
+  // ─── Lembrete do Pix gerado e não pago (20/12/2026, pedido do dono) ─────────
+  // De 10 a 16/12, 160 homens novos geraram o Pix e não pagaram, e nada os
+  // lembrava (o painel só contava). 69% de quem assina paga na primeira hora,
+  // então o lembrete sai 20 a 60 min depois da última cobrança: sino + push +
+  // e-mail, uma vez a cada 7 dias, com link para a tela de planos já no Pix (o
+  // código antigo expira). Antes de lembrar pergunta ao Hub se o pagamento já
+  // caiu: o Hub não avisa o NoSigilo, e lembrar quem pagou seria pior que nada.
+  // Mulheres e Portugal (lá é cartão) ficam de fora. Fica no funil como
+  // 'lembrete_pix'. Liga e desliga sem deploy: system_settings.lembrete_pix_ativo
+  // = '1' (nasce desligado até o dono aprovar os textos).
+  const TEXTO_LEMBRETE_PIX = {
+    titulo: 'Seu Pix ainda não foi pago ⏳',
+    corpo: 'O código expira rápido. Toque para gerar um novo: é aprovado na hora e o seu acesso libera na mesma hora.',
+    url: '/subscriptions?metodo=pix',
+  };
+  let lembrandoPix = false;
+  const lembrarPixNaoPago = async (opcoes: { agora?: number } = {}) => {
+    if (lembrandoPix) return 0;
+    if (String((await getSystemSetting(db, 'lembrete_pix_ativo')) ?? '') !== '1') return 0;
+    const agora = opcoes.agora ?? Date.now();
+    // Das 8h à meia-noite (Brasília): de madrugada não toca o celular de ninguém.
+    if (new Date(agora - 3 * 3600_000).getUTCHours() < 8) return 0;
+    lembrandoPix = true;
+    let enviados = 0;
+    try {
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const candidatos = (await queryAll(db,
+        `SELECT cg.user_id, MAX(cg.created_at) AS ultimo
+           FROM checkout_generations cg
+          WHERE cg.user_id IS NOT NULL AND UPPER(COALESCE(cg.billing_type, '')) = 'PIX' AND cg.created_at >= ?
+          GROUP BY cg.user_id
+         HAVING MAX(cg.created_at) <= ?`,
+        [iso(agora - 60 * 60_000), iso(agora - 20 * 60_000)],
+      )) as any[];
+      if (!candidatos.length) return 0;
+      const assinaturasLigadas = await getSubscriptionsEnabled(db);
+      const preco = precoLabel(await precoDoPlanoCents(env));
+      const opcoesEmail = { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: env.APP_NAME || 'NoSigilo', siteUrl: origemFrontend(env) };
+      for (const c of candidatos.slice(0, 100)) {
+        const userId = String(c.user_id);
+        const u = (await queryOne(db,
+          'SELECT id, name, email, gender, state, is_premium, trial_ends_at, hub_license_end_at, hub_customer_id, hub_access_status, is_banned, deleted_at, notify_email FROM users WHERE id = ? LIMIT 1',
+          [userId])) as any;
+        if (!u || Number(u.is_banned || 0) === 1 || u.deleted_at) continue;
+        if (String(u.gender || '') === 'Mulher' || String(u.state || '').trim().toUpperCase() === 'PT') continue;
+        if (hasPremiumAccess(u, assinaturasLigadas, env.BILLING_TEST_EMAILS)) continue;
+        const jaTeve = await queryOne(db,
+          "SELECT 1 AS x FROM funil_assinatura WHERE user_id = ? AND ((evento = 'lembrete_pix' AND created_at >= ?) OR (evento = 'pagou' AND created_at >= ?)) LIMIT 1",
+          [userId, iso(agora - 7 * 24 * 3600_000), String(c.ultimo)]);
+        if (jaTeve) continue;
+        if (shouldUseHubBilling(env) && u.hub_customer_id) {
+          try {
+            const status = await getHubAccessStatus(getHubConfig(env), String(u.hub_customer_id));
+            await syncHubAccessForUser(db, userId, status as any, { io: app.get('io') as SocketIOServer | undefined, env });
+            if (String(status?.accessStatus || '') === 'licensed') continue;
+          } catch (err) {
+            console.warn('[lembrete-pix] Hub não respondeu, fica para a próxima rodada:', (err as Error).message);
+            continue;
+          }
+        }
+        // Registra antes de mandar: se cair no meio, não repete.
+        await run(db, 'INSERT INTO funil_assinatura (id, user_id, evento, tela, detalhe, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [randomUUID(), userId, 'lembrete_pix', null, null, nowIso()]);
+        try {
+          await createNotification({ db, io: app.get('io') as SocketIOServer | undefined }, {
+            userId, type: 'assinatura.lembrete_pix', title: TEXTO_LEMBRETE_PIX.titulo, description: TEXTO_LEMBRETE_PIX.corpo, dataJson: { url: TEXTO_LEMBRETE_PIX.url },
+          });
+          await sendPushToUser({ db, env }, { userId, payload: { title: TEXTO_LEMBRETE_PIX.titulo, body: TEXTO_LEMBRETE_PIX.corpo, url: TEXTO_LEMBRETE_PIX.url, tag: 'lembrete-pix' } }).catch(() => 0);
+          const aceitaEmail = u.notify_email == null || (u.notify_email !== false && Number(u.notify_email) !== 0);
+          if (u.email && aceitaEmail) {
+            await sendLembretePixEmail(opcoesEmail, { to: String(u.email), nome: String(u.name || ''), precoLabel: preco, linkPagar: `${origemFrontend(env)}${TEXTO_LEMBRETE_PIX.url}` });
+          }
+          enviados += 1;
+        } catch (err) {
+          console.error('[lembrete-pix] falhou', userId, err);
+        }
+      }
+      await persist();
+      if (enviados) console.log(`[lembrete-pix] lembrete para ${enviados} pessoa(s)`);
+      return enviados;
+    } finally {
+      lembrandoPix = false;
+    }
+  };
+  if (process.env.VITEST !== 'true') setInterval(() => void lembrarPixNaoPago().catch((err) => console.error('[lembrete-pix]', err)), 5 * 60 * 1000);
+  app.set('lembrarPixNaoPago', lembrarPixNaoPago);
 
   // A Casa: boate virtual de sexta e sábado (casa.ts).
   registrarCasa(app, {

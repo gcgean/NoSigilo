@@ -239,3 +239,36 @@ export async function sendVoltaRenovacaoEmail(options: RenovacaoEmailOptions, p:
   await enviarResend(options, p.to, subject, html, 'volta_renovacao');
   return { skipped: false as const };
 }
+
+// ─── Lembrete do Pix gerado e não pago (20/12/2026) ──────────────────────────
+// De 10 a 16/12, 160 homens geraram o Pix e não pagaram, e nada os lembrava.
+// O código do Pix expira: o botão leva à tela de planos, que gera um novo.
+export type LembretePixPayload = { to: string; nome: string; precoLabel: string; linkPagar: string };
+
+export function montarLembretePix(options: RenovacaoEmailOptions, p: LembretePixPayload) {
+  const siteUrl = (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '');
+  const nome = escapeHtml(p.nome.split(' ')[0] || p.nome);
+  const subject = `${nome}, falta só o Pix para liberar seu acesso`;
+  const corpo = `
+      <p style="font-size:22px;font-weight:700;color:#2b1720;margin:0 0 8px;">Oi, ${nome} 💜</p>
+      <p style="font-size:15px;color:#6b4b57;line-height:1.6;margin:0 0 18px;">
+        Você gerou um Pix para assinar o NoSigilo, mas o pagamento ainda não caiu.
+        O código do Pix expira rápido: toque no botão para gerar um novo. É aprovado na hora e o seu acesso libera na mesma hora.
+      </p>
+      <div style="text-align:center;margin:26px 0 10px;">
+        <a href="${p.linkPagar}" style="display:inline-block;background:#e83e68;color:white;font-size:18px;font-weight:800;padding:17px 36px;border-radius:14px;text-decoration:none;box-shadow:0 6px 20px rgba(232,62,104,0.4);">
+          Pagar com Pix · R$ ${escapeHtml(p.precoLabel)}
+        </a>
+      </div>
+      <p style="font-size:12px;color:#9a6b7a;text-align:center;margin:0;">
+        Se você já pagou, pode ignorar este e-mail.
+      </p>`;
+  return { subject, html: molde(siteUrl, corpo).replace('por ter uma assinatura no nosigilo.net', 'por ter uma conta no nosigilo.net') };
+}
+
+export async function sendLembretePixEmail(options: RenovacaoEmailOptions, p: LembretePixPayload) {
+  if (!options.apiKey || !options.fromEmail) return { skipped: true as const };
+  const { subject, html } = montarLembretePix(options, p);
+  await enviarResend(options, p.to, subject, html, 'lembrete_pix');
+  return { skipped: false as const };
+}

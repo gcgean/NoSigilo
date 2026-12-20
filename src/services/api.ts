@@ -926,6 +926,12 @@ export const usersService = {
     return response.data;
   },
 
+  /** Testes A/B do cadeado do perfil (20/12/2026): perfil grátis e tela nova. */
+  amostraPerfil: async (userId: string): Promise<{ liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null }> => {
+    const response = await apiClient.post('/perfis/amostra', { userId });
+    return response.data;
+  },
+
   getFollows: async (
     userId: string,
     params: { type: 'followers' | 'following'; page?: number; limit?: number }
@@ -2221,6 +2227,12 @@ export const adminService = {
     acao: { naoFezNada: number; explorouPouco: number; engajouNaoPagou: number };
     jornada: { base: number; etapas: Array<{ key: string; label: string; men: number }> };
     porPagina: Array<{ pagePath: string | null; geracoes: number; usuarios: number; convertidos: number; conversaoPct: number | null }>;
+    porQueNaoAssinaram?: {
+      total: number; assinaram: number; conversaoPct: number | null; naoAssinaram: number;
+      etapas: Array<{ key: string; label: string; acao: string; qtd: number; pct: number | null }>;
+      telasDoCadeado: Array<{ tela: string; qtd: number }>;
+      lembretePix: { enviados: number; pagaramDepois: number };
+    };
   }> => {
     const response = await apiClient.get('/admin/analytics/men-conversion', { params: { periodDays } });
     return response.data;
