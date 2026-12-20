@@ -8,6 +8,7 @@ import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { entrarNosTestes } from './entrarNosTestes.js';
 import { etapaDaPessoa, ondeParou } from './ondeParou.js';
+import { executarFerramenta } from './supportAiFerramentas.js';
 
 // 20/12/2026: por que o homem novo não assina, lembrete do Pix não pago e os
 // testes A/B do cadeado do perfil (perfil grátis e tela nova).
@@ -109,6 +110,20 @@ describe('conversão dos homens novos', () => {
     expect(r.body.porQueNaoAssinaram.etapas.map((e: any) => e.key)).toEqual(['cadastro', 'navegou', 'cadeado', 'planos', 'pagamento', 'gerou', 'gratis']);
     const p = r.body.porQueNaoAssinaram;
     expect(p.etapas.reduce((s: number, e: any) => s + e.qtd, 0)).toBe(p.naoAssinaram);
+  });
+
+  it('a Lola vê a compra de tokens quando a pessoa diz que pagou', async () => {
+    const h = await pessoa('ComprouTokens', '000');
+    const ontem = new Date(Date.now() - 20 * 3_600_000).toISOString();
+    await run(db, "INSERT INTO compras_tokens (id, user_id, pacote, tokens, valor_cents, metodo, order_id, status, criado_em) VALUES ('ct-lola', ?, 'p150', 150, 990, 'PIX', 'o-1', 'paga', ?)", [h, ontem]);
+    let verificou = false;
+    const r = JSON.parse(await executarFerramenta('verificar_pagamento', { db, userId: h, verificarPagamento: async () => { verificou = true; } }));
+    expect(verificou).toBe(true);
+    expect(r.premium_ativo).toBe(false);
+    expect(r.compras_de_tokens_7_dias).toEqual([
+      expect.objectContaining({ tokens: 150, valor: 'R$ 9,90', forma: 'PIX', situacao: 'paga, tokens creditados' }),
+    ]);
+    expect(r.compras_de_tokens_7_dias[0].quando_horario_de_brasilia).toMatch(/^\d{2}\/\d{2} às \d{2}:\d{2}$/);
   });
 
   describe('lembrete do Pix gerado e não pago', () => {

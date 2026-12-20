@@ -29,7 +29,7 @@ export const FERRAMENTAS = [
     function: {
       name: 'verificar_pagamento',
       description:
-        'Confere no sistema de pagamentos se há pagamento confirmado para quem está no chat e atualiza o Premium se houver (o mesmo que o botão "Já paguei — verificar"). Use quando a pessoa disser que pagou e o Premium não liberou.',
+        'Confere no sistema de pagamentos se há pagamento confirmado para quem está no chat e atualiza o Premium se houver (o mesmo que o botão "Já paguei — verificar"). Traz também as compras de TOKENS dos últimos 7 dias: tokens NÃO liberam o Premium, então se a pessoa pagou um pacote de tokens achando que era a assinatura, explique que aquele Pix foi a compra de tokens (já creditados na conta, se a compra estiver paga) e que o acesso é pela assinatura. Use quando a pessoa disser que pagou e o Premium não liberou.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
@@ -242,10 +242,24 @@ export async function executarFerramenta(
         if (!ctx.verificarPagamento) return JSON.stringify({ erro: 'verificação indisponível agora' });
         await ctx.verificarPagamento(ctx.userId);
         const conta = await minhaConta(ctx.db, ctx.userId);
+        // 19/12/2026 (Pimpão): pagou R$ 9,90 de tokens achando que era a
+        // assinatura, e a consulta só olhava a assinatura: "não apareceu nada".
+        const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
+        const compras = (await queryAll(ctx.db,
+          'SELECT pacote, tokens, valor_cents, metodo, status, criado_em FROM compras_tokens WHERE user_id = ? AND criado_em >= ? ORDER BY criado_em DESC LIMIT 5',
+          [ctx.userId, desde])) as any[];
         return JSON.stringify({
           verificado_agora: true,
           premium_ativo: (conta as any).premium_ativo,
           assinatura_paga_ate: (conta as any).assinatura_paga_ate,
+          compras_de_tokens_7_dias: compras.map((c) => ({
+            tokens: Number(c.tokens || 0),
+            valor: `R$ ${(Number(c.valor_cents || 0) / 100).toFixed(2).replace('.', ',')}`,
+            forma: c.metodo ? String(c.metodo) : null,
+            situacao: String(c.status || '') === 'paga' ? 'paga, tokens creditados' : String(c.status || ''),
+            quando_horario_de_brasilia: (() => { const t = new Date(String(c.criado_em || '')).getTime(); if (Number.isNaN(t)) return null; const b = new Date(t - 3 * 3_600_000).toISOString(); return `${b.slice(8, 10)}/${b.slice(5, 7)} às ${b.slice(11, 16)}`; })(),
+          })),
+          lembrete: 'Compra de tokens não libera o Premium. Se o valor que a pessoa diz ter pago bate com uma compra de tokens, explique isso.',
         });
       }
       case 'minhas_comissoes':

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Coins, Copy, CreditCard, Loader2, QrCode } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { tokenService, type PacoteTokens } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { hasPremiumAccess } from '@/utils/premium';
 
 function normalizarQr(value?: string | null) {
   const raw = String(value || '').trim();
@@ -32,7 +33,11 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
   const [disponivel, setDisponivel] = useState(false);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   // Portugal: cartão em destaque; Pix também vale (quem tem banco brasileiro).
-  const dePortugal = !!useAuth().user?.dePortugal;
+  const { user } = useAuth();
+  const dePortugal = !!user?.dePortugal;
+  // 19/12/2026: homem sem assinatura pagou R$ 9,90 de tokens achando que era o
+  // Premium (Pimpão). Quem não tem acesso vê, antes de pagar, que tokens não liberam.
+  const semAcesso = !!user && !hasPremiumAccess(user as any);
   const [metodo, setMetodo] = useState<'PIX' | 'CREDIT_CARD'>(dePortugal ? 'CREDIT_CARD' : 'PIX');
   const [gerando, setGerando] = useState(false);
   const [compra, setCompra] = useState<{ id: string; pix?: string; qr?: string | null } | null>(null);
@@ -106,6 +111,16 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
           Use para <strong className="text-foreground">⭐ Super Curtida</strong> no Match (5), <strong className="text-foreground">🔥 Disponível hoje</strong> (10), 📌 story em destaque (15), 💌 destacar pedido de contato (20), destacar seu perfil (30), 🎉 destacar evento (30) e 🎁 presentes no chat. Tokens comprados não viram dias grátis.
         </p>
       </div>
+
+      {semAcesso && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm" data-testid="tokens-nao-liberam">
+          <p className="font-semibold text-foreground">⚠️ Tokens não liberam o acesso</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Para conversar e ver perfis e fotos, o que libera é a assinatura Premium.{' '}
+            <Link to="/subscriptions" className="font-semibold text-brand-pink underline">Ver planos</Link>
+          </p>
+        </div>
+      )}
 
       {compra && (compra.pix || compra.qr) ? (
         <div className="space-y-3 rounded-xl border bg-background/70 p-4 text-center">
