@@ -32,6 +32,7 @@ import {
 
 type Categoria = 'homem' | 'mulher' | 'casal' | 'outros';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
+import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
 /** Pulseira da noite, como nas casas de swing de verdade. */
 type Pulseira = 'verde' | 'amarela' | 'roxa' | 'vermelha';
@@ -1356,6 +1357,8 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
 
   // Rei/Rainha da Noite: quem venceu um duelo nesta noite ganha a 👑 na Casa.
   const reisDaNoite = new Map<string, string>(); // userId -> chave da noite
+  /** Destaques da Semana com a coroa valendo (userId -> até quando). */
+  const destaquesAtuais = new Map<string, number>();
   const ehRei = (userId: string) => !!chaveDaNoite && reisDaNoite.get(userId) === chaveDaNoite;
   // Cidade só aparece para quem é do mesmo estado (igual ao chat) e nunca no Glory Hole.
   const ufDeQuemVe = new Map<string, string | null>();
@@ -1425,7 +1428,7 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     return {
       sala: sala.id,
       presentes: [...sala.presentes.values()].filter((p) => p.podeFalar).map((p) => ({
-        id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, querBrincar: p.querBrincar, rei: ehRei(p.id), pulseira: p.pulseira,
+        id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, querBrincar: p.querBrincar, rei: ehRei(p.id) || destaquesAtuais.has(p.id), pulseira: p.pulseira,
         ...(p.semSinal ? { ausente: true } : {}),
         ...(pausaAtiva(p.id) ? { pausada: true } : {}),
         ...(eu ? { combina: combinaCom(eu, p) ?? undefined } : {}),
@@ -2503,6 +2506,51 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const resumoMeiaNoite = new Set<string>();
   const showAvisado = new Set<string>();
   const showFeito = new Set<string>();
+  const lembreteDestaque = new Set<string>();
+
+  // ─── Destaque da Semana ────────────────────────────────────────────────
+  let destaquesLidosEm = 0;
+  const lerDestaques = async () => {
+    if (Date.now() - destaquesLidosEm < 5 * 60_000) return;
+    destaquesLidosEm = Date.now();
+    const linhas = (await db.queryAll('SELECT user_id, ate FROM casa_campeoes WHERE ate > ?', [new Date().toISOString()])) as any[];
+    destaquesAtuais.clear();
+    for (const l of linhas) destaquesAtuais.set(String(l.user_id), Date.parse(String(l.ate)));
+  };
+  let apuradoEm = 0;
+  const apurarDestaques = async (forcar = false) => {
+    if (!forcar && Date.now() - apuradoEm < 5 * 60_000) return;
+    apuradoEm = Date.now();
+    const feitas = new Set(((await db.queryAll("SELECT key FROM system_settings WHERE key LIKE 'casa_destaque:%'", [])) as any[]).map((r) => String(r.key).slice('casa_destaque:'.length)));
+    const semanas = ((await db.queryAll('SELECT DISTINCT semana FROM casa_votos', [])) as any[]).map((r) => String(r.semana)).filter((s) => !feitas.has(s));
+    for (const semana of semanas) {
+      if (Date.now() < semanaFechouEm(semana)) continue;
+      // Marca antes de pagar: se o servidor cair no meio, ninguém recebe duas vezes.
+      await db.run('INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING', [`casa_destaque:${semana}`, '1', new Date().toISOString()]);
+      const votos = (await db.queryAll('SELECT categoria, candidato_id, COUNT(*) AS n FROM casa_votos WHERE semana = ? GROUP BY categoria, candidato_id', [semana])) as any[];
+      const ate = new Date(Date.now() + DESTAQUE_DIAS * 86_400_000).toISOString();
+      for (const v of apurar(votos)) {
+        await db.run('INSERT INTO casa_campeoes (semana, categoria, user_id, votos, tokens, ate, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+          [semana, v.categoria, v.userId, v.votos, DESTAQUE_TOKENS, ate, new Date().toISOString()]);
+        await db.run('UPDATE users SET casa_destaque_categoria = ?, casa_destaque_ate = ? WHERE id = ?', [v.categoria, ate, v.userId]);
+        await deps.creditar(v.userId, DESTAQUE_TOKENS, 'casa_destaque', `casa-destaque-${semana}-${v.categoria}`).catch((e) => console.error('[casa] destaque tokens', e));
+        void deps.push(v.userId, { title: `👑 Você é ${NOME_DO_DESTAQUE[v.categoria]} d'A Casa!`, body: `${v.votos} votos. A coroa fica 7 dias no seu perfil e você ganhou ${DESTAQUE_TOKENS} tokens 🔥`, url: '/casa', tag: 'casa-destaque' }).catch(() => {});
+        console.log(`[casa] destaque ${semana} ${v.categoria}: ${v.userId} (${v.votos} votos)`);
+      }
+      await db.persist();
+      destaquesLidosEm = 0;
+    }
+    await lerDestaques();
+  };
+  const destaquesPublicos = async () => {
+    const linhas = (await db.queryAll(
+      `SELECT c.categoria, c.user_id, c.votos, u.name,
+              (SELECT filename FROM media WHERE user_id = u.id AND is_main = 1 AND is_private = 0 ORDER BY created_at DESC LIMIT 1) AS foto
+         FROM casa_campeoes c JOIN users u ON u.id = c.user_id WHERE c.ate > ? ORDER BY c.categoria`,
+      [new Date().toISOString()],
+    )) as any[];
+    return linhas.map((l) => ({ categoria: String(l.categoria), titulo: NOME_DO_DESTAQUE[l.categoria as CategoriaDestaque], id: String(l.user_id), nome: nomeNaCasa(l.name), avatar: l.foto ? `/uploads/${l.foto}` : null, votos: Number(l.votos) }));
+  };
   const espiouHoje = new Set<string>();
   // Pico de gente ao mesmo tempo na noite (vai para o painel de negócio).
   const picoDaNoite = new Map<string, number>();
@@ -2535,6 +2583,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       }
       if (mudou) avisarPresentes(sala);
       if (!noite) {
+        if (sala.id === 'salao') void apurarDestaques().catch((e) => console.error('[casa] destaque', e));
         if (sala.presentes.size > 0 || sala.espiando.size > 0) {
           lola(sala, `A Casa fechou por hoje 🌙 Obrigada pela noite! ${HORARIO_DA_CASA}, tem mais.`);
           emitirParaSala(sala, 'casa.fechou', { sala: sala.id });
@@ -2568,6 +2617,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (br.hora === 23 && minuto >= 55 && !showAvisado.has(chaveShow) && !guardada(sala)) {
         showAvisado.add(chaveShow);
         lola(sala, '🎆 Daqui a 5 minutos começa o SHOW DA MEIA-NOITE! Marquem "Quero brincar" e não saiam daqui 😈');
+      }
+      // 00h45: lembrete da votação do Destaque da Semana (uma vez por sala na noite).
+      if (br.hora === 0 && minuto >= 45 && !noite.forcada && !lembreteDestaque.has(chaveShow) && falantes(sala).length >= 3 && !guardada(sala)) {
+        lembreteDestaque.add(chaveShow);
+        lola(sala, `👑 Votação do Destaque da Semana! Toque no 🏆 lá em cima e vote no homem, na mulher e no casal mais gostosos da noite. Quem ganhar fica 7 dias com a coroa no perfil e leva ${DESTAQUE_TOKENS} tokens 🔥`);
       }
       // Esposa já no palco: o show espera ela terminar.
       const palcoOcupado = sala.jogo?.tipo === 'palco' && sala.jogo.fase !== 'convite';
@@ -3048,7 +3102,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const relogio = setInterval(() => { tick().catch((err) => console.error('[casa] tick', err)); }, 15_000);
   relogio.unref?.();
   // Os testes chamam os avisos direto, sem esperar o relógio de 15 s.
-  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo), abrirPalco: (salaId: SalaId) => abrirPalco(salas.get(salaId)!) });
+  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo), abrirPalco: (salaId: SalaId) => abrirPalco(salas.get(salaId)!), apurarDestaques: () => apurarDestaques(true) });
 
   // ─── Rotas ────────────────────────────────────────────────────────────────
   const carregarPerfil = async (userId: string) => {
@@ -4608,6 +4662,63 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     }
     avisarPresentes(sala);
     res.json({ ok: true, pulseira: cor });
+  });
+
+  // Votação do Destaque da Semana: candidatos são quem está na Casa agora.
+  const situacaoDoVoto = async (userId: string) => {
+    const noite = await noitePara(userId);
+    if (!noite || noite.forcada) return { noite: null, motivo: 'A votação abre junto com A Casa, sexta e sábado às 22h.' };
+    const perfil = await carregarPerfil(userId);
+    if (!(await podeFalarNaCasa(userId, perfil?.cat))) return { noite, motivo: 'Para votar é preciso poder falar na Casa (assinatura ou período grátis).' };
+    const eventos = (await db.queryAll(
+      "SELECT tipo, created_at FROM casa_eventos WHERE noite = ? AND user_id = ? AND tipo IN ('entrou', 'saiu', 'caiu', 'trocou', 'fechou', 'expulso')",
+      [noite.chave, userId],
+    )) as { tipo: string; created_at: string }[];
+    const minutos = minutosNaCasa(eventos, Date.now());
+    if (minutos < DESTAQUE_MIN_MINUTOS) return { noite, motivo: `Curta a noite mais um pouco: o voto libera com ${DESTAQUE_MIN_MINUTOS} min na Casa (faltam ${DESTAQUE_MIN_MINUTOS - minutos}).` };
+    return { noite, motivo: null as string | null };
+  };
+  app.get('/api/casa/destaque', deps.requireAuth, async (req, res) => {
+    const userId = userDe(req);
+    await lerDestaques().catch(() => {});
+    const s = await situacaoDoVoto(userId);
+    const bloqueio = new Set<string>(((await db.queryAll(
+      'SELECT blocked_user_id AS id FROM blocks WHERE blocker_user_id = ? UNION SELECT blocker_user_id AS id FROM blocks WHERE blocked_user_id = ?', [userId, userId],
+    )) as any[]).map((r) => String(r.id)));
+    const vistos = new Set<string>();
+    const candidatos: Record<CategoriaDestaque, { id: string; nome: string; avatar: string | null }[]> = { casal: [], mulher: [], homem: [] };
+    if (s.noite) {
+      for (const sl of salas.values()) for (const p of sl.presentes.values()) {
+        if (!p.podeFalar || p.id === userId || vistos.has(p.id) || bloqueio.has(p.id) || p.cat === 'outros') continue;
+        vistos.add(p.id);
+        candidatos[p.cat as CategoriaDestaque].push({ id: p.id, nome: p.nomeReal, avatar: p.avatarReal });
+      }
+    }
+    const meus = s.noite ? ((await db.queryAll('SELECT categoria, candidato_id FROM casa_votos WHERE noite = ? AND eleitor_id = ?', [s.noite.chave, userId])) as any[]) : [];
+    res.json({
+      aberta: !!s.noite, podeVotar: !!s.noite && !s.motivo, motivo: s.motivo, tokens: DESTAQUE_TOKENS,
+      candidatos, meusVotos: Object.fromEntries(meus.map((m) => [m.categoria, String(m.candidato_id)])),
+      destaques: await destaquesPublicos(),
+    });
+  });
+  app.post('/api/casa/destaque', deps.requireAuth, async (req, res) => {
+    const userId = userDe(req);
+    const categoria = String((req.body as any)?.categoria || '') as CategoriaDestaque;
+    const candidato = String((req.body as any)?.candidato || '');
+    if (!CATEGORIAS_DESTAQUE.includes(categoria)) { res.status(400).json({ error: 'categoria' }); return; }
+    if (candidato === userId) { res.status(403).json({ error: 'si_mesmo', message: 'Não vale votar em si mesmo 😏' }); return; }
+    const s = await situacaoDoVoto(userId);
+    if (!s.noite || s.motivo) { res.status(403).json({ error: 'nao_pode', message: s.motivo }); return; }
+    const outro = await carregarPerfil(candidato);
+    // Só quem passou pela Casa nesta noite, na categoria certa.
+    const veio = await db.queryOne("SELECT 1 AS x FROM casa_eventos WHERE noite = ? AND user_id = ? AND tipo = 'entrou' LIMIT 1", [s.noite.chave, candidato]);
+    if (!outro || outro.cat !== categoria || !veio) { res.status(404).json({ error: 'candidato', message: 'Essa pessoa não está concorrendo nesta categoria.' }); return; }
+    if (await bloqueados(userId, candidato)) { res.status(404).json({ error: 'candidato', message: 'Essa pessoa não está disponível.' }); return; }
+    await db.run('DELETE FROM casa_votos WHERE noite = ? AND categoria = ? AND eleitor_id = ?', [s.noite.chave, categoria, userId]);
+    await db.run('INSERT INTO casa_votos (noite, semana, categoria, eleitor_id, candidato_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [s.noite.chave, semanaDaNoite(s.noite.chave, s.noite.tema), categoria, userId, candidato, new Date().toISOString()]);
+    await db.persist();
+    res.json({ ok: true });
   });
 
   // "O que te dá tesão hoje?": particular, só aparece para quem combina.

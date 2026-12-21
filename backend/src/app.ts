@@ -152,6 +152,7 @@ export type PublicUser = {
   officialAmbassadorSince?: string | null;
   officialAmbassadorHidden?: boolean;
   boosted?: boolean;
+  casaDestaque?: { categoria: string; ate: string } | null;
   disponivelHoje?: boolean;
   localizacaoGps?: boolean;
   topMonth?: { position: number; month: string | null } | null;
@@ -2930,6 +2931,10 @@ function rowToPublicUser(
       : {}),
     boosted: !!(row.boost_until && new Date(row.boost_until).getTime() > Date.now()),
     disponivelHoje: !!(row.disponivel_ate && new Date(row.disponivel_ate).getTime() > Date.now()),
+    // Destaque da Semana d'A Casa: coroa no perfil por 7 dias.
+    casaDestaque: row.casa_destaque_ate && Date.parse(String(row.casa_destaque_ate)) > Date.now() && row.casa_destaque_categoria
+      ? { categoria: String(row.casa_destaque_categoria), ate: String(row.casa_destaque_ate) }
+      : null,
     topMonth: row.top_month_position
       ? { position: Number(row.top_month_position), month: row.top_month_month ? String(row.top_month_month) : null }
       : null,

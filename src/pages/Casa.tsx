@@ -20,6 +20,7 @@ import BrandLogo from '@/components/BrandLogo';
 import { ToastAction } from '@/components/ui/toast';
 import RadioDaCasa from '@/components/RadioDaCasa';
 import RankingDaCasa from '@/components/RankingDaCasa';
+import DestaqueDaCasa from '@/components/DestaqueDaCasa';
 import CabineDaCasa from '@/components/CabineDaCasa';
 import { avisoDeMencao, contaComoNovaNaCabine, enviarComNovaTentativa } from '@/utils/salaDaCasa';
 import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDaCasa';
@@ -2214,7 +2215,9 @@ export default function Casa() {
       </Dialog>
       <Dialog open={rankingAberto} onOpenChange={setRankingAberto}>
         <DialogContent className="z-[9995] max-h-[85vh] max-w-sm overflow-y-auto">
-          <DialogHeader><DialogTitle>🏆 Ranking da Casa</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>👑 Destaque da Semana</DialogTitle></DialogHeader>
+          <DestaqueDaCasa />
+          <p className="mt-2 font-semibold">🏆 Ranking da noite</p>
           <RankingDaCasa />
         </DialogContent>
       </Dialog>
@@ -2653,6 +2656,7 @@ export default function Casa() {
           <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-200">💋 O que rola lá dentro</p>
           <ul className="mt-3 grid gap-1.5 text-sm text-white/85">
             <li>🟢🟡🟣🔴 Pulseira da noite: todo mundo sabe o que você topa</li>
+            <li>👑 Destaque da Semana: a Casa vota no homem, na mulher e no casal, e quem ganha leva coroa no perfil</li>
             <li>🎭 Esposa no Palco: a sala vota no que ela faz, no Quarto Cuckold</li>
             <li>💞 Diga o que te dá tesão, em segredo, e veja quem combina com você</li>
             <li>💋 A Lola puxa o jogo: eu nunca, verdade ou desafio, duelos e desafios com foto</li>
@@ -2665,6 +2669,7 @@ export default function Casa() {
         </div>
 
         <div className="rounded-3xl bg-white/5 p-5 ring-1 ring-white/10">
+          <DestaqueDaCasa soCampeoes />
           <p className="mb-3 font-semibold">🏆 Ranking dos casais</p>
           <RankingDaCasa />
         </div>

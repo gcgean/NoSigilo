@@ -1421,6 +1421,11 @@ export default function UserProfile() {
               {(profile as any)?.disponivelHoje && (
                 <Badge className="gap-1 border border-orange-500/40 bg-orange-500/15 text-orange-500">🔥 Disponível hoje</Badge>
               )}
+              {(profile as any)?.casaDestaque && (
+                <Badge className="gap-1 border border-amber-400/50 bg-gradient-to-r from-amber-400/25 to-rose-500/20 text-amber-500" data-testid="destaque-da-casa">
+                  👑 {({ casal: 'Casal', mulher: 'Mulher', homem: 'Homem' } as Record<string, string>)[(profile as any).casaDestaque.categoria] ?? 'Destaque'} da Semana n'A Casa
+                </Badge>
+              )}
               {(profile as any)?.topMonth && (
                 <Badge className="gap-1 border border-amber-400/40 bg-amber-400/15 text-amber-500">
                   {['🥇', '🥈', '🥉'][(((profile as any).topMonth.position as number) || 1) - 1] || '🏆'} Top do Mês
