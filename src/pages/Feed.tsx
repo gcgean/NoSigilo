@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import SugestoesPerfis from '@/components/SugestoesPerfis';
 import StoriesNaoVistos from '@/components/StoriesNaoVistos';
 import { textoDistancia } from '@/utils/distancia';
+import { fixarNaMemoria } from '@/utils/mediaCompression';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { Image, Video, Send, Heart, MessageCircle, MoreHorizontal, X, Lock, Crown, Trash2, Star, Clapperboard, Clapperboard as ReelsIcon, ChevronLeft, ChevronRight, Camera, Loader2, Radio, TimerReset, Bell, BellOff, MapPin, ArrowRight, Users, Eye, Flag, Home, Check, Tag, Ban, MessageCircleOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -165,20 +166,6 @@ const PHOTO_REACTION_LONG_PRESS_MS = 400;
 // a Cloudflare recusa mais de 100 MB. O servidor aceita até 500 MB e compacta.
 const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
 
-/**
- * No Chrome do Android o arquivo escolhido na galeria (sobretudo do Google
- * Fotos/nuvem) pode deixar de ser legível entre a escolha e o "Publicar": o
- * envio morre como "Network Error" sem chegar ao servidor (relato de
- * 07/11/2026). Copiar o vídeo para a memória na hora da escolha deixa o envio
- * estável — e, se nem isso der, avisamos já na escolha.
- * Só até 120 MB, para não estourar a memória do celular.
- */
-const COPIAR_VIDEO_ATE = 120 * 1024 * 1024;
-async function fixarVideoNaMemoria(f: File): Promise<File> {
-  if (!f.type.startsWith('video/') || f.size > COPIAR_VIDEO_ATE) return f;
-  const dados = await f.arrayBuffer();
-  return new File([dados], f.name, { type: f.type, lastModified: f.lastModified });
-}
 const AVISO_VIDEO_GRANDE = 'O limite é 500 MB por vídeo. Dica: grave em 720p ou corte o vídeo em partes menores.';
 // Máximo de fotos/vídeos numa publicação (o servidor aceita até 10 mediaIds).
 const MAX_ANEXOS_POST = 10;
@@ -355,6 +342,8 @@ export default function Feed() {
   const [hasMore, setHasMore] = useState(() => (voltandoAoFeed ? fotoDoFeed!.hasMore : true));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  // Fotos/vídeos escolhidos que ainda estão sendo lidos do celular.
+  const [preparandoAnexos, setPreparandoAnexos] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null); // 0–100 durante upload; 100 = processando no servidor
   const publishGuardRef = useRef(false); // trava síncrona contra toque duplo (evita post/foto duplicada)
   const [storyPromptMediaId, setStoryPromptMediaId] = useState<string | null>(null);
@@ -1303,15 +1292,19 @@ export default function Feed() {
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
     void (async () => {
+      setPreparandoAnexos((n) => n + 1);
       const list: { id: string; file: File; url: string }[] = [];
       for (const original of acceptedFiles.slice(0, vagas)) {
         let f = original;
         try {
-          f = await fixarVideoNaMemoria(original);
+          f = await fixarNaMemoria(original);
         } catch {
+          const ehVideo = original.type.startsWith('video/');
           toast({
-            title: 'Não conseguimos abrir esse vídeo',
-            description: 'Se ele está só na nuvem (Google Fotos), baixe para o celular e escolha de novo.',
+            title: ehVideo ? 'Não conseguimos abrir esse vídeo' : 'Não conseguimos abrir essa foto',
+            description: ehVideo
+              ? 'Se ele está só na nuvem (Google Fotos), baixe para o celular e escolha de novo.'
+              : 'Escolha a foto de novo. Se ela está só na nuvem (Google Fotos), baixe para o celular antes.',
             variant: 'destructive',
           });
           continue;
@@ -1323,7 +1316,22 @@ export default function Feed() {
         });
       }
       if (list.length) setAttachments((prev) => [...prev, ...list]);
+      setPreparandoAnexos((n) => n - 1);
     })();
+  };
+
+  // Conto erótico: mesma leitura na hora da escolha das publicações.
+  const anexarAoConto = async (arquivos: File[]) => {
+    setPreparandoAnexos((n) => n + 1);
+    for (const original of arquivos) {
+      try {
+        const file = await fixarNaMemoria(original);
+        setExpAttachments((p) => [...p, { id: `${file.name}-${Math.random()}`, file, url: URL.createObjectURL(file), isVideo: file.type.startsWith('video/') }]);
+      } catch {
+        toast({ title: 'Não conseguimos abrir esse arquivo', description: 'Escolha de novo. Se ele está só na nuvem (Google Fotos), baixe para o celular antes.', variant: 'destructive' });
+      }
+    }
+    setPreparandoAnexos((n) => n - 1);
   };
 
   const removeAttachment = (idx: number) => {
@@ -2301,7 +2309,7 @@ export default function Feed() {
                     className="hidden"
                     onChange={(e) => {
                       const files = Array.from(e.target.files || []).slice(0, 10 - expAttachments.length);
-                      setExpAttachments((p) => [...p, ...files.map((f) => ({ id: `${f.name}-${Math.random()}`, file: f, url: URL.createObjectURL(f), isVideo: false }))]);
+                      void anexarAoConto(files);
                       if (expFileInputRef.current) expFileInputRef.current.value = '';
                     }}
                   />
@@ -2316,9 +2324,7 @@ export default function Feed() {
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (file && expAttachments.length < 10) {
-                        setExpAttachments((p) => [...p, { id: `${file.name}-${Math.random()}`, file, url: URL.createObjectURL(file), isVideo: true }]);
-                      }
+                      if (file && expAttachments.length < 10) void anexarAoConto([file]);
                       if (expVideoInputRef.current) expVideoInputRef.current.value = '';
                     }}
                   />
@@ -2328,7 +2334,7 @@ export default function Feed() {
               <Button
                 size="sm"
                 className="h-11 rounded-xl bg-gradient-primary px-4 text-sm font-medium hover:opacity-90 gap-2 sm:h-9 sm:rounded-md sm:px-3"
-                disabled={(experienceDescription.trim().length < 20 && audiosConto.length === 0) || !expCategoria || isPublishingExperience}
+                disabled={(experienceDescription.trim().length < 20 && audiosConto.length === 0) || !expCategoria || isPublishingExperience || preparandoAnexos > 0}
                 onClick={handlePublishExperience}
               >
                 <Send className="w-4 h-4" />
@@ -2562,12 +2568,14 @@ export default function Feed() {
               <Button
                 size="sm"
                 className="h-11 w-full rounded-xl bg-gradient-primary px-4 text-sm font-medium hover:opacity-90 gap-2 min-[420px]:w-auto min-[420px]:shrink-0 sm:h-9 sm:rounded-md sm:px-3"
-                disabled={(!postContent.trim() && attachments.length === 0) || isPublishing}
+                disabled={(!postContent.trim() && attachments.length === 0) || isPublishing || preparandoAnexos > 0}
                 onClick={handlePublish}
               >
                 <Send className="w-4 h-4" />
                 {isPublishing
                   ? (uploadProgress !== null && uploadProgress < 100 ? `Enviando ${uploadProgress}%` : 'Publicando...')
+                  : preparandoAnexos > 0
+                    ? 'Carregando arquivo…'
                   : attachments.some((a) => a.file.type.startsWith('video/')) && temasVideo.length === 0
                     ? 'Escolha o tema'
                     : 'Publicar'}

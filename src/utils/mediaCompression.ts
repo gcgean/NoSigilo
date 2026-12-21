@@ -206,10 +206,34 @@ export async function fotoLidaNaMemoria(file: File): Promise<File> {
   try {
     bytes = typeof file.arrayBuffer === 'function' ? await file.arrayBuffer() : await lerComFileReader(file);
   } catch {
-    throw new Error(FOTO_NAO_LE);
+    // Foto ainda chegando da nuvem costuma abrir na segunda tentativa.
+    try {
+      await new Promise((r) => setTimeout(r, 600));
+      bytes = await lerComFileReader(file);
+    } catch {
+      throw new Error(FOTO_NAO_LE);
+    }
   }
   if (file.size > 0 && bytes.byteLength === 0) throw new Error(FOTO_NAO_LE);
   return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+}
+
+/** Acima disto o vídeo não é copiado, para não estourar a memória do celular. */
+const COPIAR_VIDEO_ATE = 120 * 1024 * 1024;
+
+/**
+ * Chamar assim que a pessoa ESCOLHE o arquivo. No Android o acesso à foto ou ao
+ * vídeo da galeria pode ser cortado entre a escolha e o "Publicar". Vídeo já era
+ * copiado na escolha desde 07/11/2026; foto só era lida ao publicar e falhava
+ * para quem demorava escrevendo o texto (caso FECTOR, 20/12/2026).
+ */
+export async function fixarNaMemoria(file: File): Promise<File> {
+  if (file.type.startsWith('video/')) {
+    if (file.size > COPIAR_VIDEO_ATE) return file;
+    return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
+  }
+  if (file.type.startsWith('image/') || ehFotoHeic(file)) return fotoLidaNaMemoria(file);
+  return file;
 }
 
 function lerComFileReader(file: File): Promise<ArrayBuffer> {

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { pixelsTodosBrancos, fotoLidaNaMemoria, FOTO_NAO_LE } from './mediaCompression';
+import { describe, it, expect, vi } from 'vitest';
+import { pixelsTodosBrancos, fixarNaMemoria, fotoLidaNaMemoria, FOTO_NAO_LE } from './mediaCompression';
 
 // 18/12/2026: em alguns Android a foto não era desenhada e o post saía todo branco.
 describe('foto que saiu em branco', () => {
@@ -24,6 +24,31 @@ describe('foto que o celular não consegue ler', () => {
   it('avisa em português quando a leitura falha', async () => {
     const f = new File([new Uint8Array([1])], 'b.jpg', { type: 'image/jpeg' });
     Object.defineProperty(f, 'arrayBuffer', { value: () => Promise.reject(new DOMException('x', 'NotReadableError')) });
+    // A segunda tentativa (FileReader) também falha.
+    const leitura = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+    });
     await expect(fotoLidaNaMemoria(f)).rejects.toThrow(FOTO_NAO_LE);
+    leitura.mockRestore();
+  });
+
+  it('tenta de novo antes de desistir', async () => {
+    const f = new File([new Uint8Array([7, 8])], 'c.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(f, 'arrayBuffer', { value: () => Promise.reject(new DOMException('x', 'NotReadableError')) });
+    expect((await fotoLidaNaMemoria(f)).size).toBe(2);
+  });
+
+  // 20/12/2026 (FECTOR): escolhia a foto, escrevia o texto e o Android cortava o acesso.
+  it('foto e vídeo fixados na escolha continuam legíveis depois que o celular corta o acesso', async () => {
+    for (const type of ['image/jpeg', 'video/mp4']) {
+      let cortado = false;
+      const original = new File([new Uint8Array([1, 2, 3, 4])], 'd', { type });
+      const ler = original.arrayBuffer?.bind(original) ?? (async () => new Uint8Array([1, 2, 3, 4]).buffer);
+      Object.defineProperty(original, 'arrayBuffer', { value: () => (cortado ? Promise.reject(new DOMException('x', 'NotReadableError')) : ler()) });
+      const copia = await fixarNaMemoria(original);
+      cortado = true;
+      expect((await fotoLidaNaMemoria(copia)).size).toBe(4);
+      expect(copia.type).toBe(type);
+    }
   });
 });

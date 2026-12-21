@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SeloExpirando, expiraEmBreve } from '@/components/SeloExpirando';
 import NomePerfil from '@/components/NomePerfil';
 import { EscolherMusica, SeloDaMusica, useTrechoDaMusica, type MusicaEscolhida, type MusicaDoStory } from '@/components/MusicaDoStory';
-import { ehFotoHeic, heicParaJpeg, FOTO_NAO_ABRE } from '@/utils/mediaCompression';
+import { ehFotoHeic, fixarNaMemoria, heicParaJpeg, FOTO_NAO_ABRE } from '@/utils/mediaCompression';
 import { createPortal } from 'react-dom';
 import {
   Camera, Eye, MessageCircle, Trash2, X, Send, Heart,
@@ -1997,7 +1997,14 @@ export default function Stories() {
 
   const handleUpload = async (escolhido: File) => {
     if (!escolhido) return;
-    let file = escolhido;
+    let file: File;
+    // Lê já na escolha: no editor a pessoa demora, e o Android pode cortar o acesso.
+    try {
+      file = await fixarNaMemoria(escolhido);
+    } catch {
+      toast({ title: 'Não conseguimos abrir esse arquivo', description: 'Escolha de novo. Se ele está só na nuvem (Google Fotos), baixe para o celular antes.', variant: 'destructive' });
+      return;
+    }
     // HEIC (iPhone e alguns Android) não aparece na prévia do Chrome: converte antes de abrir o editor.
     if (ehFotoHeic(file)) {
       try {
