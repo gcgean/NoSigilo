@@ -74,7 +74,7 @@ type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitr
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
   id: string; tipo: 'enquete' | 'eu_nunca' | 'quiz' | 'vd' | 'match' | 'foto' | 'duelo' | 'relampago'; fimEm: string;
-  fase?: 'fotos' | 'votacao'; jaEnviei?: boolean; vencedorNome?: string | null; cumpriram?: number; quem?: 'todos' | 'casal';
+  fase?: 'fotos' | 'votacao'; semFoto?: boolean; jaEnviei?: boolean; vencedorNome?: string | null; cumpriram?: number; quem?: 'todos' | 'casal';
   texto?: string; opcoes?: string[]; meuVoto?: number | string | null; votos?: number[] | null; total?: number;
   alvoNome?: string; souAlvo?: boolean;
   aNome?: string; bNome?: string; souParte?: boolean; jaRespondi?: boolean;
@@ -264,7 +264,7 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera }: { jogo: Jogo; pode
         <p className="text-sm text-white/80">A sala está votando em você 👀 ({jogo.total ?? 0} votos)</p>
       ) : (
         <div>
-          <p className="mb-2 text-xs text-white/70">Abra as duas fotos no chat (1 vez cada) e vote:</p>
+          <p className="mb-2 text-xs text-white/70">{jogo.semFoto ? 'Toque em quem você prefere (vale 2 pontos):' : 'Abra as duas fotos no chat (1 vez cada) e vote:'}</p>
           <div className="grid grid-cols-2 gap-2">
             {(['a', 'b'] as const).map((lado) => (
               <Button
@@ -514,13 +514,14 @@ export default function Casa() {
       if (!silencioso && !jaPerguntou && data?.eu?.podeFalar && !data?.eu?.querBrincar) setPerguntaBrincar(salaId);
     } catch (e) {
       const dados = (e as any)?.response?.data;
-      if (dados?.error === 'suruba_merito' && dados?.titulo) {
+      if (String(dados?.error).startsWith('suruba_') && dados?.titulo) {
         // 19/12/2026: mostra quanto falta (em 18/12, 112 solteiros barrados e nenhum entrou depois).
         if (!silencioso) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
       } else if (dados?.error === 'lotada_homens') {
         if (!silencioso) toast({ title: 'Cota de homens cheia nesta sala', description: 'Toque em "Entrar na fila" e a gente te chama quando abrir vaga.' });
       } else if (!silencioso) toast({ title: erroDe(e, 'Não foi possível entrar agora.'), variant: 'destructive' });
-      setEstado(null);
+      // Barrado na Suruba continua na sala em que estava (o tempo dele segue contando).
+      setEstado((atual) => (String(dados?.error).startsWith('suruba_') && atual && atual.sala.id !== salaId ? atual : null));
       void carregar();
     } finally {
       setEntrando(null);
@@ -580,7 +581,11 @@ export default function Casa() {
       const { data } = await apiClient.post(`/casa/${salaId}/fila`, { entrar: true });
       toast({ title: `Você está na fila (posição ${data.posicaoNaFila})`, description: 'Quando abrir vaga, chega um aviso e você tem 3 minutos para entrar.' });
       void carregar();
-    } catch (e) { toast({ title: erroDe(e, 'Não foi possível entrar na fila.'), variant: 'destructive' }); }
+    } catch (e) {
+      const dados = (e as any)?.response?.data;
+      if (dados?.error === 'suruba_merito' && dados?.titulo) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
+      else toast({ title: erroDe(e, 'Não foi possível entrar na fila.'), variant: 'destructive' });
+    }
   };
 
   const sair = useCallback(async () => {
@@ -1017,7 +1022,8 @@ export default function Casa() {
     if (!salaAtual || !estado?.jogo) return;
     try {
       const { data } = await apiClient.post(`/casa/${salaAtual}/jogo`, { jogoId: estado.jogo.id, valor });
-      if (data?.acertou === false) toast({ title: 'Errou! 😅' });
+      if (data?.acertou === false) toast({ title: 'Errou! 😅', ...(data?.pontos ? { description: `Mas valeu tentar: +${data.pontos} pontos` } : {}) });
+      else if (data?.pontos) toast({ title: `+${data.pontos} pontos no ranking da noite 🔥`, duration: 2_500 });
       if (estado.jogo.tipo === 'quiz') setEstado((e) => e && e.jogo ? { ...e, jogo: { ...e.jogo, meuVoto: Number(valor) } } : e);
     } catch (e) { toast({ title: erroDe(e, 'Essa rodada já acabou.') }); }
   };

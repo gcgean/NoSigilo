@@ -333,6 +333,28 @@ export const TEMAS_DUELO: Item[] = [
   mq('Quem provoca melhor só com a alça caindo 🖤'),
 ];
 
+/** Duelo de um toque (22/12/2026): sem foto, a sala só toca no nome de quem prefere. */
+export const TEMAS_DUELO_TOQUE: Item[] = [
+  q('Quem vocês levariam pra cabine agora? 🚪'),
+  q('Quem tem cara de ser mais safado(a) entre quatro paredes? 😈'),
+  q('Quem beija melhor, só pelo jeito? 💋'),
+  q('Com quem vocês dividiriam um drink e uma banheira? 🛁'),
+  q('Quem faria vocês perderem a hora de ir embora? ⏰'),
+  q('Quem vocês chamariam pra dançar coladinho? 💃'),
+  q('Quem ia mandar em vocês a noite inteira? 👑'),
+  q('Quem provoca mais sem dizer uma palavra? 😏'),
+  q('De quem vocês queriam receber uma massagem agora? 🔥'),
+  q('Quem vocês queriam encontrar no elevador? 😏'),
+  mq('Com quem vocês topavam um ménage hoje? 🔥'),
+  mq('Quem geme mais gostoso, na opinião de vocês? 😮‍💨'),
+  mq('Quem aguenta mais tempo sem parar? 😈'),
+  mq('Quem vocês queriam só olhando vocês transarem? 👀'),
+  mq('Quem vocês amarravam na cama? ⛓️'),
+  mq('Quem manda melhor com a boca, pelo palpite de vocês? 👅'),
+  mq('Quem vocês queriam por cima agora? 🔥'),
+  mq('Quem deixaria a cama mais bagunçada? 🛏️'),
+];
+
 /** Relâmpago: a sala toda pode cumprir; o primeiro ganha os tokens. */
 export const TEMAS_RELAMPAGO: Array<Item & { quem: 'todos' | 'casal' }> = [
   { ...q('Primeiro casal que mandar um vídeo de 10 segundos de um beijo ganha 10 tokens 💋'), quem: 'casal' },

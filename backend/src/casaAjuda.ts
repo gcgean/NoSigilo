@@ -31,7 +31,7 @@ const DUVIDAS: Duvida[] = [
   },
   {
     padrao: /como (a gente |nos |eu )?(brinca|brincar|participa|participar|interag)/,
-    resposta: 'Toque em "Quero brincar" lá em cima: eu te chamo para as brincadeiras da noite (eu nunca, verdade ou desafio, duelos) 🔥 E pode pagar um drink pra quem te chamou atenção tocando na foto dela.',
+    resposta: 'Toque em "Quero brincar" lá em cima: eu te chamo para as brincadeiras da noite (eu nunca, verdade ou desafio, duelos) 🔥 Votar também vale pontos no ranking da noite. E pode pagar um drink pra quem te chamou atenção tocando na foto dela.',
   },
   {
     padrao: /perdid[oa]|nao sei .{0,10}funciona|nao (entendi|entendo|to entendendo|estou entendendo|sei como (funciona|usa|mexe)|sei (o que|oq) fazer|sei responder)|como (funciona|que funciona|usa|mexe)( isso| aqui| esse trem| a casa)?\b|tentando entender|igual cego|que nem cego|mais perdid|aprendendo a mexer|quem me (explica|apresenta)/,

@@ -26,7 +26,7 @@ import type { Server as SocketIOServer } from 'socket.io';
 import type { DbHandle } from './db.js';
 import {
   BOAS_VINDAS, BRINCADEIRAS_DA_SALA, CHAMADAS_PARA_SALA, COMENTARIOS_RESULTADO, DESAFIOS, ENQUETES, EU_NUNCA, FUGIU, PERFIL_DA_SALA,
-  PERGUNTAS_QUENTES, PROVOCACOES_CABINE, DADO_ACOES, DADO_PARTES, QUIZ, SUGESTOES_DE_DESAFIO, TEMAS_DE_FESTA, TEMAS_DUELO, TEMAS_FOTO, TEMAS_RELAMPAGO, VERDADES,
+  PERGUNTAS_QUENTES, PROVOCACOES_CABINE, DADO_ACOES, DADO_PARTES, QUIZ, SUGESTOES_DE_DESAFIO, TEMAS_DE_FESTA, TEMAS_DUELO, TEMAS_DUELO_TOQUE, TEMAS_FOTO, TEMAS_RELAMPAGO, VERDADES,
   temaAutomatico, type Item, type Nivel, type PacoteDaSala, type SalaTematica, type TemaDeFesta,
 } from './casaBrincadeiras.js';
 
@@ -153,6 +153,8 @@ type Presente = {
   /** Cumpriu um desafio: pode mandar uma "revelação" (foto extra paga) até esta hora. */
   revelarAte: number;
   pulseira: Pulseira | null;
+  /** Solteiro que entrou na Suruba pela conversa: ocupa uma das vagas limitadas. */
+  vagaConversa?: boolean;
   /** Olhares que esta pessoa deu: alvo -> quando (olhares cruzados viram sugestão de cabine). */
   olhares: Map<string, number>;
 };
@@ -199,7 +201,7 @@ type Jogo =
   | { id: string; tipo: 'vd'; alvoId: string; alvoNome: string; fimEm: number }
   | { id: string; tipo: 'match'; aId: string; aNome: string; bId: string; bNome: string; respostas: Map<string, boolean>; fimEm: number }
   | { id: string; tipo: 'foto'; alvoId: string; alvoNome: string; tema: string; fimEm: number }
-  | { id: string; tipo: 'duelo'; aId: string; aNome: string; bId: string; bNome: string; tema: string; fase: 'fotos' | 'votacao'; enviados: Set<string>; votos: Map<string, 'a' | 'b'>; fimEm: number }
+  | { id: string; tipo: 'duelo'; aId: string; aNome: string; bId: string; bNome: string; tema: string; fase: 'fotos' | 'votacao'; semFoto?: boolean; enviados: Set<string>; votos: Map<string, 'a' | 'b'>; fimEm: number }
   | { id: string; tipo: 'relampago'; tema: string; quem: 'todos' | 'casal'; vencedor: { id: string; nome: string } | null; cumpriram: Set<string>; fimEm: number };
 
 type Sala = {
@@ -307,23 +309,48 @@ const FOGO_MIN_PESSOAS = 8;
 const FOGO_MIN_MENSAGENS = 40;
 const FOGO_INTERVALO_MS = 30 * 60_000;
 const FOGO_MAX_CONVITES = 300;
-// Suruba: o solteiro precisa de pontos na noite ou de curtidas de casais/mulheres.
+// Suruba: o solteiro precisa de pontos na noite, de curtidas de casais/mulheres ou
+// (22/12/2026) de ter ficado na Casa e conversado; por este último caminho há vagas
+// limitadas ao mesmo tempo. Em 19/12 foram 97 barrados, 90 com zero ponto, e 1 entrou.
 const SURUBA_MIN_PONTOS = 10;
 const SURUBA_MIN_CURTIDAS = 2;
+const SURUBA_MIN_MINUTOS = 20;
+const SURUBA_MIN_FALAS = 3;
+const SURUBA_VAGAS_CONVERSA = 3;
+/** Brincadeira de um toque (22/12/2026): votar também pontua, senão ninguém votava. */
+const PONTOS_VOTO = 2;
+const PONTOS_QUIZ = 5;
+const PONTOS_DUELO_TOQUE = 10;
 /** Proteção das mulheres: quantos homens diferentes podem abordar a mesma mulher na janela. */
 const ABORDAGENS_MAX_HOMENS = 3;
 const ABORDAGENS_JANELA_MS = 5 * 60_000;
 const PAUSA_ABORDAGENS_MS = 15 * 60_000;
 
-/** Recusa da Suruba com o progresso do solteiro (19/12/2026). */
-export function textoDaSuruba(pontos: number, curtidas: number, agora: string | null) {
-  const faltamPontos = Math.max(0, SURUBA_MIN_PONTOS - pontos);
-  const faltamCurtidas = Math.max(0, SURUBA_MIN_CURTIDAS - curtidas);
-  const jeitos = 'Ative "Quero brincar" 🔥 e cumpra um desafio da Lola (foto = 10 pontos, primeiro no Relâmpago = 15)';
+/** Recusa da Suruba com o progresso do solteiro (19/12/2026), do jeito mais fácil para o mais difícil. */
+export function textoDaSuruba(p: { pontos: number; curtidas: number; minutos: number; falas: number }, agora: string | null) {
+  const faltaMin = Math.max(0, SURUBA_MIN_MINUTOS - p.minutos);
+  const faltaFalas = Math.max(0, SURUBA_MIN_FALAS - p.falas);
+  const partes = [
+    faltaMin > 0 ? `${faltaMin} min na Casa` : '',
+    faltaFalas > 0 ? `${faltaFalas} ${faltaFalas === 1 ? 'mensagem' : 'mensagens'} nas salas` : '',
+  ].filter(Boolean);
   return {
-    titulo: `🔒 Suruba: você tem ${pontos} de ${SURUBA_MIN_PONTOS} pontos e ${curtidas} de ${SURUBA_MIN_CURTIDAS} curtidas de casais/mulheres`,
-    dica: `${agora ? `${agora} ` : ''}Faltam ${faltamPontos} ponto${faltamPontos === 1 ? '' : 's'} ou ${faltamCurtidas} curtida${faltamCurtidas === 1 ? '' : 's'}. ${jeitos}, ou peça pra um casal te chamar 😈`,
+    titulo: `🔒 Suruba: ${partes.length ? `falta${faltaMin === 1 || (faltaMin === 0 && faltaFalas === 1) ? '' : 'm'} ${partes.join(' e ')}` : 'quase lá'}`,
+    dica: `${agora ? `${agora} ` : ''}Ou faça ${SURUBA_MIN_PONTOS} pontos (você tem ${p.pontos}): votar nas brincadeiras da Lola vale ${PONTOS_VOTO}, desafio da foto vale 10. Também entra com ${SURUBA_MIN_CURTIDAS} curtidas de casais ou mulheres (você tem ${p.curtidas}) ou se um casal te chamar 😈`,
   };
+}
+
+/** Minutos que a pessoa passou dentro das salas nesta noite, somando as visitas. */
+export function minutosNaCasa(eventos: { tipo: string; created_at: string }[], agoraMs: number): number {
+  let total = 0;
+  let aberto: number | null = null;
+  for (const e of [...eventos].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    const em = Date.parse(e.created_at);
+    if (e.tipo === 'entrou') aberto ??= em;
+    else if (aberto !== null && TIPOS_DE_SAIDA.has(e.tipo)) { total += em - aberto; aberto = null; }
+  }
+  if (aberto !== null) total += Math.max(0, agoraMs - aberto);
+  return Math.floor(total / 60_000);
 }
 // Cabine fechada entra na lista da entrada se teve conversa nos últimos 10 min.
 const CABINE_CONVERSANDO_MS = 10 * 60_000;
@@ -659,7 +686,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     ['quarto', novaSala('quarto', 'Quarto Escuro', '🖤', 'Para quem veio brincar de verdade. Sem filtro (com respeito).', 'muito_quente', false)],
     ['cuckold', novaSala('cuckold', 'Quarto Cuckold', '😈', 'Casais exibem a esposa para os homens: o marido gosta de ver os outros desejando, e até transando com ela. Sempre aberto: solteiros entram à vontade, sem fila. Quem escolhe é ela, e o casal pode chamar o solteiro para as outras salas.', 'muito_quente', false, false, true)],
     // Suruba no lugar do Glory Hole (31/10/2026). O id 'glory' ficou para não quebrar o histórico.
-    ['glory', novaSala('glory', 'Suruba', '🫦', 'Onde todo mundo se pega. Casais e mulheres entram direto; solteiro entra se animou a noite (pontos nas brincadeiras ou curtidas de casais e mulheres) ou se um casal ou uma mulher chamar.', 'muito_quente', false)],
+    ['glory', novaSala('glory', 'Suruba', '🫦', 'Onde todo mundo se pega. Casais e mulheres entram direto; solteiro entra se ficou na Casa e conversou, se fez pontos nas brincadeiras, se ganhou curtidas ou se um casal ou uma mulher chamar.', 'muito_quente', false)],
   ]);
   const convites = new Map<string, { de: string; para: string; sala: SalaId; criadoEm: number }>();
   // Desafios sugeridos por um perfil para outro, valendo tokens (guardados até cumprir).
@@ -1428,6 +1455,11 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     return Math.max(c.mulher + c.casal + c.outros, 2);
   };
 
+  const esperaVagaDeConversa = new Set<string>();
+  /** Suruba: quantas vagas de solteiro "pela conversa" estão livres agora. */
+  const vagasDeConversa = (sala: Sala) =>
+    SURUBA_VAGAS_CONVERSA - [...sala.presentes.values()].filter((p) => p.vagaConversa && !p.semSinal).length;
+
   const jogoPublico = (j: Jogo | null, userId: string) => {
     if (!j) return null;
     const base = { id: j.id, tipo: j.tipo, fimEm: new Date(j.fimEm).toISOString() };
@@ -1439,7 +1471,7 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     if (j.tipo === 'duelo') {
       const souParte = j.aId === userId || j.bId === userId;
       return {
-        ...base, texto: j.tema, aNome: j.aNome, bNome: j.bNome, fase: j.fase, souParte,
+        ...base, texto: j.tema, aNome: j.aNome, bNome: j.bNome, fase: j.fase, semFoto: !!j.semFoto, souParte,
         jaEnviei: j.enviados.has(userId), meuVoto: j.votos.get(userId) ?? null, total: j.votos.size,
       };
     }
@@ -2139,7 +2171,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         { tipo: 'match', peso: pessoas.length >= 2 ? 12 : 0 },
         // Desafios com câmera: os que mais esquentam a sala.
         { tipo: 'foto', peso: pessoas.length >= 1 ? 18 : 0 },
-        { tipo: 'duelo', peso: pessoas.length >= 2 && falantes(sala).length >= 3 ? 14 : 0 },
+        // 22/12/2026: os duelos de foto terminavam em W.O.; a maior parte virou duelo de um toque.
+        { tipo: 'duelo', peso: pessoas.length >= 2 && falantes(sala).length >= 3 ? 4 : 0 },
+        { tipo: 'duelo_toque', peso: pessoas.length >= 2 && falantes(sala).length >= 3 ? 16 : 0 },
         { tipo: 'relampago', peso: falantes(sala).length >= 2 ? 12 : 0 },
       ];
       const totalPeso = opcoes.reduce((s, o) => s + o.peso, 0);
@@ -2201,7 +2235,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         const tema = itemDoBanco(sala, TEMAS_FOTO, 'fo', alvo.cat, 'foto').replace('{nome}', alvo.nome);
         sala.jogo = { id: randomUUID(), tipo: 'foto', alvoId: alvo.id, alvoNome: alvo.nome, tema, fimEm: agora + 150_000 };
         lola(sala, `📸 DESAFIO DA FOTO! ${tema}\nVocê tem 2 minutos e meio. Cumpriu, ganha +5 tokens. Não quer? Toca em "Passo" 😉`);
-      } else if (tipo === 'duelo') {
+      } else if (tipo === 'duelo' || tipo === 'duelo_toque') {
         // De preferência dois do mesmo tipo de perfil (casal x casal, mulher x mulher).
         const embaralhados = embaralhar(pessoas);
         let par: [Presente, Presente] | null = null;
@@ -2211,6 +2245,13 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         }
         if (!par) par = [embaralhados[0], embaralhados[1]];
         const [a, b] = par;
+        if (tipo === 'duelo_toque') {
+          const pergunta = itemDoBanco(sala, TEMAS_DUELO_TOQUE, 'dt');
+          sala.jogo = { id: randomUUID(), tipo: 'duelo', semFoto: true, aId: a.id, aNome: a.nome, bId: b.id, bNome: b.nome, tema: pergunta, fase: 'votacao', enviados: new Set(), votos: new Map(), fimEm: agora + 90_000 };
+          lola(sala, `🔥 DUELO DE UM TOQUE: ${a.nome} x ${b.nome}! ${pergunta}\nÉ só tocar no nome. Quem vencer é Rei/Rainha da Noite 👑 e cada voto vale ${PONTOS_VOTO} pontos`);
+          avisarJogo(sala);
+          return;
+        }
         const tema = itemDoBanco(sala, TEMAS_DUELO, 'du');
         sala.jogo = { id: randomUUID(), tipo: 'duelo', aId: a.id, aNome: a.nome, bId: b.id, bNome: b.nome, tema, fase: 'fotos', enviados: new Set(), votos: new Map(), fimEm: agora + 180_000 };
         lola(sala, `🔥 DUELO: ${a.nome} x ${b.nome}! Tema: ${tema} (sem rosto). Mandem a foto pela câmera em até 3 minutos. Depois a sala vota em quem foi mais quente, e quem ganhar vira Rei/Rainha da Noite 👑 + 10 tokens`);
@@ -2262,6 +2303,23 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       lola(sala, j.vencedor
         ? `⚡ Fim do relâmpago! ${j.vencedor.nome} foi o primeiro e levou +10 tokens. ${j.cumpriram.size > 1 ? `${j.cumpriram.size} pessoas cumpriram, abram as fotos (1 vez) 🔥` : ''}`
         : '⚡ Ninguém teve coragem no relâmpago desta vez 😏');
+    } else if (j.tipo === 'duelo' && j.semFoto) {
+      const a = [...j.votos.values()].filter((v) => v === 'a').length;
+      const b = j.votos.size - a;
+      if (j.votos.size === 0) lola(sala, `Ninguém votou em ${j.aNome} x ${j.bNome}? Tô vendo vocês aí só espiando 👀`);
+      else {
+        for (const id of [j.aId, j.bId]) pontuar(id, 5, 'duelo_participou');
+        if (a === b) lola(sala, `🔥 Deu empate entre ${j.aNome} e ${j.bNome}! A sala quer os dois 😈`);
+        else {
+          const venc = a > b ? { id: j.aId, nome: j.aNome, n: a } : { id: j.bId, nome: j.bNome, n: b };
+          // Sem foto não tem prêmio em tokens: só a coroa e os pontos.
+          reisDaNoite.set(venc.id, chaveDaNoite);
+          registrarEvento(sala.id, 'rei', venc.id);
+          pontuar(venc.id, PONTOS_DUELO_TOQUE, 'duelo_toque_venceu');
+          lola(sala, `👑 ${venc.nome} venceu com ${venc.n} voto${venc.n === 1 ? '' : 's'} e é Rei/Rainha da Noite! Quem vai provar? 😈`);
+          avisarPresentes(sala);
+        }
+      }
     } else if (j.tipo === 'duelo') {
       if (j.fase === 'fotos' && j.enviados.size < 2) {
         const so = j.enviados.has(j.aId) ? { id: j.aId, nome: j.aNome } : j.enviados.has(j.bId) ? { id: j.bId, nome: j.bNome } : null;
@@ -2370,8 +2428,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       }
       // Fila de espera dos homens: abriu vaga, chama o primeiro (3 min de prioridade).
       if (sala.convocado && agora > sala.convocado.ate) sala.convocado = null;
-      if (!sala.convocado && sala.fila.length > 0 && contagem(sala).homem < limiteDeHomens(sala)) {
-        const proximo = sala.fila.shift()!;
+      // Na Suruba, quem espera vaga "da conversa" só é chamado quando uma dessas abre.
+      const proximo = !sala.convocado && sala.fila.length > 0 && contagem(sala).homem < limiteDeHomens(sala)
+        ? sala.fila.find((id) => sala.id !== 'glory' || !esperaVagaDeConversa.has(id) || vagasDeConversa(sala) > 0) : undefined;
+      if (proximo) {
+        sala.fila = sala.fila.filter((id) => id !== proximo);
         sala.convocado = { userId: proximo, ate: agora + 3 * 60_000 };
         emitirPara(proximo, 'casa.vaga', { sala: sala.id, nome: sala.nome });
         void deps.push(proximo, { title: `🔥 Abriu vaga no ${sala.nome}!`, body: 'Sua vez na fila d\'A Casa: você tem 3 minutos para entrar.', url: '/casa', tag: 'casa-vaga' }).catch(() => {});
@@ -2382,13 +2443,13 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       const chaveShow = `${noite.chave}:${sala.id}`;
       if (br.hora === 23 && minuto >= 55 && !showAvisado.has(chaveShow) && !guardada(sala)) {
         showAvisado.add(chaveShow);
-        lola(sala, '🎆 Daqui a 5 minutos começa o SHOW DA MEIA-NOITE! Marquem "Quero brincar" e preparem a câmera 😈');
+        lola(sala, '🎆 Daqui a 5 minutos começa o SHOW DA MEIA-NOITE! Marquem "Quero brincar" e não saiam daqui 😈');
       }
       if (br.hora === 0 && !showFeito.has(chaveShow) && falantes(sala).length >= 2) {
         showFeito.add(chaveShow);
         if (sala.jogo) await encerrarJogo(sala, 'fim');
         lola(sala, '🎆🎆 SHOW DA MEIA-NOITE! As luzes baixaram… é agora que a Casa esquenta de verdade 🔥');
-        await iniciarJogo(sala, brincantes(sala).length >= 2 && falantes(sala).length >= 3 ? 'duelo' : 'relampago');
+        await iniciarJogo(sala, brincantes(sala).length >= 2 && falantes(sala).length >= 3 ? 'duelo_toque' : 'relampago');
       }
       if (sala.jogo && agora >= sala.jogo.fimEm) await encerrarJogo(sala, 'tempo');
       if (!sala.jogo && agora >= sala.proximoJogoEm && falantes(sala).length >= 2) {
@@ -2854,7 +2915,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const relogio = setInterval(() => { tick().catch((err) => console.error('[casa] tick', err)); }, 15_000);
   relogio.unref?.();
   // Os testes chamam os avisos direto, sem esperar o relógio de 15 s.
-  app.set('casaAvisos', { lembrarReservas, convidarParaOTema });
+  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo) });
 
   // ─── Rotas ────────────────────────────────────────────────────────────────
   const carregarPerfil = async (userId: string) => {
@@ -3033,18 +3094,32 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           AND (LOWER(u.gender) LIKE 'casal%' OR LOWER(u.gender) LIKE 'mulher%')`,
       [userId, new Date(Date.now() - 24 * 3_600_000).toISOString()],
     )) as any)?.n || 0);
-    return { pontos, curtidas, merece: pontos >= SURUBA_MIN_PONTOS || curtidas >= SURUBA_MIN_CURTIDAS };
+    const eventos = (await db.queryAll(
+      "SELECT tipo, created_at FROM casa_eventos WHERE noite = ? AND user_id = ? AND tipo IN ('entrou', 'saiu', 'caiu', 'trocou', 'fechou', 'expulso')",
+      [chaveDaNoite, userId],
+    )) as { tipo: string; created_at: string }[];
+    const minutos = minutosNaCasa(eventos, Date.now());
+    // Só o que ele falou nas salas: conversa de cabine não conta.
+    const falas = Number(((await db.queryOne(
+      "SELECT COUNT(*) AS n FROM casa_mensagens WHERE noite = ? AND autor_id = ? AND tipo IN ('pessoa', 'midia') AND sala NOT LIKE 'cab:%'",
+      [chaveDaNoite, userId],
+    )) as any)?.n || 0);
+    return {
+      pontos, curtidas, minutos, falas,
+      merece: pontos >= SURUBA_MIN_PONTOS || curtidas >= SURUBA_MIN_CURTIDAS,
+      conversou: minutos >= SURUBA_MIN_MINUTOS && falas >= SURUBA_MIN_FALAS,
+    };
   };
   /** Brincadeira rolando agora em que um solteiro pode ganhar pontos (fora da Suruba). */
   const jogoQueDaPontosAgora = () => {
     for (const s of salas.values()) {
       const j = s.jogo;
       if (s.id === 'glory' || !j || j.fimEm < Date.now()) continue;
+      if (j.tipo === 'enquete' || j.tipo === 'eu_nunca' || (j.tipo === 'duelo' && j.fase === 'votacao')) return `Agora mesmo tem votação no ${s.nome}: um toque vale ${PONTOS_VOTO} pontos!`;
       if (j.tipo === 'relampago' && j.quem === 'todos') return `Agora mesmo tem um ⚡ Relâmpago no ${s.nome}: cumpre e já ganha pontos!`;
     }
     return null;
   };
-  const dicaDaSuruba = (pontos: number, curtidas: number) => textoDaSuruba(pontos, curtidas, jogoQueDaPontosAgora());
 
   // Mulher entra grátis com tudo liberado (é quem segura a sala); o resto precisa assinar.
   const podeFalarNaCasa = async (userId: string, cat: Categoria | undefined) => cat === 'mulher' || (await deps.temPremium(userId));
@@ -3261,16 +3336,31 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       res.status(403).json({ error: 'so_casais', message: 'A Sala dos Casais é só para casais e mulheres. Que tal o Salão Principal?' });
       return;
     }
+    let vagaConversa = false;
     if (sala.id === 'glory' && perfil.cat === 'homem' && !perfil.admin && !sala.presentes.has(userId)) {
       const convite = convitesDeSala.get(userId);
       const chamado = !!convite && convite.sala === sala.id && convite.ate > Date.now();
       const progresso = chamado ? null : await progressoNaSuruba(userId);
-      if (progresso && !progresso.merece) {
-        const { titulo, dica } = dicaDaSuruba(progresso.pontos, progresso.curtidas);
+      if (progresso && !progresso.merece && progresso.conversou) {
+        // Vaga guardada para quem a fila chamou: ele passa, os outros esperam.
+        const convocado = sala.convocado && sala.convocado.ate > Date.now() ? sala.convocado : null;
+        if (convocado?.userId !== userId && vagasDeConversa(sala) - (convocado ? 1 : 0) <= 0) {
+          esperaVagaDeConversa.add(userId);
+          if (!sala.fila.includes(userId)) sala.fila.push(userId);
+          const pos = sala.fila.indexOf(userId) + 1;
+          const titulo = '⏳ Você já pode entrar na Suruba!';
+          const dica = `As ${SURUBA_VAGAS_CONVERSA} vagas de solteiro estão ocupadas. Você é o ${pos}º da fila: quando abrir, a gente te chama e você tem 3 minutos para entrar.`;
+          res.status(409).json({ error: 'suruba_vagas', titulo, dica, posicaoNaFila: pos, message: `${titulo} ${dica}` });
+          return;
+        }
+        vagaConversa = true;
+      } else if (progresso && !progresso.merece) {
+        const { titulo, dica } = textoDaSuruba(progresso, jogoQueDaPontosAgora());
         res.status(403).json({
           error: 'suruba_merito', titulo, dica,
+          minutos: progresso.minutos, minMinutos: SURUBA_MIN_MINUTOS, falas: progresso.falas, minFalas: SURUBA_MIN_FALAS,
           pontos: progresso.pontos, minPontos: SURUBA_MIN_PONTOS, curtidas: progresso.curtidas, minCurtidas: SURUBA_MIN_CURTIDAS,
-          message: `A Suruba é para casais, mulheres e os solteiros que mais animaram a noite. ${titulo.replace('🔒 Suruba: v', 'V')}. ${dica}`,
+          message: `A Suruba é para casais, mulheres e os solteiros que animaram a noite. ${titulo.replace('🔒 Suruba: f', 'F').replace('🔒 Suruba: q', 'Q')}. ${dica}`,
         });
         return;
       }
@@ -3315,6 +3405,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (souConvocado) sala.convocado = null;
     }
     sala.fila = sala.fila.filter((id) => id !== userId);
+    if (sala.id === 'glory') esperaVagaDeConversa.delete(userId);
     sala.espiando.delete(userId);
     const apelido = sala.anonima ? `Anônimo ${++sala.contadorAnonimo}` : null;
     const p: Presente = jaEstava ?? {
@@ -3327,6 +3418,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     p.ultimoPing = Date.now();
     p.foraDaTela = false;
     p.semSinal = false;
+    if (vagaConversa) { p.vagaConversa = true; registrarEvento(sala.id, 'suruba_conversa', userId); }
     sala.presentes.set(userId, p);
     if (!jaEstava) {
       if ((falantes(sala).length === 1 || sala.mensagens.length === 0) && Date.now() - (ultimaSaudacao.get(sala.id) ?? 0) > 30 * 60_000) {
@@ -3408,6 +3500,17 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const userId = userDe(req);
     if (!sala) { res.status(404).json({ error: 'not_found' }); return; }
     if (!(await noitePara(userId))) { res.status(403).json({ error: 'fechada' }); return; }
+    // Suruba: sem merecer ainda, esperar na fila não adianta (seria chamado e barrado).
+    if (sala.id === 'glory' && (req.body as any)?.entrar !== false) {
+      const perfil = await carregarPerfil(userId);
+      const progresso = perfil?.cat === 'homem' && !perfil.admin ? await progressoNaSuruba(userId) : null;
+      if (progresso && !progresso.merece && !progresso.conversou) {
+        const { titulo, dica } = textoDaSuruba(progresso, jogoQueDaPontosAgora());
+        res.status(403).json({ error: 'suruba_merito', titulo, dica, message: `${titulo}. ${dica}` });
+        return;
+      }
+      if (progresso && !progresso.merece) esperaVagaDeConversa.add(userId);
+    }
     sala.fila = sala.fila.filter((id) => id !== userId);
     if ((req.body as any)?.entrar !== false) sala.fila.push(userId);
     const pos = sala.fila.indexOf(userId);
@@ -3883,25 +3986,28 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const j = sala.jogo;
     if (!j || j.id !== jogoId) { res.status(410).json({ error: 'jogo_encerrado' }); return; }
 
+    let ganhou = 0;
     if (j.tipo === 'enquete' || j.tipo === 'eu_nunca') {
       const i = Number(valor);
       if (!Number.isInteger(i) || i < 0 || i >= j.opcoes.length) { res.status(400).json({ error: 'opcao' }); return; }
+      if (!j.votos.has(userId)) { pontuar(userId, PONTOS_VOTO, 'voto'); ganhou = PONTOS_VOTO; }
       j.votos.set(userId, i);
       avisarJogo(sala);
     } else if (j.tipo === 'quiz') {
       const i = Number(valor);
       if (j.votos.has(userId) || !Number.isInteger(i)) { res.json({ ok: true }); return; }
       j.votos.set(userId, i);
+      pontuar(userId, i === j.correta ? PONTOS_QUIZ : PONTOS_VOTO, i === j.correta ? 'quiz_acertou' : 'voto');
       if (i === j.correta) {
         sala.jogo = null;
         sala.proximoJogoEm = Date.now() + INTERVALO_JOGO_MS();
         lola(sala, `🏆 ${p.nome} acertou primeiro: "${j.opcoes[j.correta]}". +3 tokens! 🔥`);
         void deps.premiar(userId, 'casa_quiz', `casa-quiz-${j.id}`).catch(() => {});
         avisarJogo(sala);
-        res.json({ ok: true, acertou: true });
+        res.json({ ok: true, acertou: true, pontos: PONTOS_QUIZ });
         return;
       }
-      res.json({ ok: true, acertou: false });
+      res.json({ ok: true, acertou: false, pontos: PONTOS_VOTO });
       return;
     } else if (j.tipo === 'vd') {
       if (j.alvoId !== userId) { res.status(403).json({ error: 'nao_e_sua_vez' }); return; }
@@ -3922,6 +4028,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (j.fase !== 'votacao') { res.status(409).json({ error: 'ainda_nao', message: 'A votação abre quando os dois mandarem a foto.' }); return; }
       if (userId === j.aId || userId === j.bId) { res.status(403).json({ error: 'parte', message: 'Quem está no duelo não vota 😉' }); return; }
       if (valor !== 'a' && valor !== 'b') { res.status(400).json({ error: 'opcao' }); return; }
+      if (!j.votos.has(userId)) { pontuar(userId, PONTOS_VOTO, 'voto'); ganhou = PONTOS_VOTO; }
       j.votos.set(userId, valor);
       avisarJogo(sala);
     } else if (j.tipo === 'relampago') {
@@ -3945,7 +4052,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         avisarJogo(sala);
       }
     }
-    res.json({ ok: true });
+    res.json({ ok: true, ...(ganhou ? { pontos: ganhou } : {}) });
   });
 
   // Desafio sugerido: um perfil propõe a outro, valendo tokens.
