@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useMemo, useState, useRef, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback, Fragment, Suspense, lazy } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { textoDistancia } from '@/utils/distancia';
-import { ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -23,6 +23,7 @@ import { useFavorites } from '@/contexts/FavoritesContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { textoComAtalhos } from '@/utils/textoDoChat';
+import { diaDaConversa } from '@/utils/diaDaConversa';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatStatCount } from '@/utils/statCount';
 import { format } from 'date-fns';
@@ -770,33 +771,67 @@ export default function Chat() {
     }
   };
 
-  // Scroll to bottom when messages change – uses native scrollTop on the container div
-  // (avoids the Radix ScrollArea port-scrolling issue on iOS/Android)
+  // Cada conversa guarda o próprio rascunho. Antes o texto (e o "Respondendo a…")
+  // escrito para uma pessoa aparecia pronto na conversa de outra.
+  const rascunhosRef = useRef(new Map<string, string>());
+  const conversaDoRascunhoRef = useRef(selectedChat);
   useEffect(() => {
-    const el = messagesContainerRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages]);
-  // Bolha "digitando…" apareceu: se a pessoa está no fim da conversa, mostra a bolha.
-  useEffect(() => {
-    const el = messagesContainerRef.current;
-    if (!el || !otherTyping) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) el.scrollTop = el.scrollHeight;
-  }, [otherTyping]);
+    const anterior = conversaDoRascunhoRef.current;
+    if (anterior === selectedChat) return;
+    if (anterior) rascunhosRef.current.set(anterior, message);
+    conversaDoRascunhoRef.current = selectedChat;
+    setMessage(selectedChat ? rascunhosRef.current.get(selectedChat) ?? '' : '');
+    setReplyingTo(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChat]);
 
-  // When the keyboard opens/closes on mobile the messages container shrinks/grows.
-  // If the user was already at the bottom, keep them there so the latest message
-  // stays visible instead of getting clipped at the bottom edge.
+  // Rolagem como em aplicativo: a conversa acompanha o fim só se a pessoa já está
+  // no fim. Antes qualquer mudança (curtida, "lida", mensagem nova) puxava para
+  // baixo quem estava lendo mensagens antigas.
+  const noFimRef = useRef(true);
+  const ultimaMensagemRef = useRef<string | null>(null);
+  const [longeDoFim, setLongeDoFim] = useState(false);
+  const [novasAbaixo, setNovasAbaixo] = useState(0);
+  const irParaOFim = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    noFimRef.current = true;
+    setLongeDoFim(false);
+    setNovasAbaixo(0);
+  }, []);
+  const aoRolarMensagens = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const falta = el.scrollHeight - el.clientHeight - el.scrollTop;
+    noFimRef.current = falta < 80;
+    setLongeDoFim(falta > 300);
+    if (noFimRef.current) setNovasAbaixo(0);
+  };
+  useEffect(() => {
+    noFimRef.current = true;
+    ultimaMensagemRef.current = null;
+    setLongeDoFim(false);
+    setNovasAbaixo(0);
+  }, [selectedChat]);
+  useEffect(() => {
+    const ultima = messages[messages.length - 1];
+    const chave = ultima ? String(ultima.clientId || ultima.id) : null;
+    const chegou = !!chave && chave !== ultimaMensagemRef.current;
+    ultimaMensagemRef.current = chave;
+    if (noFimRef.current || (chegou && ultima.senderId === user?.id)) irParaOFim();
+    else if (chegou) setNovasAbaixo((n) => n + 1);
+  }, [messages, user?.id, irParaOFim]);
+
+  // Teclado abrindo/fechando, foto que termina de carregar e "digitando…" mudam a
+  // altura: quem estava no fim continua no fim. Girar o celular troca o painel.
   useEffect(() => {
     const el = messagesContainerRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => {
-      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
-      if (atBottom) el.scrollTop = el.scrollHeight;
-    });
+    const observer = new ResizeObserver(() => { if (noFimRef.current) el.scrollTop = el.scrollHeight; });
     observer.observe(el);
+    for (const filho of Array.from(el.children)) observer.observe(filho);
     return () => observer.disconnect();
-  }, []);
+  }, [selectedChat, conversaVazia, isMobileViewport]);
 
   const adjustMessageInputHeight = () => {
     const el = messageInputRef.current;
@@ -804,8 +839,9 @@ export default function Chat() {
     el.style.height = '0px';
     const lineHeight = 20;
     const minHeight = 24;
-    const maxHeight = lineHeight * 3;
-    const next = Math.max(minHeight, Math.min(el.scrollHeight, maxHeight));
+    // Até 5 linhas à vista (24px são o respiro do campo; 2px, a borda).
+    const maxHeight = lineHeight * 5 + 24;
+    const next = Math.max(minHeight, Math.min(el.scrollHeight + 2, maxHeight));
     el.style.height = `${next}px`;
   };
 
@@ -1242,7 +1278,9 @@ export default function Chat() {
   const handleReplyToMessage = useCallback((messageId: string) => {
     setContextMenu(null);
     const target = messages.find((m) => m.id === messageId);
-    if (target) setReplyingTo(target);
+    if (!target) return;
+    setReplyingTo(target);
+    messageInputRef.current?.focus();
   }, [messages]);
 
   const openContextMenu = useCallback((e: React.MouseEvent, messageId: string) => {
@@ -1258,6 +1296,7 @@ export default function Chat() {
     };
     // 480ms — fires before iOS native callout (~500ms) so our menu appears instead
     longPressTimer.current = setTimeout(() => {
+      navigator.vibrate?.(12);
       setContextMenu({ messageId, x: touchCoords.current.x, y: touchCoords.current.y });
     }, 480);
   }, []);
@@ -1268,6 +1307,40 @@ export default function Chat() {
       longPressTimer.current = null;
     }
   }, []);
+
+  // Arrastar a mensagem para a direita responde, como no WhatsApp. Mexe direto no
+  // elemento para não redesenhar a lista a cada movimento. Toque que começa na
+  // borda fica livre para o gesto de voltar do iPhone.
+  const arrasteRef = useRef<{ x: number; y: number; dx: number; ativo: boolean } | null>(null);
+  const iniciarArraste = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    arrasteRef.current = t && e.touches.length === 1 && t.clientX > 28 ? { x: t.clientX, y: t.clientY, dx: 0, ativo: false } : null;
+  };
+  const moverArraste = (e: React.TouchEvent<HTMLElement>) => {
+    const a = arrasteRef.current;
+    const t = e.touches[0];
+    if (!a || !t) return;
+    const dx = t.clientX - a.x;
+    const dy = Math.abs(t.clientY - a.y);
+    if (!a.ativo) {
+      if (dy > 12) { arrasteRef.current = null; return; }
+      if (dx < 12 || dx < dy * 1.5) return;
+      a.ativo = true;
+    }
+    const antes = a.dx;
+    a.dx = Math.max(0, Math.min(dx, 80));
+    if (antes < 56 && a.dx >= 56) navigator.vibrate?.(12);
+    e.currentTarget.style.transition = 'none';
+    e.currentTarget.style.transform = `translateX(${a.dx}px)`;
+  };
+  const soltarArraste = (e: React.TouchEvent<HTMLElement>, messageId: string | null) => {
+    const a = arrasteRef.current;
+    arrasteRef.current = null;
+    if (!a?.ativo) return;
+    e.currentTarget.style.transition = 'transform .18s ease-out';
+    e.currentTarget.style.transform = '';
+    if (messageId && a.dx >= 56) handleReplyToMessage(messageId);
+  };
 
   // Emite "digitando…" no máx. 1x a cada 2.5s (throttle) e agenda o "parou"
   // automaticamente 3s depois da última tecla — sem precisar de blur explícito.
@@ -1377,6 +1450,11 @@ export default function Chat() {
       }
     } catch (err: any) {
       setMessages(prev => prev.filter(m => m.clientId !== clientId));
+      // Não enviou: devolve o texto para a pessoa não ter de escrever de novo.
+      if (!mediaId && msgContent) {
+        if (conversaDoRascunhoRef.current === selectedChat) setMessage((atual) => atual || msgContent);
+        else if (!rascunhosRef.current.get(selectedChat)) rascunhosRef.current.set(selectedChat, msgContent);
+      }
       const codigo = err?.response?.data?.error;
       if (codigo === 'premium_required') { redirectToPlans(); return; }
       // Quando quem recebe restringiu as mensagens, o servidor explica o motivo:
@@ -1987,11 +2065,11 @@ export default function Chat() {
                 ) : null}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center md:gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 rounded-full"
+                className="h-10 w-10 rounded-full md:h-9 md:w-9"
                 disabled={isTogglingLike}
                 onClick={() => void handleToggleFavoriteLike()}
                 aria-label={activeProfileLiked ? 'Perfil curtido' : 'Favoritar e curtir perfil'}
@@ -2007,7 +2085,7 @@ export default function Chat() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 rounded-full"
+                className="h-10 w-10 rounded-full md:h-9 md:w-9"
                 onClick={() => void pedirProva()}
                 disabled={pedindoProva}
                 aria-label="Pedir foto agora"
@@ -2018,7 +2096,8 @@ export default function Chat() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 rounded-full"
+                // Ainda não funciona: no celular só tirava espaço do nome.
+                className="hidden h-9 w-9 rounded-full md:inline-flex"
                 onClick={() => toast({ title: '🎙️ Em breve', description: 'Chamadas de voz estão chegando em breve.' })}
                 aria-label="Chamada de voz"
               >
@@ -2039,7 +2118,7 @@ export default function Chat() {
                   overlays desta tela foram reescritos sem Radix Dialog. */}
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full" aria-label="Mais opções da conversa">
+                  <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full md:h-9 md:w-9" aria-label="Mais opções da conversa">
                     <MoreVertical className="h-5 w-5" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -2115,6 +2194,7 @@ export default function Chat() {
           {/* iOS keyboard closes and the container height suddenly grows).        */}
           <div
             ref={messagesContainerRef}
+            onScroll={aoRolarMensagens}
             className={cn(
               "flex-1 min-h-0 w-full min-w-0 max-w-full overflow-y-auto overscroll-y-contain overflow-x-hidden flex flex-col [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
               // Conversa vazia (sem mensagem nenhuma ainda): centraliza
@@ -2236,15 +2316,27 @@ export default function Chat() {
                   </div>
                 </div>
               )}
-              {!isLoadingMessages && (USE_MOCKS ? [] : filteredMessages).map((msg) => {
+              {!isLoadingMessages && (USE_MOCKS ? [] : filteredMessages).map((msg, i, lista) => {
+                const dia = diaDaConversa(msg.createdAt);
+                const mudouODia = !!dia && dia !== (i > 0 ? diaDaConversa(lista[i - 1].createdAt) : '');
                 const isMine = msg.senderId === user?.id;
                 const isDeleted = msg.isDeletedForMe || msg.isDeletedForAll;
                 const isMutualMatchMessage = isMutualMatchSystemMessage(msg);
+                const podeResponder = !isDeleted && !msg.isSending && !isMutualMatchMessage && podeConversar;
                 return (
+                  <Fragment key={msg.id}>
+                  {mudouODia && (
+                    <div className="flex justify-center py-1">
+                      <span className="rounded-full bg-muted px-3 py-1 text-[11px] font-medium text-muted-foreground">{dia}</span>
+                    </div>
+                  )}
                   <div
-                    key={msg.id}
+                    onTouchStart={podeResponder ? iniciarArraste : undefined}
+                    onTouchMove={podeResponder ? moverArraste : undefined}
+                    onTouchEnd={podeResponder ? (e) => soltarArraste(e, msg.id) : undefined}
+                    onTouchCancel={podeResponder ? (e) => soltarArraste(e, null) : undefined}
                     className={cn(
-                      'flex w-full min-w-0 items-end gap-2',
+                      'flex w-full min-w-0 touch-pan-y items-end gap-2',
                       isMutualMatchMessage ? 'justify-center' : isMine ? 'justify-end' : 'justify-start',
                     )}
                   >
@@ -2509,7 +2601,7 @@ export default function Chat() {
                           })() : msg.content && (
                             <p
                               className={cn(
-                                'break-words text-[16px] leading-6 md:text-base',
+                                'whitespace-pre-wrap break-words text-[16px] leading-6 md:text-base',
                                 isMutualMatchMessage && 'text-sm font-semibold leading-5 text-brand-pink md:text-sm',
                               )}
                             >
@@ -2527,7 +2619,7 @@ export default function Chat() {
                             ? 'justify-end text-primary-foreground/70'
                             : 'justify-end text-muted-foreground'
                       )}>
-                        <span className="text-[10px]">{formatTime(msg.createdAt)}</span>
+                        <span className="text-[11px]">{formatTime(msg.createdAt)}</span>
                         {isMine && !isMutualMatchMessage && (
                           <span className="flex items-center">
                             {msg.isSending ? (
@@ -2558,6 +2650,7 @@ export default function Chat() {
                       )}
                     </div>
                   </div>
+                  </Fragment>
                 );
               })}
               {/* "Digitando…" no fim da conversa, como no WhatsApp (o aviso do
@@ -2572,10 +2665,22 @@ export default function Chat() {
                   </div>
                 </div>
               )}
-              {/* Sentinel – keeps scroll-to-bottom target for future use */}
-              <div aria-hidden />
             </div>{/* end inner flex-col messages wrapper */}
           </div>
+          {(longeDoFim || novasAbaixo > 0) && (
+            <div className="relative z-10 h-0">
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={irParaOFim}
+                aria-label={novasAbaixo > 0 ? `Ver ${novasAbaixo} ${novasAbaixo === 1 ? 'mensagem nova' : 'mensagens novas'}` : 'Ir para a última mensagem'}
+                className="absolute bottom-3 right-3 flex h-11 min-w-11 items-center justify-center gap-1 rounded-full border bg-background px-3 text-sm font-semibold text-foreground shadow-lg active:scale-95"
+              >
+                {novasAbaixo > 0 && <span className="text-brand-pink">{novasAbaixo} {novasAbaixo === 1 ? 'nova' : 'novas'}</span>}
+                <ArrowDown className="h-5 w-5" />
+              </button>
+            </div>
+          )}
 
           {/* Message Input
               NOTE: no "sticky" here – the chat panel is position:fixed and this
