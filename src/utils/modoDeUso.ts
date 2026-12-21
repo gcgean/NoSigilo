@@ -27,6 +27,19 @@ export function ehIos(): boolean {
   return /iPad|iPhone|iPod/.test(ua) || iPadOS;
 }
 
+/**
+ * Onde liberar câmera ou localização depois de bloqueada. No iPhone não existe o
+ * cadeado ao lado do endereço: a permissão fica nos Ajustes do aparelho.
+ */
+export function comoLiberarPermissao(recurso: 'Câmera' | 'Localização', iphone = ehIos()): string {
+  if (!iphone) {
+    return `Toque no cadeado ao lado do endereço do site (ou em Configurações › Apps › navegador) › Permissões › ${recurso} › Permitir. Depois tente de novo.`;
+  }
+  return recurso === 'Câmera'
+    ? 'Abra os Ajustes do iPhone › Apps › Safari (ou o navegador que você usa) › Câmera › Permitir. Depois tente de novo.'
+    : 'Abra os Ajustes do iPhone › Privacidade e Segurança › Serviços de Localização › Safari (ou o navegador que você usa) › Durante o Uso. Depois tente de novo.';
+}
+
 const CHAVE_VISITAS = 'nosigilo:visitas-do-dia';
 
 /**

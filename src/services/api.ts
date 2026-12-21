@@ -2208,15 +2208,24 @@ export const adminService = {
   getVisitAnalytics: async (limit = 120, cityUsersPeriodDays?: number, accessPeriodDays?: number) => {
     // Endpoint pesado (várias queries agregadas sobre site_visits) — o timeout
     // padrão de 10s (apiClient) já foi visto derrubando essa chamada em falso.
-    const response = await apiClient.get('/admin/analytics/visits', {
-      params: {
-        limit,
-        ...(cityUsersPeriodDays ? { cityUsersPeriodDays } : {}),
-        ...(accessPeriodDays ? { accessPeriodDays } : {}),
-      },
-      timeout: 30000,
-    });
-    return response.data;
+    // Passou dos 30 s: pergunta de novo. O servidor segue calculando e a nova
+    // tentativa entra na mesma conta, em vez de começar outra.
+    for (let tentativa = 1; ; tentativa++) {
+      try {
+        const response = await apiClient.get('/admin/analytics/visits', {
+          params: {
+            limit,
+            ...(cityUsersPeriodDays ? { cityUsersPeriodDays } : {}),
+            ...(accessPeriodDays ? { accessPeriodDays } : {}),
+          },
+          timeout: 30000,
+        });
+        return response.data;
+      } catch (err) {
+        const demorou = (err as { code?: string })?.code === 'ECONNABORTED';
+        if (!demorou || tentativa >= 8) throw err;
+      }
+    }
   },
 
   getMenConversion: async (periodDays: number = 7): Promise<{

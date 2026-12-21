@@ -4,6 +4,8 @@
 // Agora: tenta alta precisão; se faltar sinal ou demorar, tenta de novo com a
 // localização por rede (aceita uma posição de até 10 min). A mensagem diz o motivo real.
 
+import { comoLiberarPermissao } from './modoDeUso';
+
 type Pegar = (ok: PositionCallback, erro: PositionErrorCallback, opcoes: PositionOptions) => void;
 
 const PRECISA: PositionOptions = { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 };
@@ -34,7 +36,7 @@ export function mensagemDeFalhaDoGps(erro: any): { title: string; description: s
     case 1:
       return {
         title: 'Localização bloqueada para o NoSigilo',
-        description: 'Toque no cadeado ao lado do endereço do site (ou em Configurações › Apps › navegador) › Permissões › Localização › Permitir. Depois tente de novo.',
+        description: comoLiberarPermissao('Localização'),
       };
     case 2:
       return { title: 'GPS desligado ou sem sinal', description: 'Ligue a Localização do celular (puxe a barra de cima da tela) e tente de novo.' };

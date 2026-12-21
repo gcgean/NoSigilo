@@ -105,7 +105,7 @@ export default function Reels() {
   const [initialSeenReelIds, setInitialSeenReelIds] = useState<string[]>([]);
   const [, setSeenReelIds] = useState<string[]>([]);
   // "Não vistos" salvo na Busca de Vídeos: quando ligado, o Reels pula os já vistos.
-  const [skipSeen] = useState(() => readVideoFilters().onlyUnseen);
+  const [skipSeen, setSkipSeen] = useState(() => readVideoFilters().onlyUnseen);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);   // falha ao carregar (≠ "sem vídeos")
   const [reloadTick, setReloadTick] = useState(0);      // re-dispara a carga (retry / ao reabrir)
@@ -244,11 +244,6 @@ export default function Reels() {
       setIsMobileMaximized(false);
     }
   }, [isMobile, isMobileMaximized]);
-
-  useEffect(() => {
-    if (!isMobile) return;
-    setIsMobileMaximized(true);
-  }, [isMobile]);
 
   const reelViewportHeight = isMobile && isMobileMaximized ? '100dvh' : 'calc(100dvh - 8.75rem)';
 
@@ -402,6 +397,13 @@ export default function Reels() {
     }
     return base;
   }, [initialSeenReelIds, reels, preloadedReel, skipSeen]);
+
+  const telaCheia = isLoading || orderedReels.length > 0;
+  useEffect(() => {
+    if (!isMobile) return;
+    // Sem vídeo para mostrar, o menu precisa aparecer: senão a pessoa fica sem saída.
+    setIsMobileMaximized(telaCheia);
+  }, [isMobile, telaCheia]);
 
   const markReelAsSeen = useCallback((reelId: string) => {
     if (!reelId) return;
@@ -935,7 +937,7 @@ export default function Reels() {
       <div className="flex h-[calc(100dvh-8.75rem)] items-center justify-center px-4">
         <MobileState
           loading
-          title="Carregando Rap"
+          title="Carregando vídeos"
           description="Separando os vídeos do feed para você assistir em sequência."
         />
       </div>
@@ -974,7 +976,7 @@ export default function Reels() {
             </div>
             <h2 className="text-xl font-semibold">Vídeos disponíveis apenas para Premium</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Existem vídeos no Rap, mas seu plano atual não permite assistir.
+              Existem vídeos aqui, mas seu plano atual não permite assistir.
             </p>
             <Button
               type="button"
@@ -985,6 +987,20 @@ export default function Reels() {
               Ver planos
             </Button>
           </div>
+        </div>
+      );
+    }
+    if (skipSeen && reels.length > 0) {
+      return (
+        <div className="flex h-[calc(100dvh-8.75rem)] flex-col items-center justify-center gap-4 px-4">
+          <MobileState
+            icon={Clapperboard}
+            title="Você já viu todos os vídeos"
+            description="Assim que alguém publicar um novo, ele aparece aqui."
+          />
+          <Button type="button" className="h-11 bg-gradient-primary px-6 text-white" onClick={() => setSkipSeen(false)}>
+            Ver de novo
+          </Button>
         </div>
       );
     }
@@ -1230,7 +1246,7 @@ export default function Reels() {
                   {reel.author.name}
                 </button>
                 <p className="truncate text-xs text-white/70">
-                  {reel.identityLine || reel.when || 'Rap'}
+                  {reel.identityLine || reel.when || 'Vídeo'}
                 </p>
               </div>
 

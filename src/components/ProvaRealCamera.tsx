@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, RefreshCw, SwitchCamera, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { comoLiberarPermissao } from '@/utils/modoDeUso';
 
 /**
  * "Pedir foto agora" (30/11/2026): a foto de prova é tirada AQUI, na câmera ao
@@ -25,6 +26,7 @@ export default function ProvaRealCamera({
   const [erro, setErro] = useState<string | null>(null);
   const [foto, setFoto] = useState<{ file: File; url: string } | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [aoVivo, setAoVivo] = useState<MediaStream | null>(null);
 
   const pararCamera = useCallback(() => {
@@ -51,11 +53,11 @@ export default function ProvaRealCamera({
       .catch((e: any) => {
         if (cancelado) return;
         setErro(e?.name === 'NotAllowedError'
-          ? 'A câmera está bloqueada para o NoSigilo. Toque no cadeado ao lado do endereço do site › Permissões › Câmera › Permitir, e tente de novo.'
+          ? `A câmera está bloqueada para o NoSigilo. ${comoLiberarPermissao('Câmera')}`
           : 'Não conseguimos abrir a câmera deste aparelho. Feche outros apps que usam a câmera e tente de novo.');
       });
     return () => { cancelado = true; pararCamera(); };
-  }, [aberto, frente, foto, pararCamera]);
+  }, [aberto, frente, foto, tentativa, pararCamera]);
 
   // Liga a câmera no <video> só quando os dois existem (o vídeo some enquanto há erro ou prévia).
   useEffect(() => {
@@ -102,7 +104,7 @@ export default function ProvaRealCamera({
   if (!aberto) return null;
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label="Tirar foto agora">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
+      <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
           <p className="text-sm font-semibold">📸 Foto agora para {nomeDeQuemPediu}</p>
           <p className="text-xs text-white/70">Tirada pela câmera, chega como visualização única.</p>
@@ -114,7 +116,12 @@ export default function ProvaRealCamera({
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {erro ? (
-          <p className="max-w-sm px-6 text-center text-sm leading-relaxed text-white/90">{erro}</p>
+          <div className="max-w-sm px-6 text-center">
+            <p className="text-sm leading-relaxed text-white/90">{erro}</p>
+            <Button className="mt-5 h-12 rounded-full bg-gradient-primary px-6 text-white" onClick={() => setTentativa((t) => t + 1)}>
+              Tentar de novo
+            </Button>
+          </div>
         ) : foto ? (
           <img src={foto.url} alt="Sua foto" className="max-h-full max-w-full object-contain" />
         ) : (

@@ -112,6 +112,7 @@ export default function VideoWithPreview({ className, src, poster, ...props }: V
 
   return (
     <video
+      playsInline // no iPhone, sem isto o vídeo abre em tela cheia ao tocar
       {...props}
       src={normalizedSrc}
       poster={poster || generatedPoster || '/placeholder.svg'}

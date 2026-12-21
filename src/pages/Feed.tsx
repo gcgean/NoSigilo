@@ -2,7 +2,6 @@ import GravadorDeAudio, { type ParteDeAudio } from '@/components/GravadorDeAudio
 import PlayerDoConto, { type AudioDoConto } from '@/components/PlayerDoConto';
 import { textoDuracao } from '@/utils/audioDoConto';
 import { FotoAusente } from '@/components/AvatarDoTipo';
-import { outrasJanelasEsperam } from '@/utils/primeiroAcesso';
 import { GenteNaRegiao } from '@/components/GenteNaRegiao';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SugestoesPerfis from '@/components/SugestoesPerfis';
@@ -10,7 +9,7 @@ import StoriesNaoVistos from '@/components/StoriesNaoVistos';
 import { textoDistancia } from '@/utils/distancia';
 import { fixarNaMemoria } from '@/utils/mediaCompression';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { Image, Video, Send, Heart, MessageCircle, MoreHorizontal, X, Lock, Crown, Trash2, Star, Clapperboard, Clapperboard as ReelsIcon, ChevronLeft, ChevronRight, Camera, Loader2, Radio, TimerReset, Bell, BellOff, MapPin, ArrowRight, Users, Eye, Flag, Home, Check, Tag, Ban, MessageCircleOff } from 'lucide-react';
+import { Image, Video, Send, Heart, MessageCircle, MoreHorizontal, X, Lock, Crown, Trash2, Star, Clapperboard, Clapperboard as ReelsIcon, ChevronLeft, ChevronRight, Radio, TimerReset, Bell, BellOff, MapPin, ArrowRight, Users, Eye, Flag, Home, Check, Tag, Ban, MessageCircleOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -301,7 +300,7 @@ function readFeedSessionAuthorCounts() {
 
 export default function Feed() {
   useDocumentTitle('Feed');
-  const { user, updateUser } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -416,9 +415,6 @@ export default function Feed() {
   const reactionHoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionHoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstAccessPostMode = new URLSearchParams(location.search).get('firstAccess') === 'post';
-  const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
-  const [showProfilePhotoGate, setShowProfilePhotoGate] = useState(false);
-  const [isUploadingProfilePhoto, setIsUploadingProfilePhoto] = useState(false);
   const [showFirstAccessPostHint, setShowFirstAccessPostHint] = useState(false);
   const [checkedFirstAccessPostHint, setCheckedFirstAccessPostHint] = useState(false);
   const [allExperiences, setAllExperiences] = useState<FeedExperience[]>([]);
@@ -976,84 +972,11 @@ export default function Feed() {
   }, [firstAccessPostMode, user?.id, allPosts.length]);
 
   useEffect(() => {
-    if (!user?.id) {
-      setShowProfilePhotoGate(false);
-      return;
-    }
-    if (user.avatar) {
-      setShowProfilePhotoGate(false);
-      return;
-    }
-    // Show once per session — after the user dismisses, don't reopen until browser restarts
-    if (outrasJanelasEsperam(user.id)) return;
-    const sessionKey = `nosigilo:photo-prompt-dismissed:${user.id}`;
-    if (sessionStorage.getItem(sessionKey)) {
-      setShowProfilePhotoGate(false);
-      return;
-    }
-    setShowProfilePhotoGate(true);
-  }, [user?.avatar, user?.id]);
-
-  useEffect(() => {
     if (!firstAccessPostMode) return;
     if (!checkedFirstAccessPostHint) return;
     if (showFirstAccessPostHint) return;
     navigate('/feed', { replace: true });
   }, [checkedFirstAccessPostHint, firstAccessPostMode, navigate, showFirstAccessPostHint]);
-
-  const handleProfilePhotoGateChange = async (files: FileList | null) => {
-    const selected = files?.[0];
-    if (!selected) return;
-    if (!selected.type.startsWith('image/')) {
-      toast({ title: 'Arquivo inválido', description: 'Selecione uma imagem para a foto de perfil.', variant: 'destructive' });
-      return;
-    }
-
-    try {
-      setIsUploadingProfilePhoto(true);
-      const uploaded = await profileService.uploadMedia(selected, { isPrivate: false, source: 'profile' });
-      const mediaId = uploaded?.id ? String(uploaded.id) : '';
-      const url = uploaded?.url ? String(uploaded.url) : '';
-      if (!mediaId) {
-        throw new Error('Não foi possível concluir o envio da foto.');
-      }
-      try {
-        await feedService.createPost({ content: '', mediaIds: [mediaId] });
-      } catch {}
-      await profileService.setMainPhoto(mediaId);
-      if (url) updateUser({ avatar: resolveMediaUrl(url) });
-      if (user?.id) {
-        const key = `nosigilo:first-access-flow:${user.id}`;
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          try {
-            const flow = JSON.parse(raw) as { needsPhoto?: boolean; needsPost?: boolean; startedAt?: string };
-            localStorage.setItem(
-              key,
-              JSON.stringify({
-                ...flow,
-                needsPhoto: false,
-              })
-            );
-            window.dispatchEvent(new CustomEvent('nosigilo:first-access-flow-changed'));
-          } catch {
-            localStorage.removeItem(key);
-          }
-        }
-      }
-      setShowProfilePhotoGate(false);
-      toast({ title: 'Foto de perfil atualizada', description: 'Agora seu perfil já pode seguir normalmente no feed.' });
-    } catch (error) {
-      toast({
-        title: 'Falha ao enviar foto',
-        description: error instanceof Error ? error.message : 'Tente novamente.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsUploadingProfilePhoto(false);
-      if (profilePhotoInputRef.current) profilePhotoInputRef.current.value = '';
-    }
-  };
 
   const loadMore = async () => {
     if (isLoading || isLoadingMoreRef.current || !hasMoreRef.current) return;
@@ -2502,10 +2425,10 @@ export default function Feed() {
                   <Clapperboard className={cn('w-4 h-4 shrink-0', reelsOnly ? 'text-primary' : 'text-muted-foreground')} />
                   <div className="min-w-0">
                     <p className={cn('text-sm font-medium', reelsOnly ? 'text-brand-pink' : 'text-foreground')}>
-                      Somente em Rap
+                      Somente na tela Vídeos
                     </p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {reelsOnly ? 'Não aparecerá no feed principal' : 'Aparecerá no feed e em Rap'}
+                      {reelsOnly ? 'Não aparecerá no feed principal' : 'Aparecerá no feed e na tela Vídeos'}
                     </p>
                   </div>
                 </div>
@@ -3823,7 +3746,7 @@ export default function Feed() {
                 { path: '/radar',   emoji: '📡', label: 'Radar' },
                 { path: '/search',  emoji: '🔍', label: 'Buscar' },
                 { path: '/friends', emoji: '🤝', label: 'Amigos' },
-                { path: '/reels',   emoji: '🎬', label: 'Rap (Vídeos)' },
+                { path: '/reels',   emoji: '🎬', label: 'Vídeos' },
                 { path: '/videos',  emoji: '🔎', label: 'Vídeos por tema' },
                 { path: '/events',  emoji: '🎉', label: 'Eventos' },
               ].map(({ path, emoji, label }) => (
@@ -3843,65 +3766,9 @@ export default function Feed() {
 
       </div>{/* ── end grid ─────────────────────────────────────────────────── */}
 
+      {/* O pedido de foto de perfil fica só no PhotoGateOverlay (Layout): aqui havia uma
+          segunda janela que abria por cima da primeira. */}
       {/* Non-grid elements (dialogs, hidden inputs) — must live OUTSIDE the grid */}
-      <input
-          ref={profilePhotoInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => void handleProfilePhotoGateChange(e.target.files)}
-        />
-
-        <Dialog
-          open={showProfilePhotoGate}
-          onOpenChange={(open) => {
-            if (!open && user?.id) {
-              // Mark as dismissed for this session so it doesn't reopen on re-navigate
-              sessionStorage.setItem(`nosigilo:photo-prompt-dismissed:${user.id}`, '1');
-            }
-            setShowProfilePhotoGate(open);
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <div className="space-y-4">
-              <div className="space-y-2 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Camera className="h-7 w-7" />
-                </div>
-                <h2 className="text-xl font-semibold">Adicione sua foto de perfil</h2>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Perfis com foto recebem muito mais atenção. Adicione agora para aproveitar melhor a plataforma.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border bg-secondary/20 p-4 text-sm text-muted-foreground">
-                Sem foto, você não aparece no Match e na Busca — mas pode navegar pelo Feed e Chat normalmente.
-              </div>
-
-              <Button
-                type="button"
-                className="w-full"
-                disabled={isUploadingProfilePhoto}
-                onClick={() => profilePhotoInputRef.current?.click()}
-              >
-                {isUploadingProfilePhoto ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Camera className="mr-2 h-4 w-4" />}
-                {isUploadingProfilePhoto ? 'Enviando foto...' : 'Escolher foto de perfil'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full text-muted-foreground"
-                onClick={() => {
-                  if (user?.id) sessionStorage.setItem(`nosigilo:photo-prompt-dismissed:${user.id}`, '1');
-                  setShowProfilePhotoGate(false);
-                }}
-              >
-                Pular por agora
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
         {/* Reactions Modal */}
         {reactionsModalPostId !== null && (() => {
           const modalPost = allPosts.find((p) => p.id === reactionsModalPostId);

@@ -98,7 +98,7 @@ const extraNavItems = [
   { path: '/invites', icon: UserPlus, label: 'Gerar/Gerenciar convites', highlight: true },
   { path: '/ganhe', icon: BadgeDollarSign, label: 'Ganhe dinheiro 💰', highlight: true },
   { path: '/search', icon: Search, label: 'Buscar' },
-  { path: '/reels', icon: Clapperboard, label: 'Rap' },
+  { path: '/reels', icon: Clapperboard, label: 'Vídeos' },
   { path: '/chat/groups', icon: UsersRound, label: 'Grupos', highlight: true },
   { path: '/favorites', icon: Heart, label: 'Curtidos' },
   { path: '/subscriptions', icon: Crown, label: 'Planos' },
@@ -1246,7 +1246,7 @@ export default function Layout() {
                 <Button size="sm" className="mt-3" onClick={() => { logout(); navigate('/login'); }}>Sair e configurar</Button>
               </div>
             )}
-            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isCasaRoute && !isPlanosRoute && showPwaInstallPrompt}>
+            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isMobileReelsRoute && !isCasaRoute && !isPlanosRoute && showPwaInstallPrompt}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-primary/25 bg-primary/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1273,7 +1273,7 @@ export default function Layout() {
               </div>
             </BannerSlot>
 
-            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isCasaRoute && !isPlanosRoute && hasEmptyInterests}>
+            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isMobileReelsRoute && !isCasaRoute && !isPlanosRoute && hasEmptyInterests}>
               <div className="mb-4">
                 <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1424,7 +1424,7 @@ export default function Layout() {
                 </div>
               </div>
             )}
-            {!isMobileChatRoute && showFirstAccessReward ? (
+            {!isMobileChatRoute && !isMobileReelsRoute && showFirstAccessReward ? (
               <div className="mb-4">
                 <div className="relative overflow-hidden rounded-2xl border border-emerald-300/40 bg-gradient-to-r from-emerald-500/12 via-lime-400/10 to-amber-400/12 p-4 shadow-[0_18px_48px_rgba(16,185,129,0.12)]">
                   <button
@@ -1518,7 +1518,7 @@ export default function Layout() {
                 </div>
               }
             >
-              <CasaAbertaBanner />
+              {!isMobileReelsRoute && !isPlanosRoute && <CasaAbertaBanner />}
               <Outlet />
             </Suspense>
             <PhotoGateOverlay pathname={location.pathname} />
@@ -1562,8 +1562,13 @@ export default function Layout() {
         </main>
       </div>
 
-      <WeekendAdventureModal />
-      <DailyAvailabilityModal />
+      {/* N'A Casa ninguém é interrompido: as perguntas do dia esperam a pessoa sair de lá. */}
+      {!/^\/casa(\/|$)/.test(location.pathname) && (
+        <>
+          <WeekendAdventureModal />
+          <DailyAvailabilityModal />
+        </>
+      )}
       <OnboardingModal />
       <CityRequiredModal />
       <PrimeirosPassos />

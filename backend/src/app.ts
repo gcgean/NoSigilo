@@ -24320,11 +24320,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       res.json(guardado.dados);
       return;
     }
-    // Vencido, mas recente (até 6h): entrega o guardado NA HORA e recalcula em
+    // Vencido, mas recente (até 48h): entrega o guardado NA HORA e recalcula em
     // segundo plano. Antes, quem abria depois do vencimento esperava as ~17
     // consultas sobre 1,9 milhão de visitas (8 a 14 s). O recálculo é um pedido
     // interno a esta mesma rota, com o mesmo login, marcado para ignorar o cache.
-    if (guardado && !recalculoInterno && Date.now() - guardado.emMs < 6 * 3_600_000) {
+    if (guardado && !recalculoInterno && Date.now() - guardado.emMs < 48 * 3_600_000) {
       res.json(guardado.dados);
       if (!visitasEmCurso.has(chave)) {
         const porta = Number(process.env.PORT || 4001);
@@ -24361,20 +24361,23 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       setTimeout(ok, 3 * 60_000).unref?.();
     });
     const jsonOriginal = res.json.bind(res);
+    // 20/12/2026: a tabela chegou a 9,6 milhões de visitas e o cálculo passa dos
+    // 30 s que o painel espera. Se quem pediu desiste, o cálculo SEGUE e vale para
+    // a próxima tentativa: antes era descartado, e cada nova tentativa somava
+    // outro lote pesado ao banco. Erro também não vai mais para o cache (voltava
+    // como 200 e o painel mostrava zeros como se fossem dados).
     (res as any).json = (corpo: unknown) => {
-      cacheVisitas.set(chave, { emMs: Date.now(), dados: corpo });
       visitasEmCurso.delete(chave);
-      resolver(corpo);
+      if (res.statusCode < 400) {
+        cacheVisitas.set(chave, { emMs: Date.now(), dados: corpo });
+        resolver(corpo);
+      } else {
+        rejeitar(new Error('falha ao calcular as visitas'));
+      }
       liberarFila();
       return jsonOriginal(corpo);
     };
     await minhaVez;
-    res.on('close', () => {
-      if (visitasEmCurso.has(chave)) {
-        visitasEmCurso.delete(chave);
-        rejeitar(new Error('conexao encerrada antes do fim'));
-      }
-    });
 
     try {
       const requestedLimit = Number(req.query.limit || 120);
@@ -24713,7 +24716,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
              -- esta em site_visits — faltava so ler. Sem esta coluna nao da para
              -- distinguir "ninguem clicou" de "clicaram e desistiram no cadastro",
              -- que sao problemas opostos: um e da pagina, outro e do formulario.
-             SELECT '/' || substring(page_path from 'origem=(swing[a-z0-9/-]*)') || '/' AS pagina,
+             SELECT '/' || ${db.mode === 'pg' ? "substring(page_path from 'origem=(swing[a-z0-9/-]*)')" : "SUBSTR(page_path, INSTR(page_path, 'origem=') + 7)"} || '/' AS pagina,
                     0 AS cadastros, 0 AS visitas, 0 AS visitantes,
                     COUNT(DISTINCT ip_hash) AS chegaram
                FROM site_visits

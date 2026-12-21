@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { locationService } from '@/services/api';
+import { comoLiberarPermissao } from '@/utils/modoDeUso';
 import { useBannerSlot } from '@/contexts/FeedBannerQueueContext';
 
 const FECHADO_KEY = 'nosigilo:aviso-localizacao-fechado';
@@ -91,7 +92,7 @@ export default function AvisoLocalizacao({ aoAtivar, compacto = false }: { aoAti
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
         {bloqueado
-          ? 'A localização está bloqueada no navegador. Toque no cadeado ao lado do endereço do site › Localização › Permitir, e depois tente de novo.'
+          ? `A localização está bloqueada no navegador. ${comoLiberarPermissao('Localização')}`
           : 'A distância é aproximada (em km inteiros) e sua localização exata nunca aparece para ninguém.'}
       </p>
       <div className="mt-2.5 flex flex-wrap gap-2">
