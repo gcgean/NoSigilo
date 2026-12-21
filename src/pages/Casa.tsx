@@ -73,8 +73,10 @@ type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria;
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string } };
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
-  id: string; tipo: 'enquete' | 'eu_nunca' | 'quiz' | 'vd' | 'match' | 'foto' | 'duelo' | 'relampago'; fimEm: string;
-  fase?: 'fotos' | 'votacao'; semFoto?: boolean; jaEnviei?: boolean; vencedorNome?: string | null; cumpriram?: number; quem?: 'todos' | 'casal';
+  id: string; tipo: 'enquete' | 'eu_nunca' | 'quiz' | 'vd' | 'match' | 'foto' | 'duelo' | 'relampago' | 'palco'; fimEm: string;
+  /** Esposa no Palco. */
+  possoSubir?: boolean; escolher?: boolean;
+  fase?: 'fotos' | 'votacao' | 'convite' | 'show'; semFoto?: boolean; jaEnviei?: boolean; vencedorNome?: string | null; cumpriram?: number; quem?: 'todos' | 'casal';
   texto?: string; opcoes?: string[]; meuVoto?: number | string | null; votos?: number[] | null; total?: number;
   alvoNome?: string; souAlvo?: boolean;
   aNome?: string; bNome?: string; souParte?: boolean; jaRespondi?: boolean;
@@ -117,7 +119,7 @@ const temaDaSala = (id: string) => TEMA_DA_SALA[id] ?? TEMA_DA_SALA.salao;
 
 const TITULO_JOGO: Record<Jogo['tipo'], string> = {
   enquete: '📊 Enquete', eu_nunca: '🍷 Eu nunca', quiz: '🎓 Quiz liberal', vd: '🎲 Verdade ou desafio', match: '💘 Match às cegas',
-  foto: '📸 Desafio da foto', duelo: '🔥 Duelo', relampago: '⚡ Desafio relâmpago',
+  foto: '📸 Desafio da foto', duelo: '🔥 Duelo', relampago: '⚡ Desafio relâmpago', palco: '🎭 Esposa no Palco',
 };
 // Respostas de um toque para quem ainda não falou nada (a timidez trava a 1ª mensagem).
 const QUEBRA_GELO = ['Boa noite 🔥', 'Primeira vez aqui 😳', 'Casal de onde? 👀', 'Quem tá on? 😈'];
@@ -206,7 +208,7 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera }: { jogo: Jogo; pode
       </div>
       {jogo.texto && <p className="mb-2 text-sm font-medium leading-snug">{jogo.texto}</p>}
 
-      {(jogo.tipo === 'enquete' || jogo.tipo === 'eu_nunca' || jogo.tipo === 'quiz') && jogo.opcoes && (
+      {(jogo.tipo === 'enquete' || jogo.tipo === 'eu_nunca' || jogo.tipo === 'quiz' || (jogo.tipo === 'palco' && !jogo.souAlvo)) && jogo.opcoes && (
         <div className="grid gap-1.5">
           {jogo.opcoes.map((o, i) => {
             const votos = jogo.votos?.[i] ?? 0;
@@ -236,6 +238,31 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera }: { jogo: Jogo; pode
           {jogo.tipo === 'quiz' && jogo.meuVoto != null && <p className="text-xs text-white/70">Resposta enviada! Aguarde o resultado…</p>}
         </div>
       )}
+
+      {jogo.tipo === 'palco' && jogo.fase === 'convite' && (jogo.possoSubir ? (
+        <div className="space-y-2">
+          {jogo.souAlvo && <p className="text-xs text-amber-200">Vocês são os primeiros da fila: o palco é de vocês se quiserem 👑</p>}
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Button size="sm" className="bg-rose-600 hover:bg-rose-500" disabled={!podeFalar} onClick={() => onJogar('subir')}>Subir no palco 🔥</Button>
+            {jogo.souAlvo && <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => onJogar('passo')}>Agora não</Button>}
+          </div>
+          <p className="text-[11px] text-white/60">A sala vota no que ela faz. Dá pra passar a qualquer momento.</p>
+        </div>
+      ) : (
+        <p className="text-sm text-white/80">Esperando uma esposa subir… 👀</p>
+      ))}
+      {jogo.tipo === 'palco' && jogo.fase !== 'convite' && (jogo.souAlvo ? (
+        <div className="space-y-2">
+          {jogo.fase === 'votacao'
+            ? <p className="text-sm text-white/80">A sala está escolhendo 👀 ({jogo.total ?? 0} {jogo.total === 1 ? 'voto' : 'votos'}): {jogo.opcoes?.join(' · ')}</p>
+            : jogo.escolher
+              ? <p className="text-sm text-white/80">Toquem na foto do solteiro que ela quer e em <b>Chamar pra cabine</b> 🚪</p>
+              : camera('Abrir câmera e fazer o show')}
+          <Button size="sm" variant="outline" className="w-full border-white/30 bg-transparent text-white" onClick={() => onJogar('passo')}>Passo</Button>
+        </div>
+      ) : jogo.fase === 'show' && (
+        <p className="text-sm text-white/80">É a vez da esposa de <b>{jogo.alvoNome}</b>… a sala espera 🔥</p>
+      ))}
 
       {jogo.tipo === 'vd' && (jogo.souAlvo ? (
         <div className="grid grid-cols-3 gap-2">
@@ -2626,6 +2653,7 @@ export default function Casa() {
           <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-200">💋 O que rola lá dentro</p>
           <ul className="mt-3 grid gap-1.5 text-sm text-white/85">
             <li>🟢🟡🟣🔴 Pulseira da noite: todo mundo sabe o que você topa</li>
+            <li>🎭 Esposa no Palco: a sala vota no que ela faz, no Quarto Cuckold</li>
             <li>💞 Diga o que te dá tesão, em segredo, e veja quem combina com você</li>
             <li>💋 A Lola puxa o jogo: eu nunca, verdade ou desafio, duelos e desafios com foto</li>
             <li>🍸 Bar: pague um drink pra quem te chamou atenção</li>

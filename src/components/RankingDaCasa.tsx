@@ -44,7 +44,7 @@ export default function RankingDaCasa() {
         ))}
       </ol>
       <p className="text-[11px] text-muted-foreground">
-        Pontos: votar nas brincadeiras 2 · acertar o quiz 5 · duelo de um toque 10 (participar 5) · desafio da foto 10 · desafio sugerido cumprido 10 · duelo de foto 30 (participar 5) · relâmpago 15 (cumprir 5) · drink recebido 2
+        Pontos: votar nas brincadeiras 2 · acertar o quiz 5 · duelo de um toque 10 (participar 5) · desafio da foto 10 · desafio sugerido cumprido 10 · esposa no palco 15 · duelo de foto 30 (participar 5) · relâmpago 15 (cumprir 5) · drink recebido 2
       </p>
     </div>
   );

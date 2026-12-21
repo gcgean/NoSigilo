@@ -26,7 +26,7 @@ import type { Server as SocketIOServer } from 'socket.io';
 import type { DbHandle } from './db.js';
 import {
   BOAS_VINDAS, BRINCADEIRAS_DA_SALA, CHAMADAS_PARA_SALA, COMENTARIOS_RESULTADO, DESAFIOS, ENQUETES, EU_NUNCA, FUGIU, PERFIL_DA_SALA,
-  PERGUNTAS_QUENTES, PROVOCACOES_CABINE, DADO_ACOES, DADO_PARTES, QUIZ, SUGESTOES_DE_DESAFIO, TEMAS_DE_FESTA, TEMAS_DUELO, TEMAS_DUELO_TOQUE, TEMAS_FOTO, TEMAS_RELAMPAGO, VERDADES,
+  PERGUNTAS_QUENTES, PROVOCACOES_CABINE, DADO_ACOES, DADO_PARTES, QUIZ, SUGESTOES_DE_DESAFIO, TEMAS_DE_FESTA, TEMAS_DUELO, TEMAS_DUELO_TOQUE, NO_PALCO, PALCO_ESCOLHER, TEMAS_FOTO, TEMAS_RELAMPAGO, VERDADES,
   temaAutomatico, type Item, type Nivel, type PacoteDaSala, type SalaTematica, type TemaDeFesta,
 } from './casaBrincadeiras.js';
 
@@ -199,6 +199,14 @@ type Msg = {
 // Reações da sala (as "safadas").
 const REACOES_DA_CASA = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 
+/** Esposa no Palco: convite (um casal sobe) → votação (a sala escolhe) → show (ela cumpre ou passa). */
+type JogoPalco = {
+  id: string; tipo: 'palco'; fase: 'convite' | 'votacao' | 'show'; texto: string; fimEm: number;
+  /** Convite: casais que gostam de exibir, chamados antes; `aberto` = qualquer casal já pode subir. */
+  preferidos: Set<string>; aberto: boolean; abreEm: number;
+  alvoId: string; alvoNome: string; opcoes: string[]; votos: Map<string, number>; escolhida: string;
+};
+
 type Jogo =
   | { id: string; tipo: 'enquete' | 'eu_nunca'; texto: string; opcoes: string[]; votos: Map<string, number>; fimEm: number }
   | { id: string; tipo: 'quiz'; texto: string; opcoes: string[]; correta: number; votos: Map<string, number>; fimEm: number }
@@ -206,6 +214,7 @@ type Jogo =
   | { id: string; tipo: 'match'; aId: string; aNome: string; bId: string; bNome: string; respostas: Map<string, boolean>; fimEm: number }
   | { id: string; tipo: 'foto'; alvoId: string; alvoNome: string; tema: string; fimEm: number }
   | { id: string; tipo: 'duelo'; aId: string; aNome: string; bId: string; bNome: string; tema: string; fase: 'fotos' | 'votacao'; semFoto?: boolean; enviados: Set<string>; votos: Map<string, 'a' | 'b'>; fimEm: number }
+  | JogoPalco
   | { id: string; tipo: 'relampago'; tema: string; quem: 'todos' | 'casal'; vencedor: { id: string; nome: string } | null; cumpriram: Set<string>; fimEm: number };
 
 type Sala = {
@@ -225,6 +234,8 @@ type Sala = {
   mensagens: Msg[];
   jogo: Jogo | null;
   proximoJogoEm: number;
+  /** Quando o palco pode abrir de novo (só no Cuckold); null = ainda não contou a noite. */
+  proximoPalcoEm?: number | null;
   usados: Set<string>;
   iniciando: boolean;
   /** Fila de espera de homens quando a cota da sala está cheia. */
@@ -325,6 +336,11 @@ const SURUBA_VAGAS_CONVERSA = 3;
 const PONTOS_VOTO = 2;
 const PONTOS_QUIZ = 5;
 const PONTOS_DUELO_TOQUE = 10;
+/** Esposa no Palco (Cuckold): um a cada 30 min; quem marcou que gosta de exibir tem 30 s de preferência. */
+const PALCO_INTERVALO_MS = 30 * 60_000;
+const PALCO_PRIMEIRO_MS = 15 * 60_000;
+const PALCO_PREFERENCIA_MS = 30_000;
+const PONTOS_PALCO = 15;
 /** Proteção das mulheres: quantos homens diferentes podem abordar a mesma mulher na janela. */
 const ABORDAGENS_MAX_HOMENS = 3;
 const ABORDAGENS_JANELA_MS = 5 * 60_000;
@@ -1485,6 +1501,65 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
   const vagasDeConversa = (sala: Sala) =>
     SURUBA_VAGAS_CONVERSA - [...sala.presentes.values()].filter((p) => p.vagaConversa && !p.semSinal).length;
 
+  // ─── Esposa no Palco (22/12/2026, ideia do dono) ─────────────────────────
+  const jaSubiuNoPalco = new Set<string>();
+  const podeSubirNoPalco = (p: Presente) => p.genero.trim().toLowerCase() === 'casal (ele/ela)' && p.podeFalar && !p.semSinal
+    && p.pulseira !== 'vermelha' && !jaSubiuNoPalco.has(`${chaveDaNoite}:${p.id}`);
+  const temPalco = (sala: Sala) => sala.id === 'cuckold' && [...sala.presentes.values()].filter((p) => p.podeFalar && !p.semSinal).length >= 4
+    && [...sala.presentes.values()].some(podeSubirNoPalco);
+  /** Cada fase é uma rodada nova (id novo): o cartão volta a aparecer na mensagem mais recente. */
+  const fasePalco = (sala: Sala, dados: Partial<JogoPalco> & Pick<JogoPalco, 'fase' | 'texto' | 'fimEm'>, fala: string) => {
+    const antes = sala.jogo?.tipo === 'palco' ? sala.jogo : null;
+    const j: JogoPalco = {
+      preferidos: new Set(), aberto: true, abreEm: 0, alvoId: '', alvoNome: '', opcoes: [], votos: new Map(), escolhida: '',
+      ...(antes ?? {}), ...dados, id: randomUUID(), tipo: 'palco',
+    };
+    sala.jogo = j;
+    publicarMsg(sala, { tipo: 'lola', texto: fala, jogoId: j.id });
+    avisarJogo(sala);
+  };
+  const abrirPalco = (sala: Sala) => {
+    const agora = Date.now();
+    sala.proximoPalcoEm = agora + PALCO_INTERVALO_MS;
+    // Quem marcou que gosta de exibir é chamado antes, sem a sala ficar sabendo da vontade.
+    const preferidos = new Set([...sala.presentes.values()]
+      .filter((p) => podeSubirNoPalco(p) && (p.vontades.includes('exibir_esposa') || p.vontades.includes('ver_com_outro'))).map((p) => p.id));
+    fasePalco(sala, {
+      fase: 'convite', texto: 'Qual esposa sobe no palco agora? 🎭', fimEm: agora + 100_000,
+      preferidos, aberto: preferidos.size === 0, abreEm: agora + PALCO_PREFERENCIA_MS,
+    }, '🎭 O PALCO ABRIU! Qual esposa sobe agora? A sala vota no que ela faz, e ela pode passar quando quiser 😈');
+  };
+  const subirNoPalco = (sala: Sala, p: Presente) => {
+    jaSubiuNoPalco.add(`${chaveDaNoite}:${p.id}`);
+    const soSoft = p.pulseira === 'amarela';
+    const opcoes = embaralhar(NO_PALCO.filter((x) => x.n === 'quente' || !soSoft)).slice(0, 3).map((x) => x.t);
+    // Exibir não é liberar: chamar um solteiro só entra se o casal marcou que gosta de vê-la com outro.
+    if (!soSoft && p.vontades.includes('ver_com_outro') && [...sala.presentes.values()].some((x) => x.cat === 'homem' && x.podeFalar && !x.semSinal)) opcoes[2] = PALCO_ESCOLHER;
+    fasePalco(sala, { fase: 'votacao', texto: `O que a esposa de ${p.nome} faz no palco?`, fimEm: Date.now() + 60_000, alvoId: p.id, alvoNome: p.nome, opcoes, votos: new Map() },
+      `🎭🔥 ${p.nome} subiu no palco! O que a esposa faz pra vocês? Votem: cada voto vale ${PONTOS_VOTO} pontos`);
+  };
+  const cumpriuNoPalco = (sala: Sala, j: JogoPalco, como: string) => {
+    reisDaNoite.set(j.alvoId, chaveDaNoite);
+    registrarEvento(sala.id, 'palco', j.alvoId);
+    pontuar(j.alvoId, PONTOS_PALCO, 'palco');
+    void deps.premiar(j.alvoId, 'casa_desafio', `casa-palco-${j.id}`).catch(() => {});
+    lola(sala, como);
+    avisarPresentes(sala);
+  };
+  /** Acabou o tempo da fase: passa para a próxima ou fecha o palco. */
+  const virarFaseDoPalco = (sala: Sala, j: JogoPalco) => {
+    if (j.fase === 'convite') { lola(sala, '🎭 Ninguém subiu desta vez… o palco volta mais tarde 😏'); return; }
+    if (!sala.presentes.has(j.alvoId)) { lola(sala, `🎭 ${j.alvoNome} desceu do palco. Daqui a pouco tem mais 😉`); return; }
+    if (j.fase === 'show') { lola(sala, `🎭 ${j.alvoNome} ficou com vergonha desta vez 🙈 Palmas pela coragem de subir!`); return; }
+    const conta = j.opcoes.map((_, i) => [...j.votos.values()].filter((v) => v === i).length);
+    const maior = Math.max(...conta);
+    const escolhida = sortear(j.opcoes.filter((_, i) => conta[i] === maior));
+    const escolher = escolhida === PALCO_ESCOLHER;
+    sala.jogo = j; // fasePalco parte da rodada atual
+    fasePalco(sala, { fase: 'show', texto: escolhida, escolhida, fimEm: Date.now() + 180_000 },
+      `🎭 ${maior === 0 ? 'Ninguém votou, então eu escolhi' : 'A sala decidiu'}: ${escolhida}\n${escolher ? `${j.alvoNome}, toquem na foto dele e em "Chamar pra cabine". Quem será o sortudo? 😈` : `${j.alvoNome}, vocês têm 3 minutos. Foto ou vídeo que abre uma vez só 🔥`}`);
+  };
+
   const jogoPublico = (j: Jogo | null, userId: string) => {
     if (!j) return null;
     const base = { id: j.id, tipo: j.tipo, fimEm: new Date(j.fimEm).toISOString() };
@@ -1498,6 +1573,20 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
       return {
         ...base, texto: j.tema, aNome: j.aNome, bNome: j.bNome, fase: j.fase, semFoto: !!j.semFoto, souParte,
         jaEnviei: j.enviados.has(userId), meuVoto: j.votos.get(userId) ?? null, total: j.votos.size,
+      };
+    }
+    if (j.tipo === 'palco') {
+      if (j.fase === 'convite') {
+        const eu = [...salas.values()].find((s) => s.jogo === j)?.presentes.get(userId);
+        const pode = !!eu && podeSubirNoPalco(eu);
+        return { ...base, texto: j.texto, fase: j.fase, souAlvo: pode && j.preferidos.has(userId), possoSubir: pode && (j.aberto || j.preferidos.has(userId)) };
+      }
+      return {
+        ...base, texto: j.texto, fase: j.fase, alvoNome: j.alvoNome, souAlvo: j.alvoId === userId,
+        ...(j.fase === 'show' ? { escolher: j.escolhida === PALCO_ESCOLHER } : {
+          opcoes: j.opcoes, meuVoto: j.votos.get(userId) ?? null, total: j.votos.size,
+          votos: j.opcoes.map((_, i) => [...j.votos.values()].filter((v) => v === i).length),
+        }),
       };
     }
     if (j.tipo === 'relampago') {
@@ -2335,6 +2424,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       lola(sala, j.vencedor
         ? `⚡ Fim do relâmpago! ${j.vencedor.nome} foi o primeiro e levou +10 tokens. ${j.cumpriram.size > 1 ? `${j.cumpriram.size} pessoas cumpriram, abram as fotos (1 vez) 🔥` : ''}`
         : '⚡ Ninguém teve coragem no relâmpago desta vez 😏');
+    } else if (j.tipo === 'palco') {
+      if (motivo === 'tempo') virarFaseDoPalco(sala, j);
     } else if (j.tipo === 'duelo' && j.semFoto) {
       const a = [...j.votos.values()].filter((v) => v === 'a').length;
       const b = j.votos.size - a;
@@ -2452,6 +2543,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           sala.espiando.clear();
         }
         sala.jogo = null;
+        sala.proximoPalcoEm = null;
         sala.mensagens = [];
         sala.usados.clear();
         sala.fila = [];
@@ -2477,13 +2569,22 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         showAvisado.add(chaveShow);
         lola(sala, '🎆 Daqui a 5 minutos começa o SHOW DA MEIA-NOITE! Marquem "Quero brincar" e não saiam daqui 😈');
       }
-      if (br.hora === 0 && !showFeito.has(chaveShow) && falantes(sala).length >= 2) {
+      // Esposa já no palco: o show espera ela terminar.
+      const palcoOcupado = sala.jogo?.tipo === 'palco' && sala.jogo.fase !== 'convite';
+      if (br.hora === 0 && !showFeito.has(chaveShow) && !palcoOcupado && falantes(sala).length >= 2) {
         showFeito.add(chaveShow);
         if (sala.jogo) await encerrarJogo(sala, 'fim');
         lola(sala, '🎆🎆 SHOW DA MEIA-NOITE! As luzes baixaram… é agora que a Casa esquenta de verdade 🔥');
-        await iniciarJogo(sala, brincantes(sala).length >= 2 && falantes(sala).length >= 3 ? 'duelo_toque' : 'relampago');
+        if (temPalco(sala)) abrirPalco(sala);
+        else await iniciarJogo(sala, brincantes(sala).length >= 2 && falantes(sala).length >= 3 ? 'duelo_toque' : 'relampago');
       }
       if (sala.jogo && agora >= sala.jogo.fimEm) await encerrarJogo(sala, 'tempo');
+      // O palco tem relógio próprio: abre mesmo com a conversa rolando (é o que o Cuckold mais gosta).
+      if (sala.jogo?.tipo === 'palco' && !sala.jogo.aberto && agora >= sala.jogo.abreEm) { sala.jogo.aberto = true; avisarJogo(sala); }
+      if (temPalco(sala)) {
+        sala.proximoPalcoEm ??= agora + PALCO_PRIMEIRO_MS;
+        if (!sala.jogo && agora >= sala.proximoPalcoEm) abrirPalco(sala);
+      }
       if (!sala.jogo && agora >= sala.proximoJogoEm && falantes(sala).length >= 2) {
         // Lola fala menos quando ninguém está conversando: sem fala de gente em 6 min, adia a brincadeira.
         const ultimaFalaDeGente = Math.max(0, ...[...sala.presentes.values()].map((x) => x.ultimaMsg));
@@ -2947,7 +3048,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const relogio = setInterval(() => { tick().catch((err) => console.error('[casa] tick', err)); }, 15_000);
   relogio.unref?.();
   // Os testes chamam os avisos direto, sem esperar o relógio de 15 s.
-  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo) });
+  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo), abrirPalco: (salaId: SalaId) => abrirPalco(salas.get(salaId)!) });
 
   // ─── Rotas ────────────────────────────────────────────────────────────────
   const carregarPerfil = async (userId: string) => {
@@ -3147,7 +3248,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     for (const s of salas.values()) {
       const j = s.jogo;
       if (s.id === 'glory' || !j || j.fimEm < Date.now()) continue;
-      if (j.tipo === 'enquete' || j.tipo === 'eu_nunca' || (j.tipo === 'duelo' && j.fase === 'votacao')) return `Agora mesmo tem votação no ${s.nome}: um toque vale ${PONTOS_VOTO} pontos!`;
+      if (j.tipo === 'enquete' || j.tipo === 'eu_nunca' || ((j.tipo === 'duelo' || j.tipo === 'palco') && j.fase === 'votacao')) return `Agora mesmo tem votação no ${s.nome}: um toque vale ${PONTOS_VOTO} pontos!`;
       if (j.tipo === 'relampago' && j.quem === 'todos') return `Agora mesmo tem um ⚡ Relâmpago no ${s.nome}: cumpre e já ganha pontos!`;
     }
     return null;
@@ -3620,7 +3721,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const j = sala.jogo;
     // "Para todos verem": fica aberta na sala (quem assina vê quantas vezes quiser).
     // Desafios, duelos, relâmpago e revelação continuam de visualização única.
-    const emJogo = (j?.tipo === 'foto' && j.alvoId === userId) || (j?.tipo === 'duelo' && (j.aId === userId || j.bId === userId) && j.fase === 'fotos') || j?.tipo === 'relampago';
+    const emJogo = (j?.tipo === 'foto' && j.alvoId === userId) || (j?.tipo === 'duelo' && (j.aId === userId || j.bId === userId) && j.fase === 'fotos') || j?.tipo === 'relampago' || (j?.tipo === 'palco' && j.fase === 'show' && j.alvoId === userId);
     const livre = !!(req.body as any)?.livre && !revelacao && !emJogo;
     let rotulo = livre
       ? (tipo === 'video' ? '🎥 Vídeo para todos' : '📸 Foto para todos')
@@ -3630,6 +3731,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       p.revelarAte = 0;
     } else if (j?.tipo === 'foto' && j.alvoId === userId) rotulo = `📸 Desafio cumprido: ${j.tema.replace(`${p.nome}, `, '')}`;
     else if (j?.tipo === 'duelo' && (j.aId === userId || j.bId === userId) && j.fase === 'fotos') rotulo = `🔥 Foto do duelo (${j.tema})`;
+    else if (j?.tipo === 'palco' && j.fase === 'show' && j.alvoId === userId && j.escolhida !== PALCO_ESCOLHER) rotulo = `🎭 No palco: ${j.escolhida}`;
     else if (j?.tipo === 'relampago') rotulo = `⚡ Relâmpago: ${tipo === 'video' ? 'vídeo' : 'foto'} de ${p.nome}`;
     publicarMsg(sala, {
       tipo: 'midia',
@@ -3646,6 +3748,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         void deps.premiar(userId, 'casa_desafio', `casa-foto-${j.id}`).catch(() => {});
         pontuar(userId, 10, 'desafio_foto');
         liberarRevelacao(sala, p);
+        await encerrarJogo(sala, 'fim');
+      } else if (j.tipo === 'palco' && j.fase === 'show' && j.alvoId === userId && j.escolhida !== PALCO_ESCOLHER) {
+        cumpriuNoPalco(sala, j, `👑 A esposa de ${p.nome} arrasou no palco! +5 tokens. Abram (1 vez) e façam barulho 🔥`);
         await encerrarJogo(sala, 'fim');
       } else if (j.tipo === 'duelo' && j.fase === 'fotos' && (j.aId === userId || j.bId === userId) && !j.enviados.has(userId)) {
         j.enviados.add(userId);
@@ -4065,6 +4170,28 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (!j.votos.has(userId)) { pontuar(userId, PONTOS_VOTO, 'voto'); ganhou = PONTOS_VOTO; }
       j.votos.set(userId, valor);
       avisarJogo(sala);
+    } else if (j.tipo === 'palco') {
+      if (j.fase === 'convite') {
+        if (!podeSubirNoPalco(p)) { res.status(403).json({ error: 'so_casais', message: 'O palco é para casais (ele e ela) 😉' }); return; }
+        if (valor === 'passo') {
+          // Quem tinha a preferência passou: libera na hora para os outros casais.
+          if (j.preferidos.delete(userId) && j.preferidos.size === 0) j.aberto = true;
+          avisarJogo(sala);
+        } else {
+          if (!j.aberto && !j.preferidos.has(userId)) { res.status(409).json({ error: 'ainda_nao', message: 'O palco abre para vocês em alguns segundos 😈' }); return; }
+          subirNoPalco(sala, p);
+        }
+      } else if (j.alvoId === userId) {
+        if (valor !== 'passo') { res.status(403).json({ error: 'parte', message: 'Quem está no palco não vota 😉' }); return; }
+        lola(sala, `🎭 ${p.nome} passou desta vez 😏 Tudo bem, aqui ninguém é obrigado a nada.`);
+        await encerrarJogo(sala, 'fim');
+      } else if (j.fase === 'votacao') {
+        const i = Number(valor);
+        if (!Number.isInteger(i) || i < 0 || i >= j.opcoes.length) { res.status(400).json({ error: 'opcao' }); return; }
+        if (!j.votos.has(userId)) { pontuar(userId, PONTOS_VOTO, 'voto'); ganhou = PONTOS_VOTO; }
+        j.votos.set(userId, i);
+        avisarJogo(sala);
+      } else { res.status(403).json({ error: 'nao_e_sua_vez' }); return; }
     } else if (j.tipo === 'relampago') {
       res.status(400).json({ error: 'use_a_camera' });
       return;
@@ -4616,6 +4743,12 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     registrarEvento(sala.id, 'convite_cabine', userId, paraId);
     emitirPara(paraId, 'casa.convite', { id, de: { id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat }, sala: sala.nome });
     avisarSeFora(paraId, `🚪 ${p.nome} te chamou pra cabine na Casa!`, 'Toque para abrir a Casa e responder.');
+    // No palco a esposa escolheu o solteiro: a sala sabe que o convite saiu, não para quem.
+    const palco = sala.jogo;
+    if (palco?.tipo === 'palco' && palco.fase === 'show' && palco.alvoId === userId && palco.escolhida === PALCO_ESCOLHER && alvo.cat === 'homem') {
+      cumpriuNoPalco(sala, palco, `👑 A esposa de ${p.nome} já escolheu… e o convite pra cabine foi 😈 Será que ele topa? +5 tokens pra eles`);
+      await encerrarJogo(sala, 'fim');
+    }
     res.json({ ok: true, id });
   });
 

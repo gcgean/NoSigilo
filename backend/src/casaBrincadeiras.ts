@@ -333,6 +333,23 @@ export const TEMAS_DUELO: Item[] = [
   mq('Quem provoca melhor só com a alça caindo 🖤'),
 ];
 
+/** Esposa no Palco (22/12/2026): o que a sala vota para ela fazer. Pulseira amarela só recebe as "quente". */
+export const NO_PALCO: Item[] = [
+  q('Dançar devagarinho pra sala 💃'),
+  q('Desfilar de lingerie, sem rosto 🖤'),
+  q('Dar um beijo bem molhado no marido 💋'),
+  q('Mostrar as pernas e o salto 👠'),
+  q('Fazer uma pose bem safada de costas 🍑'),
+  mq('Tirar uma peça de roupa 🔥'),
+  mq('Rebolar pra câmera 🍑'),
+  mq('Deixar o marido tirar a alça dela 😈'),
+  mq('Topless de costas 🔥'),
+  mq('Sentar no colo do marido e rebolar 😈'),
+  mq('Passar a mão no corpo todo, devagar 🔥'),
+  mq('Só de calcinha na frente do espelho, sem rosto 🪞'),
+];
+export const PALCO_ESCOLHER = 'Escolher um solteiro e chamar pra cabine 🚪';
+
 /** Duelo de um toque (22/12/2026): sem foto, a sala só toca no nome de quem prefere. */
 export const TEMAS_DUELO_TOQUE: Item[] = [
   q('Quem vocês levariam pra cabine agora? 🚪'),
