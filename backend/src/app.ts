@@ -4536,6 +4536,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     await apagar('DELETE FROM casa_mensagens WHERE autor_id = ? OR destino_id = ?', [userId, userId]);
     await apagar('DELETE FROM casa_pontos WHERE user_id = ?', u);
     await apagar('DELETE FROM casa_reservas WHERE user_id = ?', u);
+    await apagar('DELETE FROM casa_vontades WHERE user_id = ?', u);
     await apagar('DELETE FROM casa_avaliacoes WHERE user_id = ?', u);
     await apagar('DELETE FROM casa_eventos WHERE user_id = ? OR outro_id = ?', [userId, userId]);
 

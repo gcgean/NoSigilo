@@ -69,7 +69,7 @@ type Info = {
   cabinesFechadas?: CabineFechada[];
 };
 type DrinkRecebido = { de: { id: string; nome: string; avatar: string | null; cat: Categoria }; drink: string; tokens: number; mensagem?: string };
-type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean; pausada?: boolean };
+type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean; pausada?: boolean; combina?: string };
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string } };
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
@@ -82,7 +82,7 @@ type Jogo = {
 type Estado = {
   sala: { id: string; nome: string; emoji: string; descricao: string; nivel: string; fundo?: FotoDeFundo | null };
   mensagens: Msg[]; presentes: Pessoa[]; espiando: number; jogo: Jogo | null;
-  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null };
+  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null; vontades?: string[]; opcoesVontades?: { id: string; emoji: string; rotulo: string }[] };
   sala_anonima?: boolean;
   midiasVistas: string[];
 };
@@ -369,6 +369,8 @@ export default function Casa() {
   const [revelarAte, setRevelarAte] = useState<number>(0);
   const [escolhendoPulseira, setEscolhendoPulseira] = useState(false);
   const [pulseiraDispensada, setPulseiraDispensada] = useState(false);
+  // "O que te dá tesão hoje?" (22/12/2026): null = fechado; lista = o que está marcado.
+  const [marcandoVontades, setMarcandoVontades] = useState<string[] | null>(null);
   const [mostrandoBar, setMostrandoBar] = useState(false);
   const [recadoDrink, setRecadoDrink] = useState('');
   const [drinkRecebido, setDrinkRecebido] = useState<DrinkRecebido | null>(null);
@@ -467,7 +469,7 @@ export default function Casa() {
   // por cima (cabine, convite, tutorial, pulseira); uma vez por noite.
   const entrouNaCasaEm = useRef<number | null>(null);
   if (estado && entrouNaCasaEm.current === null) entrouNaCasaEm.current = Date.now();
-  const livreParaConvite = !!estado && !cabineAberta && !recebidoAgora && tourPasso === null && !escolhendoPulseira && !feedbackAberto && conviteAmigos === null;
+  const livreParaConvite = !!estado && !cabineAberta && !recebidoAgora && tourPasso === null && !escolhendoPulseira && !marcandoVontades && !feedbackAberto && conviteAmigos === null;
   const livreParaConviteRef = useRef(livreParaConvite);
   livreParaConviteRef.current = livreParaConvite;
   useEffect(() => {
@@ -1049,8 +1051,24 @@ export default function Casa() {
     setEscolhendoPulseira(false);
     try { localStorage.setItem(chavePulseira(), cor); } catch { /* sem storage */ }
     if (!salaAtual) return;
+    // Quem nunca marcou o que gosta escolhe agora (quem está só olhando não é chamado).
+    if (cor !== 'vermelha' && estado?.eu.opcoesVontades?.length && !estado.eu.vontades?.length) setMarcandoVontades([]);
     setEstado((e) => e ? { ...e, eu: { ...e.eu, pulseira: cor, querBrincar: cor === 'vermelha' ? false : e.eu.querBrincar } } : e);
     try { await apiClient.post(`/casa/${salaAtual}/pulseira`, { cor }); } catch { /* volta no próximo estado */ }
+  };
+  const salvarVontades = async () => {
+    const vontades = marcandoVontades ?? [];
+    setMarcandoVontades(null);
+    if (!salaAtual) return;
+    try {
+      const { data } = await apiClient.post(`/casa/${salaAtual}/vontades`, { vontades });
+      setEstado((e) => e && e.sala.id === salaAtual ? { ...e, presentes: data.presentes ?? e.presentes, eu: { ...e.eu, vontades: data.vontades } } : e);
+      if (!data.vontades?.length) return;
+      const n: string[] = data.combinam ?? [];
+      toast(n.length > 0
+        ? { title: `💞 ${n.length === 1 ? `${n[0]} combina` : `${n.length} aqui combinam`} com você!`, description: 'Estão no começo da fila de fotos, com 💞. Toque na foto pra ver o que querem.' }
+        : { title: 'Anotado 😈', description: 'Quando chegar alguém que combina com você, aparece 💞 na foto.' });
+    } catch (e) { toast({ title: erroDe(e, 'Não foi possível salvar agora.'), variant: 'destructive' }); }
   };
   const olhar = async (p: { id: string; nome: string }) => {
     setPessoaAberta(null);
@@ -1547,12 +1565,13 @@ export default function Casa() {
       {/* Quem está na sala: toque para ver o perfil ou chamar pra cabine. */}
       <div className="flex gap-3 overflow-x-auto border-b border-white/10 px-3 py-2.5 [scrollbar-width:none]">
         {estado.presentes.length === 0 && <p className="py-2 text-xs text-white/60">Ninguém falando ainda. Seja o primeiro 😉</p>}
-        {[...estado.presentes].sort((a, b) => Number(!!a.ausente) - Number(!!b.ausente)).map((p) => (
+        {[...estado.presentes].sort((a, b) => Number(!!a.ausente) - Number(!!b.ausente) || Number(!!b.combina) - Number(!!a.combina)).map((p) => (
           <button key={p.id} type="button" onClick={() => setPessoaAberta(p)} className={cn('flex w-14 shrink-0 flex-col items-center gap-1', p.ausente && 'opacity-45 grayscale')} title={p.ausente ? `${p.nome} saiu um pouquinho e volta já` : undefined}>
             <div className="relative">
               <Avatar p={p} tamanho="h-11 w-11" comStory={comStoryNovo.has(p.id)} />
               {p.ausente ? <span className="absolute -bottom-1 -right-1 text-xs">💤</span> : p.pausada ? <span className="absolute -bottom-1 -right-1 text-xs" title="Pausou as abordagens por uns minutos">🤫</span> : p.querBrincar && <span className="absolute -bottom-1 -right-1 text-xs">🔥</span>}
               {p.rei && <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-sm">👑</span>}
+              {p.combina && !p.ausente && <span className="absolute -left-1.5 -top-1.5 text-sm drop-shadow" title="Combina com o que você quer hoje">💞</span>}
               {/* O servidor só manda a cidade de quem é do mesmo estado: 📍 = perto de você. */}
               {p.cidade && !p.ausente && p.id !== estado.eu.idPublico && <span className="absolute -right-1 -top-1 rounded-full bg-emerald-600 px-1 text-[9px] leading-4 ring-2 ring-zinc-950" title="Do mesmo estado que você">📍</span>}
               {p.pulseira && <span className={cn('absolute -bottom-0.5 -left-0.5 h-3 w-3 rounded-full ring-2 ring-zinc-950', corDaPulseira(p.pulseira)?.classe)} />}
@@ -1807,7 +1826,7 @@ export default function Casa() {
           <span className="tabular-nums">{Math.floor(segundosRevelacao / 60)}:{String(segundosRevelacao % 60).padStart(2, '0')}</span>
         </button>
       )}
-      {estado.eu.podeFalar && perguntaBrincar === estado.sala.id && !estado.eu.querBrincar && tourPasso === null && !escolhendoPulseira && (() => {
+      {estado.eu.podeFalar && perguntaBrincar === estado.sala.id && !estado.eu.querBrincar && tourPasso === null && !escolhendoPulseira && !marcandoVontades && (() => {
         const eu = estado.presentes.find((x) => x.id === estado.eu.idPublico);
         const voces = eu?.cat === 'casal';
         return (
@@ -1829,7 +1848,7 @@ export default function Casa() {
       {(() => {
         const jaFalei = estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico);
         if (!estado.eu.podeFalar || !estado.eu.primeiraNoite || dicaPrimeiraFechada || jaFalei || texto || respondendo) return null;
-        if (tourPasso !== null || escolhendoPulseira || perguntaBrincar === estado.sala.id) return null;
+        if (tourPasso !== null || escolhendoPulseira || marcandoVontades || perguntaBrincar === estado.sala.id) return null;
         const eu = estado.presentes.find((x) => x.id === estado.eu.idPublico);
         const cat: Categoria = eu?.cat ?? 'outros';
         const voces = cat === 'casal';
@@ -1968,7 +1987,7 @@ export default function Casa() {
         </div>
       )}
 
-      <Dialog open={convitePremium && !recebidoAgora && !escolhendoPulseira && !perguntaBrincar} onOpenChange={setConvitePremium}>
+      <Dialog open={convitePremium && !recebidoAgora && !escolhendoPulseira && !marcandoVontades && !perguntaBrincar} onOpenChange={setConvitePremium}>
         <DialogContent className="z-[9995] max-w-sm overflow-hidden border-rose-500/50 bg-gradient-to-br from-zinc-950 via-fuchsia-950 to-rose-900 text-white">
           <div className="space-y-3 text-center">
             <p className="text-4xl">👀🔥</p>
@@ -2005,6 +2024,35 @@ export default function Casa() {
               </button>
             ))}
           </div>
+          {!!estado.eu.pulseira && !!estado.eu.opcoesVontades?.length && (
+            <Button variant="outline" className="w-full" onClick={() => { setEscolhendoPulseira(false); setMarcandoVontades(estado.eu.vontades ?? []); }}>😈 O que me dá tesão{estado.eu.vontades?.length ? ` (${estado.eu.vontades.length})` : ''}</Button>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!marcandoVontades && tourPasso === null && !cabineAberta && !recebidoAgora} onOpenChange={(v) => { if (!v) setMarcandoVontades(null); }}>
+        <DialogContent className="z-[9995] max-h-[88vh] max-w-sm overflow-y-auto">
+          <DialogHeader><DialogTitle>O que te dá tesão hoje? 😈</DialogTitle></DialogHeader>
+          <p className="-mt-2 text-xs text-muted-foreground">Marque até 3. Fica em segredo: só aparece para quem combina com você.</p>
+          <div className="grid gap-1.5">
+            {(estado.eu.opcoesVontades ?? []).map((v) => {
+              const marcada = !!marcandoVontades?.includes(v.id);
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  aria-pressed={marcada}
+                  disabled={!marcada && (marcandoVontades?.length ?? 0) >= 3}
+                  onClick={() => setMarcandoVontades((l) => (l ?? []).includes(v.id) ? (l ?? []).filter((x) => x !== v.id) : [...(l ?? []), v.id])}
+                  className={cn('flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm transition disabled:opacity-40', marcada ? 'border-rose-500 bg-rose-500/20 font-semibold' : 'hover:bg-muted')}
+                >
+                  <span className="text-lg leading-none">{v.emoji}</span>{v.rotulo}
+                </button>
+              );
+            })}
+          </div>
+          <Button className="w-full bg-rose-600 hover:bg-rose-500" disabled={!marcandoVontades?.length && !estado.eu.vontades?.length} onClick={() => void salvarVontades()}>Ver quem combina 🔥</Button>
+          <Button variant="ghost" size="sm" className="w-full" onClick={() => setMarcandoVontades(null)}>Agora não</Button>
         </DialogContent>
       </Dialog>
 
@@ -2340,6 +2388,9 @@ export default function Casa() {
                 {pessoaAberta.pulseira && (
                   <p className="mt-1 text-xs">Pulseira {corDaPulseira(pessoaAberta.pulseira)?.emoji} <b>{corDaPulseira(pessoaAberta.pulseira)?.titulo}</b></p>
                 )}
+                {pessoaAberta.combina && (
+                  <p className="mt-2 rounded-xl bg-rose-500/15 px-3 py-2 text-sm font-medium" data-testid="combina">💞 Combina com você: {pessoaAberta.combina}</p>
+                )}
               </div>
               {mostrandoBar ? (
                 <div className="grid w-full grid-cols-2 gap-2">
@@ -2575,6 +2626,7 @@ export default function Casa() {
           <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-200">💋 O que rola lá dentro</p>
           <ul className="mt-3 grid gap-1.5 text-sm text-white/85">
             <li>🟢🟡🟣🔴 Pulseira da noite: todo mundo sabe o que você topa</li>
+            <li>💞 Diga o que te dá tesão, em segredo, e veja quem combina com você</li>
             <li>💋 A Lola puxa o jogo: eu nunca, verdade ou desafio, duelos e desafios com foto</li>
             <li>🍸 Bar: pague um drink pra quem te chamou atenção</li>
             <li>👀 Olhares cruzados viram cabine, de porta fechada ou aberta</li>

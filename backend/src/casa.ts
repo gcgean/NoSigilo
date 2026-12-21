@@ -31,6 +31,8 @@ import {
 } from './casaBrincadeiras.js';
 
 type Categoria = 'homem' | 'mulher' | 'casal' | 'outros';
+import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
+
 /** Pulseira da noite, como nas casas de swing de verdade. */
 type Pulseira = 'verde' | 'amarela' | 'roxa' | 'vermelha';
 const PULSEIRAS: Record<Pulseira, string> = {
@@ -153,6 +155,8 @@ type Presente = {
   /** Cumpriu um desafio: pode mandar uma "revelação" (foto extra paga) até esta hora. */
   revelarAte: number;
   pulseira: Pulseira | null;
+  /** "O que te dá tesão hoje?": só aparece para quem combina (casaVontades.ts). */
+  vontades: string[];
   /** Solteiro que entrou na Suruba pela conversa: ocupa uma das vagas limitadas. */
   vagaConversa?: boolean;
   /** Olhares que esta pessoa deu: alvo -> quando (olhares cruzados viram sugestão de cabine). */
@@ -1380,14 +1384,35 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     return false;
   };
 
+  // Quem bloqueou ou foi bloqueado não descobre a vontade do outro (lido ao entrar na sala).
+  const bloqueiosDe = new Map<string, Set<string>>();
+  const carregarVontades = async (p: Presente) => {
+    const [linha, bloqueios] = await Promise.all([
+      db.queryOne('SELECT vontades_json FROM casa_vontades WHERE user_id = ?', [p.id]) as Promise<any>,
+      db.queryAll('SELECT blocker_user_id AS a, blocked_user_id AS b FROM blocks WHERE blocker_user_id = ? OR blocked_user_id = ?', [p.id, p.id]) as Promise<any[]>,
+    ]);
+    bloqueiosDe.set(p.id, new Set(bloqueios.map((x) => String(x.a === p.id ? x.b : x.a))));
+    try { p.vontades = limparVontades(JSON.parse(String(linha?.vontades_json || '[]')), p.genero); } catch { p.vontades = []; }
+  };
+  /** O que `outro` quer e completa a vontade de `eu`; null se não combina ou se um não procura o perfil do outro. */
+  const combinaCom = (eu: Presente, outro: Presente): string | null => {
+    if (eu.id === outro.id || !eu.vontades.length || !outro.vontades.length) return null;
+    if (eu.pulseira === 'vermelha' || outro.pulseira === 'vermelha' || !eu.podeFalar || !outro.podeFalar) return null;
+    if (!procuraAceita(eu, outro) || !procuraAceita(outro, eu)) return null;
+    if (bloqueiosDe.get(eu.id)?.has(outro.id) || bloqueiosDe.get(outro.id)?.has(eu.id)) return null;
+    return oQueCombina(eu.vontades, outro.vontades);
+  };
+
   const resumoPresentes =(sala: Sala, quemVe?: string) => {
     const ufVe = quemVe ? ufDeQuemVe.get(quemVe) ?? null : null;
+    const eu = quemVe && !sala.anonima ? sala.presentes.get(quemVe) : undefined;
     return {
       sala: sala.id,
       presentes: [...sala.presentes.values()].filter((p) => p.podeFalar).map((p) => ({
         id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, querBrincar: p.querBrincar, rei: ehRei(p.id), pulseira: p.pulseira,
         ...(p.semSinal ? { ausente: true } : {}),
         ...(pausaAtiva(p.id) ? { pausada: true } : {}),
+        ...(eu ? { combina: combinaCom(eu, p) ?? undefined } : {}),
         cidade: !sala.anonima && ufVe && p.uf === ufVe && p.cidade ? p.cidade : null,
       })),
       espiando: sala.espiando.size + [...sala.presentes.values()].filter((p) => !p.podeFalar).length,
@@ -2067,7 +2092,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         if (!procuraAceita(a, b) || !procuraAceita(b, a)) continue;
         if (apresentados.has([chaveNoite, ...[a.id, b.id].sort()].join(':'))) continue;
         const pontos = (a.cidade && a.cidade === b.cidade ? 3 : 0) + (a.uf && a.uf === b.uf ? 2 : 0)
-          + (a.pulseira && a.pulseira === b.pulseira ? 1 : 0) + Math.random();
+          + (a.pulseira && a.pulseira === b.pulseira ? 1 : 0) + (combinaCom(a, b) ? 6 : 0) + Math.random();
         if (!melhor || pontos > melhor.pontos) melhor = { a, b, pontos };
       }
     }
@@ -2076,7 +2101,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const { a, b } = melhor;
     apresentados.add([chaveNoite, ...[a.id, b.id].sort()].join(':'));
     ultimaApresentacao.set(sala.id, agora);
-    const motivo = a.cidade && a.cidade === b.cidade ? `vocês são de ${a.cidade}`
+    // A Lola diz que combinam, mas não conta a vontade de ninguém para a sala.
+    const motivo = combinaCom(a, b) ? `vocês querem a mesma sacanagem hoje 🔥 Toquem na foto um do outro pra ver o que é`
+      : a.cidade && a.cidade === b.cidade ? `vocês são de ${a.cidade}`
       : a.uf && a.uf === b.uf ? `os dois são de ${a.uf}`
       : a.pulseira && a.pulseira === b.pulseira ? `os dois estão de pulseira ${PULSEIRAS[a.pulseira]}`
       : b.cat === 'mulher' || a.cat === 'mulher' ? 'tô sentindo uma química aqui'
@@ -2215,16 +2242,21 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         lola(sala, `🎲 VERDADE OU DESAFIO! A roleta parou em ${alvo.nome}… Verdade, desafio ou passa? 😈`);
       } else if (tipo === 'match') {
         let par: [Presente, Presente] | null = null;
-        for (const a of embaralhar(pessoas)) {
-          for (const b of embaralhar(pessoas)) {
-            if (a.id >= b.id) continue;
-            if (a.cat === 'homem' && b.cat === 'homem') continue;
-            if (!procuraAceita(a, b) || !procuraAceita(b, a)) continue;
-            if (await bloqueados(a.id, b.id)) continue;
-            par = [a, b];
-            break;
-          }
+        // Primeiro quem tem vontades que se completam; sem ninguém assim, vale o que procuram.
+        for (const soQuemCombina of [true, false]) {
           if (par) break;
+          for (const a of embaralhar(pessoas)) {
+            for (const b of embaralhar(pessoas)) {
+              if (a.id >= b.id) continue;
+              if (a.cat === 'homem' && b.cat === 'homem') continue;
+              if (soQuemCombina && !combinaCom(a, b)) continue;
+              if (!procuraAceita(a, b) || !procuraAceita(b, a)) continue;
+              if (await bloqueados(a.id, b.id)) continue;
+              par = [a, b];
+              break;
+            }
+            if (par) break;
+          }
         }
         if (!par) { sala.iniciando = false; sala.proximoJogoEm = agora + 30_000; return; }
         const [a, b] = par;
@@ -3297,6 +3329,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     espiando: resumoPresentes(sala, userId).espiando,
     jogo: jogoPublico(sala.jogo, userId),
     eu: { podeFalar: !!p?.podeFalar, querBrincar: !!p?.querBrincar, espiando: !p, pulseira: p?.pulseira ?? null, idPublico: p?.idPublico ?? null, revelado: !!p && p.nome === p.nomeReal, primeiraNoite: p?.podeFalar ? await ehPrimeiraNoite(userId) : false,
+      vontades: p?.vontades ?? [], opcoesVontades: p?.podeFalar ? vontadesPara(p.genero) : [],
       podePausar: p?.cat === 'mulher', pausaAte: pausaAtiva(userId) },
     sala_anonima: sala.anonima,
   });
@@ -3413,11 +3446,12 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       nome: apelido ?? perfil.nome, avatar: sala.anonima ? null : perfil.avatar, genero: perfil.genero, cat: perfil.cat, procura: perfil.procura,
       cidade: perfil.cidade, uf: perfil.uf,
       podeFalar: true, querBrincar: false, ultimoPing: Date.now(), ultimaMsg: 0, ultimaMidia: 0, ultimoConvite: 0, revelarAte: 0,
-      pulseira: null, olhares: new Map(), entrouEm: Date.now(),
+      pulseira: null, vontades: [], olhares: new Map(), entrouEm: Date.now(),
     };
     p.ultimoPing = Date.now();
     p.foraDaTela = false;
     p.semSinal = false;
+    if (!jaEstava) await carregarVontades(p).catch((e) => console.error('[casa] vontades', e));
     if (vagaConversa) { p.vagaConversa = true; registrarEvento(sala.id, 'suruba_conversa', userId); }
     sala.presentes.set(userId, p);
     if (!jaEstava) {
@@ -4447,6 +4481,23 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     }
     avisarPresentes(sala);
     res.json({ ok: true, pulseira: cor });
+  });
+
+  // "O que te dá tesão hoje?": particular, só aparece para quem combina.
+  app.post('/api/casa/:sala/vontades', deps.requireAuth, async (req, res) => {
+    const sala = salaDe(req);
+    const p = sala?.presentes.get(userDe(req));
+    if (!sala || !p) { res.status(404).json({ error: 'fora_da_sala' }); return; }
+    if (!p.podeFalar) { res.status(403).json({ error: 'premium_required' }); return; }
+    p.vontades = limparVontades((req.body as any)?.vontades, p.genero);
+    await db.run(
+      'INSERT INTO casa_vontades (user_id, vontades_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET vontades_json = excluded.vontades_json, updated_at = excluded.updated_at',
+      [p.id, JSON.stringify(p.vontades), new Date().toISOString()],
+    );
+    await db.persist();
+    avisarPresentes(sala);
+    const presentes = resumoPresentes(sala, p.id).presentes;
+    res.json({ ok: true, vontades: p.vontades, presentes, combinam: presentes.filter((x) => x.combina).map((x) => x.nome) });
   });
 
   // Olhar discreto: só a pessoa olhada fica sabendo. Olhares cruzados = sugestão de cabine.
