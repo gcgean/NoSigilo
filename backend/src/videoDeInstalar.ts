@@ -39,6 +39,17 @@ export async function celularDaPessoa(db: DbHandle, userId: string, pergunta: st
   return /Android/.test(ua) ? 'android' : null;
 }
 
+/** Onde a pessoa usa o NoSigilo: muda o caminho de permissões, instalar etc. */
+export async function aparelhoDaPessoa(db: DbHandle, userId: string): Promise<string> {
+  const v = (await queryOne(db, 'SELECT user_agent, display_mode FROM site_visits WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', [userId])) as any;
+  const ua = String(v?.user_agent || '');
+  const celular = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : '';
+  if (!celular) return '';
+  const navegador = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome/.test(ua) ? 'Chrome' : 'Safari';
+  const onde = v?.display_mode === 'app' ? `pelo app instalado (sem barra de endereço; instalado pelo ${navegador})` : `pelo navegador ${navegador}`;
+  return ` Aparelho desta pessoa no último acesso: ${celular}, ${onde}.`;
+}
+
 /** Acrescenta à resposta o vídeo que faltar. Sem saber o celular, vão os dois. */
 export function comVideoDeInstalar(resposta: string, celular: Celular | null): string {
   if (resposta.includes('/tutoriais/instalar-')) return resposta;

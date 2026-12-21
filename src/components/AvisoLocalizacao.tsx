@@ -92,7 +92,7 @@ export default function AvisoLocalizacao({ aoAtivar, compacto = false }: { aoAti
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
         {bloqueado
-          ? `A localização está bloqueada no navegador. ${comoLiberarPermissao('Localização')}`
+          ? `A localização está bloqueada para o NoSigilo. ${comoLiberarPermissao('Localização')}`
           : 'A distância é aproximada (em km inteiros) e sua localização exata nunca aparece para ninguém.'}
       </p>
       <div className="mt-2.5 flex flex-wrap gap-2">

@@ -27,13 +27,30 @@ export function ehIos(): boolean {
   return /iPad|iPhone|iPod/.test(ua) || iPadOS;
 }
 
+function nomeDoNavegador(): string {
+  return typeof navigator !== 'undefined' && /SamsungBrowser/.test(navigator.userAgent || '') ? 'Samsung Internet' : 'Chrome';
+}
+
 /**
- * Onde liberar câmera ou localização depois de bloqueada. No iPhone não existe o
- * cadeado ao lado do endereço: a permissão fica nos Ajustes do aparelho.
+ * Onde liberar câmera ou localização depois de bloqueada.
+ * - iPhone: a permissão fica nos Ajustes do aparelho.
+ * - App instalado no Android (21/12/2026): não tem barra de endereço. A permissão
+ *   é a do site no navegador que instalou, então o caminho começa por ele.
+ * - Navegador: o Chrome trocou o cadeado por um ícone de ajustes, por isso o
+ *   texto diz onde ele fica em vez do desenho.
  */
-export function comoLiberarPermissao(recurso: 'Câmera' | 'Localização', iphone = ehIos()): string {
+export function comoLiberarPermissao(
+  recurso: 'Câmera' | 'Localização',
+  iphone = ehIos(),
+  app = ehAppInstalado(),
+  navegador = nomeDoNavegador(),
+): string {
   if (!iphone) {
-    return `Toque no cadeado ao lado do endereço do site (ou em Configurações › Apps › navegador) › Permissões › ${recurso} › Permitir. Depois tente de novo.`;
+    const noSite = `toque no ícone à esquerda do endereço › Permissões › ${recurso} › Permitir`;
+    const caminho = app
+      ? `Abra o ${navegador}, entre em nosigilo.net e ${noSite}. Depois volte aqui e tente de novo.`
+      : `${noSite[0].toUpperCase()}${noSite.slice(1)}. Depois tente de novo.`;
+    return `${caminho} Se continuar bloqueado: Configurações do celular › Apps › ${navegador} › Permissões › ${recurso} › Permitir.`;
   }
   return recurso === 'Câmera'
     ? 'Abra os Ajustes do iPhone › Apps › Safari (ou o navegador que você usa) › Câmera › Permitir. Depois tente de novo.'

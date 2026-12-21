@@ -29,7 +29,7 @@ export async function pegarPosicaoDoAparelho(
 }
 
 /** Título e texto do aviso conforme o motivo da falha (erro do GPS ou do envio). */
-export function mensagemDeFalhaDoGps(erro: any): { title: string; description: string } {
+export function mensagemDeFalhaDoGps(erro: any): { title: string; description: string; duration?: number } {
   switch (Number(erro?.code)) {
     case -1:
       return { title: 'Localização indisponível', description: 'Este aparelho ou navegador não oferece localização.' };
@@ -37,6 +37,7 @@ export function mensagemDeFalhaDoGps(erro: any): { title: string; description: s
       return {
         title: 'Localização bloqueada para o NoSigilo',
         description: comoLiberarPermissao('Localização'),
+        duration: 60_000, // são vários passos: dá tempo de ler
       };
     case 2:
       return { title: 'GPS desligado ou sem sinal', description: 'Ligue a Localização do celular (puxe a barra de cima da tela) e tente de novo.' };

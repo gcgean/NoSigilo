@@ -40,7 +40,7 @@ describe('suporte: vídeo de instalar o app', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
-    const conversar = async (pergunta: string, userAgent: string | null) => {
+    const conversar = async (pergunta: string, userAgent: string | null, modo = 'navegador') => {
       vi.stubGlobal('fetch', vi.fn(async (_u: string, init: any) => {
         pedido = JSON.parse(init.body);
         return new Response(JSON.stringify({ choices: [{ message: { content: 'Oi! Claro.' }, finish_reason: 'stop' }] }), { status: 200 });
@@ -48,7 +48,7 @@ describe('suporte: vídeo de instalar o app', () => {
       const id = randomUUID();
       const agora = new Date().toISOString();
       await run(db, 'INSERT INTO users (id, email, password_hash, name, created_at) VALUES (?, ?, ?, ?, ?)', [id, `${id}@t.test`, 'x', 'Cliente', agora]);
-      if (userAgent) await run(db, "INSERT INTO site_visits (id, user_id, created_at, page_path, origin_type, user_agent) VALUES (?, ?, ?, '/', 'direct', ?)", [randomUUID(), id, agora, userAgent]);
+      if (userAgent) await run(db, "INSERT INTO site_visits (id, user_id, created_at, page_path, origin_type, user_agent, display_mode) VALUES (?, ?, ?, '/', 'direct', ?, ?)", [randomUUID(), id, agora, userAgent, modo]);
       await run(db, 'INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)', [randomUUID(), id, 'promoter', id, pergunta, agora]);
       agendarRespostaDaIa({ db, apiKey: 'x', getSetting: async (k) => (k === CHAVE_ATIVA ? '1' : null), setSetting: async () => {}, persist: async () => {}, notificarEquipe: async () => {} }, id);
       for (let i = 0; i < 150; i += 1) {
@@ -65,6 +65,16 @@ describe('suporte: vídeo de instalar o app', () => {
       expect(r).not.toContain('instalar-android.mp4');
       expect(JSON.stringify(pedido.messages)).toContain('O celular desta pessoa é iPhone');
     }, 30_000);
+
+    // 21/12/2026: a Lola mandava tocar no cadeado do endereço quem usa o app
+    // instalado, que não tem barra de endereço.
+    it('conta para a IA que a pessoa usa o app instalado no Android', async () => {
+      const ua = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+      await conversar('Quero ativar a localização', ua, 'app');
+      expect(JSON.stringify(pedido.messages)).toContain('Android, pelo app instalado (sem barra de endereço; instalado pelo Chrome)');
+      await conversar('Quero ativar a localização', ua);
+      expect(JSON.stringify(pedido.messages)).toContain('Android, pelo navegador Chrome');
+    }, 60_000);
 
     it('não põe vídeo em outro assunto', async () => {
       expect(await conversar('Como troco minha senha?', null)).toBe('Oi! Claro.');

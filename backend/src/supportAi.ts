@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DbHandle } from './db.js';
 import { queryAll, queryOne, run } from './db.js';
-import { celularDaPessoa, comVideoDeInstalar, perguntouDoApp } from './videoDeInstalar.js';
+import { aparelhoDaPessoa, celularDaPessoa, comVideoDeInstalar, perguntouDoApp } from './videoDeInstalar.js';
 import { MANUAL_DO_SISTEMA } from './supportAiConhecimento.js';
 import { executarFerramenta, FERRAMENTAS, type VerificarPagamento } from './supportAiFerramentas.js';
 
@@ -421,7 +421,7 @@ async function responder(deps: Dependencias, userId: string): Promise<void> {
   const sobreOApp = querOApp
     ? ` ${celular ? `O celular desta pessoa é ${celular === 'iphone' ? 'iPhone' : 'Android'}: não pergunte qual é.` : ''} O vídeo de como instalar é acrescentado sozinho no fim da sua resposta: não escreva o endereço do vídeo nem o da página, só os passos em poucas linhas.`
     : '';
-  const conversa: any[] = [{ role: 'system', content: prompt }, ...historico, { role: 'system', content: contexto + sobreOApp }];
+  const conversa: any[] = [{ role: 'system', content: prompt }, ...historico, { role: 'system', content: contexto + (await aparelhoDaPessoa(db, userId)) + sobreOApp }];
   let escolha: { message?: { content?: string | null; tool_calls?: any[] }; finish_reason?: string } | undefined;
 
   // Até 4 idas: a IA pode consultar, ler o resultado e consultar de novo. O teto
