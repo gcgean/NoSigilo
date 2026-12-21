@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { separarLinks } from './linksDoSuporte';
+import { separarLinks, videosNoTexto } from './linksDoSuporte';
 
 describe('links no chat de suporte', () => {
   it('transforma o endereço da página de instalar em link, sem levar a pontuação', () => {
@@ -24,5 +24,11 @@ describe('links no chat de suporte', () => {
   it('texto sem link fica como está', () => {
     expect(separarLinks('oi, tudo bem?')).toEqual([{ texto: 'oi, tudo bem?' }]);
     expect(separarLinks('')).toEqual([]);
+  });
+
+  it('acha o vídeo de instalar, sem repetir e só do nosso endereço', () => {
+    const t = 'https://nosigilo.net/tutoriais/instalar-iphone.mp4';
+    expect(videosNoTexto(`${t} ${t}`)).toEqual([{ src: '/tutoriais/instalar-iphone.mp4', capa: '/tutoriais/instalar-iphone.jpg' }]);
+    expect(videosNoTexto('https://outro.com/tutoriais/instalar-iphone.mp4 e nosigilo.net/instalar')).toEqual([]);
   });
 });

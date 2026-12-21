@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DbHandle } from './db.js';
 import { queryAll, queryOne, run } from './db.js';
+import { celularDaPessoa, comVideoDeInstalar, perguntouDoApp } from './videoDeInstalar.js';
 import { MANUAL_DO_SISTEMA } from './supportAiConhecimento.js';
 import { executarFerramenta, FERRAMENTAS, type VerificarPagamento } from './supportAiFerramentas.js';
 
@@ -414,7 +415,13 @@ async function responder(deps: Dependencias, userId: string): Promise<void> {
 
   // Prompt fixo primeiro: o DeepSeek faz cache automático do começo igual entre
   // chamadas, e o manual é a maior parte do custo de cada resposta.
-  const conversa: any[] = [{ role: 'system', content: prompt }, ...historico, { role: 'system', content: contexto }];
+  const pergunta = pendentes.map((m) => String(m.message || '')).join('\n');
+  const querOApp = perguntouDoApp(pergunta);
+  const celular = querOApp ? await celularDaPessoa(db, userId, pergunta) : null;
+  const sobreOApp = querOApp
+    ? ` ${celular ? `O celular desta pessoa é ${celular === 'iphone' ? 'iPhone' : 'Android'}: não pergunte qual é.` : ''} O vídeo de como instalar é acrescentado sozinho no fim da sua resposta: não escreva o endereço do vídeo nem o da página, só os passos em poucas linhas.`
+    : '';
+  const conversa: any[] = [{ role: 'system', content: prompt }, ...historico, { role: 'system', content: contexto + sobreOApp }];
   let escolha: { message?: { content?: string | null; tool_calls?: any[] }; finish_reason?: string } | undefined;
 
   // Até 4 idas: a IA pode consultar, ler o resultado e consultar de novo. O teto
@@ -467,6 +474,9 @@ async function responder(deps: Dependencias, userId: string): Promise<void> {
   texto = texto.split(MARCADOR_HUMANO).join('').trim();
   if (!texto) return;
   if (texto.length > 2000) texto = `${texto.slice(0, 1990)}…`;
+  if (querOApp || texto.includes('nosigilo.net/instalar')) {
+    texto = comVideoDeInstalar(texto, celular ?? (await celularDaPessoa(db, userId, pergunta)));
+  }
 
   // A pessoa pode ter escrito de novo enquanto a IA pensava; nesse caso o novo
   // agendamento responde lendo tudo, e esta resposta velha é descartada.

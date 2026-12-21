@@ -1,4 +1,4 @@
-import { separarLinks } from '@/utils/linksDoSuporte';
+import MensagemDoSuporte from '@/components/MensagemDoSuporte';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { X, Send, Loader2, LifeBuoy, ImagePlus } from 'lucide-react';
 import { profileService, supportService, type SupportMessage } from '@/services/api';
@@ -201,11 +201,7 @@ export default function SupportChatDialog({ open, onClose, initialMessage }: Pro
                     </a>
                   )}
                   {m.message && (
-                    <p className="whitespace-pre-wrap break-words">
-                      {separarLinks(m.message).map((parte, i) => parte.href
-                        ? <a key={i} href={parte.href} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">{parte.texto}</a>
-                        : <span key={i}>{parte.texto}</span>)}
-                    </p>
+                    <MensagemDoSuporte texto={m.message} />
                   )}
                 </div>
               </div>

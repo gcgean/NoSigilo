@@ -29,7 +29,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { promoterService, promoterSupportService, type PromoterProfile, type PromoterCommission, type PromoterStats, type PromoterReferredUser, type SupportMessage, type PromoterHoje, type PromoterFaixa, type PromoterDesafio } from '@/services/api';
-import { separarLinks } from '@/utils/linksDoSuporte';
+import MensagemDoSuporte from '@/components/MensagemDoSuporte';
 import { invitesService } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import InviteModal from '@/components/InviteModal';
@@ -881,11 +881,7 @@ export default function Promoter() {
                     </a>
                   )}
                   {m.message && (
-                    <p className="whitespace-pre-wrap break-words">
-                      {separarLinks(m.message).map((parte, i) => parte.href
-                        ? <a key={i} href={parte.href} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">{parte.texto}</a>
-                        : <span key={i}>{parte.texto}</span>)}
-                    </p>
+                    <MensagemDoSuporte texto={m.message} />
                   )}
                   <p className={`text-[10px] mt-0.5 ${m.senderType === 'promoter' ? 'text-primary-foreground/70 text-right' : 'text-muted-foreground'}`}>
                     {formatDate(m.createdAt)}

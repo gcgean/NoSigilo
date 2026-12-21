@@ -21,3 +21,9 @@ export function separarLinks(mensagem: string): ParteDoTexto[] {
   if (ate < mensagem.length) partes.push({ texto: mensagem.slice(ate) });
   return partes;
 }
+
+/** Vídeos de como instalar citados na mensagem, para tocar dentro do chat. */
+export function videosNoTexto(mensagem: string): Array<{ src: string; capa: string }> {
+  const nomes = new Set(Array.from(mensagem.matchAll(/nosigilo\.net\/tutoriais\/(instalar-(?:iphone|android))\.mp4/gi), (m) => m[1].toLowerCase()));
+  return [...nomes].map((n) => ({ src: `/tutoriais/${n}.mp4`, capa: `/tutoriais/${n}.jpg` }));
+}
