@@ -72,7 +72,7 @@ export default function GiftTokensModal({
           </DialogTitle>
           <DialogDescription>
             Envie tokens para <strong className="text-foreground">{recipientName || 'este perfil'}</strong>.
-            Ele recebe uma notificação com seu presente e mensagem.
+            A pessoa recebe uma notificação com o presente e a mensagem.
           </DialogDescription>
         </DialogHeader>
 
@@ -82,7 +82,7 @@ export default function GiftTokensModal({
             <span className="text-muted-foreground">Seu saldo</span>
             <span className="flex items-center gap-1 font-bold text-amber-400">
               <Coins className="h-4 w-4" />
-              {balance === null ? '...' : `${balance} pts`}
+              {balance === null ? '...' : `${balance} tokens`}
             </span>
           </div>
 

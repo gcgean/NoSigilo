@@ -40,14 +40,14 @@ export default function ForgotPassword() {
       const response = await authService.requestPasswordResetCode(email);
       setStep('confirm');
       toast({
-        title: 'Codigo enviado',
+        title: 'Código enviado',
         description: response?.previewCode
-          ? `Codigo de desenvolvimento: ${response.previewCode}`
-          : 'Enviamos um codigo para o seu e-mail. Digite-o abaixo para trocar a senha.',
+          ? `Código de desenvolvimento: ${response.previewCode}`
+          : 'Enviamos um código para o seu e-mail. Digite-o abaixo para trocar a senha.',
       });
     } catch (error) {
       const info = getApiErrorInfo(error, {
-        title: 'Nao foi possivel enviar o codigo',
+        title: 'Não foi possível enviar o código',
         description: 'Tente novamente em instantes.',
       });
       toast({
@@ -73,7 +73,7 @@ export default function ForgotPassword() {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       toast({
-        title: 'As senhas nao conferem',
+        title: 'As senhas não conferem',
         description: 'Digite a mesma senha nos dois campos.',
         variant: 'destructive',
       });
@@ -84,13 +84,13 @@ export default function ForgotPassword() {
       await authService.confirmPasswordReset({ email, code, newPassword });
       toast({
         title: 'Senha atualizada',
-        description: 'Agora voce ja pode entrar com a nova senha.',
+        description: 'Agora você já pode entrar com a nova senha.',
       });
       navigate(`/login?email=${encodeURIComponent(email)}`);
     } catch (error) {
       const info = getApiErrorInfo(error, {
-        title: 'Nao foi possivel trocar a senha',
-        description: 'Confira o codigo e tente novamente.',
+        title: 'Não foi possível trocar a senha',
+        description: 'Confira o código e tente novamente.',
       });
       toast({
         title: info.title,
@@ -116,7 +116,7 @@ export default function ForgotPassword() {
             <div>
               <h1 className="text-2xl font-bold">Recuperar senha</h1>
               <p className="text-muted-foreground">
-                {step === 'request' ? 'Receba um codigo por e-mail para trocar sua senha' : 'Digite o codigo e escolha sua nova senha'}
+                {step === 'request' ? 'Receba um código por e-mail para trocar sua senha' : 'Digite o código e escolha sua nova senha'}
               </p>
             </div>
           </div>
@@ -124,7 +124,7 @@ export default function ForgotPassword() {
           {step === 'request' ? (
             <form onSubmit={handleRequestCode} className="space-y-6">
               <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4 text-sm text-muted-foreground">
-                O sistema envia um codigo de 6 digitos para o seu e-mail. Depois voce digita esse codigo aqui e define a nova senha.
+                O sistema envia um código de 6 dígitos para o seu e-mail. Depois você digita esse código aqui e define a nova senha.
               </div>
 
               <div className="space-y-2">
@@ -148,7 +148,7 @@ export default function ForgotPassword() {
               </div>
 
               <Button type="submit" className="w-full bg-gradient-primary hover:opacity-90 shadow-glow py-6" disabled={isLoading}>
-                {isLoading ? 'Enviando codigo...' : 'Enviar codigo'}
+                {isLoading ? 'Enviando código...' : 'Enviar código'}
               </Button>
             </form>
           ) : (
@@ -156,16 +156,16 @@ export default function ForgotPassword() {
               <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4 text-sm text-muted-foreground space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-medium">
                   <ShieldCheck className="w-4 h-4 text-primary" />
-                  Codigo enviado para {email}
+                  Código enviado para {email}
                 </div>
-                <p>Digite o codigo recebido e escolha a nova senha da conta.</p>
+                <p>Digite o código recebido e escolha a nova senha da conta.</p>
                 <button type="button" className="text-primary hover:underline" onClick={() => setStep('request')}>
                   Alterar e-mail
                 </button>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="code">Codigo</Label>
+                <Label htmlFor="code">Código</Label>
                 <div className="relative">
                   <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <Input
@@ -215,7 +215,7 @@ export default function ForgotPassword() {
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Button type="button" variant="outline" className="py-6" onClick={handleResendCode} disabled={isLoading}>
-                  Reenviar codigo
+                  Reenviar código
                 </Button>
                 <Button type="submit" className="bg-gradient-primary hover:opacity-90 shadow-glow py-6" disabled={isLoading}>
                   {isLoading ? 'Salvando...' : 'Trocar senha'}

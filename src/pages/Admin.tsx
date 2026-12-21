@@ -1986,7 +1986,7 @@ export default function Admin() {
                         ) : entry.signupSource ? (
                           <Badge
                             className="bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-xs"
-                            title={`Cadastrou-se pela pagina ${entry.signupSource}`}
+                            title={`Cadastrou-se pela página ${entry.signupSource}`}
                           >
                             🔎 {nomeDaPagina(entry.signupSource)}
                           </Badge>

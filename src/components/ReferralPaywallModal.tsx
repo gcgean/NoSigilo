@@ -111,7 +111,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
             </p>
             {contexto === 'chat' && (
               <p className="mt-3 rounded-xl bg-white/15 px-3 py-2 text-sm text-white">
-                ✅ <strong>Continua grátis:</strong> ver perfis, ver fotos, curtir, comentar e publicar.
+                ✅ <strong>Continua grátis:</strong> ver o feed, curtir no Match, comentar e publicar.
                 A assinatura libera o chat.
               </p>
             )}

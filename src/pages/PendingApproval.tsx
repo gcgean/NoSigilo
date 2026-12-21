@@ -214,7 +214,7 @@ export default function PendingApproval() {
 
               <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-amber-300/25 bg-amber-300/12 px-4 py-2 text-sm font-medium text-amber-100">
                 <Sparkles className="h-4 w-4" />
-                Acesso VIP reservado para voce
+                Acesso VIP reservado para você
               </div>
 
               <div className="grid gap-3">
@@ -223,7 +223,7 @@ export default function PendingApproval() {
                     <LockKeyhole className="h-5 w-5 text-primary" />
                     <div>
                       <div className="font-medium">Acesso fechado e mais seguro</div>
-                      <div className="text-sm text-white/60">Quem entra vem por indicacao de alguem ja aprovado.</div>
+                      <div className="text-sm text-white/60">Quem entra vem por indicação de alguém já aprovado.</div>
                     </div>
                   </div>
                 </div>

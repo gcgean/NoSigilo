@@ -111,10 +111,10 @@ type RadarUsage = {
 };
 
 const MESSAGE_TEMPLATES = [
-  'Casal discreto na cidade hoje, aberto a conhecer pessoas alinhadas com respeito e quimica.',
-  'Mulher solteira de passagem, procurando conexoes adultas seguras e boa conversa.',
-  'Homem solteiro chegando neste fim de semana, aberto a conhecer casais e singles com discricao.',
-  'Na cidade por poucas horas e buscando companhia adulta, consensual e sem pressao.',
+  'Casal discreto na cidade hoje, aberto a conhecer pessoas alinhadas com respeito e química.',
+  'Mulher solteira de passagem, procurando conexões adultas seguras e boa conversa.',
+  'Homem solteiro chegando neste fim de semana, aberto a conhecer casais e singles com discrição.',
+  'Na cidade por poucas horas e buscando companhia adulta, consensual e sem pressão.',
 ] as const;
 
 function formatElapsed(iso: string) {
@@ -259,8 +259,8 @@ export default function Radar() {
         title: 'Limite do radar atingido',
         description:
           usage.dailyRemaining <= 0
-            ? 'Hoje voce ja usou seu radar. Amanhã o envio volta a liberar.'
-            : 'Voce atingiu o limite de 1 radar por semana.',
+            ? 'Você já usou seu radar hoje. Amanhã o envio volta a liberar.'
+            : 'Você atingiu o limite de 1 radar por semana.',
         variant: 'destructive',
       });
       return;
@@ -288,7 +288,7 @@ export default function Radar() {
       registerActivity('radar');
       toast({
         title: 'Radar ativado',
-        description: `Seu aviso ja foi publicado para ${city}, ${state}.`,
+        description: `Seu aviso já foi publicado para ${city}, ${state}.`,
       });
       setMessage('');
       setCity('');
@@ -308,18 +308,18 @@ export default function Radar() {
       toast({
         title:
           premiumRequired
-            ? 'Radar liberado so no trial ativo ou premium'
+            ? 'O radar faz parte do Premium'
             : dailyLimitError
-              ? 'Voce ja usou o radar hoje'
+              ? 'Você já usou o radar hoje'
               : weeklyLimitError
-                ? 'Voce atingiu o limite semanal do radar'
-                : 'Nao foi possivel ativar o radar',
+                ? 'Você atingiu o limite semanal do radar'
+                : 'Não foi possível ativar o radar',
         description: premiumRequired
-          ? 'Seu trial acabou. Escolha um plano para continuar usando o radar.'
+          ? 'Escolha um plano para usar o radar.'
           : dailyLimitError
-            ? 'O radar libera novamente no proximo dia.'
+            ? 'O radar libera de novo amanhã.'
             : weeklyLimitError
-              ? 'O limite atual e de 1 radar por semana.'
+              ? 'O limite atual é de 1 radar por semana.'
               : 'Tente novamente.',
         variant: 'destructive',
       });
@@ -364,7 +364,7 @@ export default function Radar() {
   const handleDeactivateBroadcast = async (id: string) => {
     try {
       await radarService.deactivateBroadcast(id);
-      toast({ title: 'Radar desativado', description: 'Ele nao sera mais entregue para novas pessoas.' });
+      toast({ title: 'Radar desativado', description: 'Ele não será mais entregue para novas pessoas.' });
       await loadRadar();
     } catch {
       toast({ title: 'Erro ao desativar radar', description: 'Tente novamente.', variant: 'destructive' });
@@ -376,7 +376,7 @@ export default function Radar() {
       const data = await radarService.contactFromRadar(radarId);
       navigate('/chat', { state: { conversationId: data?.conversationId } });
     } catch {
-      toast({ title: 'Nao foi possivel abrir conversa', description: 'Tente novamente.', variant: 'destructive' });
+      toast({ title: 'Não foi possível abrir a conversa', description: 'Tente novamente.', variant: 'destructive' });
     }
   };
 
@@ -405,7 +405,7 @@ export default function Radar() {
           </div>
           <h1 className="mb-2 text-2xl font-bold leading-tight sm:text-3xl">Radar Adulto Discreto</h1>
           <p className="mx-auto max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-            Avise quem combina com voce que esta na cidade, acompanhe quem recebeu, quem visualizou e quem decidiu puxar conversa.
+            Avise quem combina com você que está na cidade, acompanhe quem recebeu, quem visualizou e quem decidiu puxar conversa.
           </p>
         </div>
       </div>
@@ -417,16 +417,16 @@ export default function Radar() {
           <CardHeader className="p-4 pb-3 sm:p-6">
             <CardTitle className="flex items-start gap-2 text-xl leading-tight sm:items-center">
               <Send className="h-5 w-5 text-primary" />
-              Avisar que voce esta na cidade
+              Avisar que você está na cidade
             </CardTitle>
             <CardDescription>
-              Trial ativo libera o radar completo. Depois do periodo gratis, o clique leva para os planos.
+              Quem combina com você perto da cidade escolhida recebe o aviso.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
             {!canCreate && (
               <div className="flex flex-col gap-3 rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-                <span>Seu periodo gratis terminou. Para seguir usando o radar, escolha um plano.</span>
+                <span>O radar faz parte do Premium. Escolha um plano para usar.</span>
                 <Button type="button" size="sm" className="h-10 w-full gap-2 bg-gradient-primary hover:opacity-90 sm:w-auto" onClick={() => setPaywallOpen(true)}>
                   <Crown className="h-4 w-4" />
                   Ver planos
@@ -453,8 +453,8 @@ export default function Radar() {
             </div>
 
             <div className="rounded-lg border bg-secondary/20 p-3 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">Regra atual:</span> no maximo {usage.weeklyLimit} radar{usage.weeklyLimit === 1 ? '' : 'es'} por semana.
-              {limitReached ? ' Seu limite atual ja foi atingido.' : ' Enquanto houver saldo, o envio segue liberado.'}
+              <span className="font-medium text-foreground">Regra atual:</span> no máximo {usage.weeklyLimit} radar{usage.weeklyLimit === 1 ? '' : 'es'} por semana.
+              {limitReached ? ' Seu limite atual já foi atingido.' : ' Enquanto houver saldo, o envio segue liberado.'}
             </div>
 
             <div className="space-y-2">
@@ -510,16 +510,16 @@ export default function Radar() {
                 <span>{message.length}/200</span>
                 <button type="button" className="text-brand-pink hover:underline" onClick={() => handleUseTemplate(MESSAGE_TEMPLATES[Math.floor(Math.random() * MESSAGE_TEMPLATES.length)])}>
                   <Sparkles className="mr-1 inline h-3 w-3" />
-                  Usar sugestao
+                  Usar sugestão
                 </button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Quem receber seu radar vai ver essa mensagem e pode abrir conversa direto com voce.
+                Quem receber seu radar vai ver essa mensagem e pode abrir conversa direto com você.
               </p>
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">Templates rapidos</Label>
+              <Label className="text-xs text-muted-foreground">Modelos rápidos</Label>
               <div className="flex flex-wrap gap-1.5">
                 {MESSAGE_TEMPLATES.slice(0, 3).map((template, i) => (
                   <Badge key={i} variant="secondary" className="cursor-pointer whitespace-normal py-1.5 text-xs leading-snug hover:bg-primary/20" onClick={() => handleUseTemplate(template)}>
@@ -530,7 +530,7 @@ export default function Radar() {
             </div>
 
             <div className="space-y-2">
-              <Label>Perfis que voce quer alcancar</Label>
+              <Label>Perfis que você quer alcançar</Label>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'all', label: 'Todos' },
@@ -557,7 +557,7 @@ export default function Radar() {
             </div>
 
             <div className="space-y-2">
-              <Label>Duracao do radar</Label>
+              <Label>Duração do radar</Label>
               <Select value={duration} onValueChange={setDuration}>
                 <SelectTrigger className="h-12 rounded-xl text-base sm:h-10 sm:rounded-md sm:text-sm">
                   <SelectValue />
@@ -577,8 +577,8 @@ export default function Radar() {
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between gap-4 rounded-xl border bg-secondary/20 p-3">
                 <div className="min-w-0 space-y-0.5">
-                  <Label className="text-sm">Modo anonimo</Label>
-                  <p className="text-xs text-muted-foreground">No recebido, seu nome so aparece como perfil discreto.</p>
+                  <Label className="text-sm">Modo anônimo</Label>
+                  <p className="text-xs text-muted-foreground">No recebido, seu nome só aparece como perfil discreto.</p>
                 </div>
                 <Switch checked={isAnonymous} onCheckedChange={setIsAnonymous} />
               </div>
@@ -614,7 +614,7 @@ export default function Radar() {
                 <Navigation className="h-5 w-5 text-primary" />
                 Seus radares
               </CardTitle>
-              <CardDescription>Voce acompanha quem recebeu, visualizou e puxou conversa a partir do radar.</CardDescription>
+              <CardDescription>Você acompanha quem recebeu, visualizou e puxou conversa a partir do radar.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
               {isLoading ? (
@@ -632,7 +632,7 @@ export default function Radar() {
                         <div className="min-w-0">
                           <p className="font-medium">{broadcast.city}, {broadcast.state}</p>
                           <p className="text-xs text-muted-foreground">
-                            Ativo ha {formatElapsed(broadcast.createdAt)} . {formatRemaining(broadcast.expiresAt)}
+                            Ativo há {formatElapsed(broadcast.createdAt)} · {formatRemaining(broadcast.expiresAt)}
                           </p>
                         </div>
                         <Button variant="ghost" size="sm" className="h-9 w-full sm:w-auto" onClick={() => void handleDeactivateBroadcast(broadcast.id)}>
@@ -765,9 +765,9 @@ export default function Radar() {
             <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
               <CardTitle className="flex items-center gap-2 text-lg">
                 <MessageCircle className="h-5 w-5 text-primary" />
-                Radares que voce recebeu
+                Radares que você recebeu
               </CardTitle>
-              <CardDescription>Quando alguem usar o radar perto da sua cidade, o aviso aparece aqui com botao de conversa.</CardDescription>
+              <CardDescription>Quando alguém usar o radar perto da sua cidade, o aviso aparece aqui com o botão de conversa.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
               {isLoading ? (
@@ -853,7 +853,7 @@ export default function Radar() {
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>Quem recebe abre esta mesma tela e encontra seu aviso na area de radares recebidos.</span>
+                  <span>Quem recebe abre esta mesma tela e encontra seu aviso na área de radares recebidos.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
@@ -865,7 +865,7 @@ export default function Radar() {
                 </li>
                 <li className="flex items-start gap-2">
                   <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>Agora existe duracao minima de 1 hora, alem das opcoes maiores.</span>
+                  <span>O aviso dura de 1 a 72 horas, como você escolher.</span>
                 </li>
               </ul>
             </CardContent>

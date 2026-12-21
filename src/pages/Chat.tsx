@@ -29,6 +29,12 @@ import { formatStatCount } from '@/utils/statCount';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { resolveServerUrl } from '@/utils/serverUrl';
+// Os nomes do seletor vêm em inglês de fábrica.
+const CATEGORIAS_EMOJI = [
+  ['suggested', 'Mais usados'], ['smileys_people', 'Carinhas e pessoas'], ['animals_nature', 'Animais e natureza'],
+  ['food_drink', 'Comidas e bebidas'], ['travel_places', 'Viagens e lugares'], ['activities', 'Atividades'],
+  ['objects', 'Objetos'], ['symbols', 'Símbolos'], ['flags', 'Bandeiras'],
+].map(([category, name]) => ({ category, name }));
 const EmojiPicker = lazy(() => import('emoji-picker-react').then(m => ({ default: m.default })));
 import { formatProfileIdentityLine } from '@/utils/profileIdentity';
 import { backgroundCss } from '@/lib/storyBackgrounds';
@@ -70,7 +76,7 @@ const PRECO_POR_DIA = '33 centavos por dia'; // 9,90 / 30
 const LINHA_ASSINATURA = `Assinatura mensal · libera todas as conversas · cancele quando quiser`;
 // Quem topa no bloqueio do chat sai achando que "tudo é pago". Dizer o que
 // continua livre evita a conta ser abandonada por engano.
-const LINHA_GRATIS = 'Ver perfis, fotos, curtir e comentar continuam grátis — a assinatura libera o chat.';
+const LINHA_GRATIS = 'Ver o feed, curtir no Match e comentar continuam grátis. A assinatura libera o chat.';
 
 /** "Olá, João! " a partir do nome do perfil de quem está lendo, ou vazio.
  *  Só o primeiro nome, com inicial maiúscula ("joao silva" vira "Joao" — o
@@ -782,6 +788,9 @@ export default function Chat() {
     conversaDoRascunhoRef.current = selectedChat;
     setMessage(selectedChat ? rascunhosRef.current.get(selectedChat) ?? '' : '');
     setReplyingTo(null);
+    // A busca também é da conversa: sem limpar, a próxima abria filtrada (parecia vazia).
+    setMessageSearch('');
+    setShowMessageSearch(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedChat]);
 
@@ -2128,7 +2137,7 @@ export default function Chat() {
                     Ver Perfil
                   </DropdownMenuItem>
                   {isMobileViewport && (
-                    <DropdownMenuItem onClick={() => setShowMessageSearch((v) => !v)}>
+                    <DropdownMenuItem onClick={() => { setMessageSearch(''); setShowMessageSearch((v) => !v); }}>
                       <Search className="w-4 h-4 mr-2" />
                       {showMessageSearch ? 'Fechar busca' : 'Buscar na conversa'}
                     </DropdownMenuItem>
@@ -2175,11 +2184,12 @@ export default function Chat() {
                   className="h-9 pl-9 pr-9"
                   autoFocus={isMobileViewport && showMessageSearch}
                 />
-                {isMobileViewport && messageSearch && (
+                {isMobileViewport && (
                   <button
                     type="button"
                     onClick={() => { setMessageSearch(''); setShowMessageSearch(false); }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    aria-label="Fechar busca na conversa"
+                    className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -2211,6 +2221,9 @@ export default function Chat() {
             {!conversaVazia && <div className="hidden md:block md:flex-1 md:shrink-0" />}
             <div className="flex flex-col gap-2.5 px-2.5 py-3 md:gap-4 md:p-4">
               {isLoadingMessages && <div className="text-sm text-muted-foreground">Carregando...</div>}
+              {!isLoadingMessages && messageSearch.trim() && messages.length > 0 && filteredMessages.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma mensagem encontrada.</p>
+              )}
               {conversaVazia && activeConversation && (
                 <div className="flex flex-col items-center gap-3 py-6 px-2">
                   {/* Ficha de quem está do outro lado: dá contexto antes da
@@ -2730,7 +2743,9 @@ export default function Chat() {
               <div className="mb-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <p className="text-sm font-semibold">Começar conversa com {activeConversation.user.name}?</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  É só responder: a conversa vai para suas Conversas e {activeConversation.user.name} passa a ver quando você está online.
+                  {podeConversar
+                    ? `É só responder: a conversa vai para suas Conversas e ${activeConversation.user.name} passa a ver quando você está online.`
+                    : 'Assine para ler e responder. Se não quiser conversar, é só recusar.'}
                 </p>
                 <Button
                   variant="outline"
@@ -2949,6 +2964,11 @@ export default function Chat() {
                           <EmojiPicker
                             onEmojiClick={(emojiData: { emoji: string }) => setMessage(prev => prev + emojiData.emoji)}
                             theme={theme as any}
+                            // Sem foco automático: no celular abria o teclado por cima dos emojis.
+                            autoFocusSearch={false}
+                            searchPlaceholder="Buscar emoji"
+                            categories={CATEGORIAS_EMOJI as any}
+                            previewConfig={{ showPreview: false }}
                             width={Math.min(350, typeof window !== 'undefined' ? window.innerWidth - 16 : 350)}
                           />
                         </div>
@@ -3062,10 +3082,12 @@ export default function Chat() {
         const canDeleteForEveryone = contextMessage?.senderId === user?.id;
         const currentReaction = contextMessage?.reaction ?? null;
         const menuW = 240;
-        const itemCount = 1 + (canCopyText ? 1 : 0) + (canDeleteForEveryone ? 1 : 0);
-        const menuH = itemCount * 56 + 56; // +56 p/ a barra de reações
+        // Responder e Apagar para mim aparecem sempre.
+        const itemCount = 2 + (canCopyText ? 1 : 0) + (canDeleteForEveryone ? 1 : 0);
+        const menuH = itemCount * 45 + 56; // +56 p/ a barra de reações
         const x = Math.max(8, Math.min(contextMenu.x, vw - menuW - 8));
-        const y = Math.max(8, Math.min(contextMenu.y, vh - menuH - 8));
+        // 34px livres embaixo: é onde fica a barra do sistema do iPhone.
+        const y = Math.max(8, Math.min(contextMenu.y, vh - menuH - 34));
         return (
           <>
             <div

@@ -1444,9 +1444,9 @@ export default function Layout() {
                       </div>
                       <div>
                         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-emerald-700">Perfil liberado</p>
-                        <h2 className="text-lg font-bold sm:text-xl">100% pronto. Seu perfil ja estreou do jeito certo.</h2>
+                        <h2 className="text-lg font-bold sm:text-xl">100% pronto. Seu perfil já estreou do jeito certo.</h2>
                         <p className="text-sm text-muted-foreground">
-                          Foto principal e primeira publicacao concluidas. Agora e so aproveitar a rede com mais destaque e contexto.
+                          Foto principal e primeira publicação concluídas. Agora é só aproveitar a rede com mais destaque e contexto.
                         </p>
                       </div>
                     </div>
@@ -1468,8 +1468,8 @@ export default function Layout() {
                       </h2>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {firstAccessChecklist.remaining === 2
-                          ? 'Comece pela foto principal e depois faca sua primeira publicacao.'
-                          : 'Falta so mais um passo para liberar sua estreia completa na rede.'}
+                          ? 'Comece pela foto principal e depois faça sua primeira publicação.'
+                          : 'Falta só mais um passo para liberar sua estreia completa na rede.'}
                       </p>
                       <div className="mt-3 flex items-center gap-3">
                         <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/60 sm:max-w-xs">
