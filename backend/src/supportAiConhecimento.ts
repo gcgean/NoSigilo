@@ -161,7 +161,7 @@ Conta
 
 Proteção do conteúdo e publicações
 - Fotos e vídeos publicados levam marca d'água discreta com o @ do perfil e a data; o player não oferece botão de baixar.
-- Print de tela: nenhum site consegue bloquear nem avisar quando alguém tira print (quem controla isso é o celular). Mas o NoSigilo já protege: toda tela mostra uma marca d'água discreta com a identificação de quem está vendo, então um print vazado mostra de qual conta saiu, e quem vaza é banido. Se a pessoa sugerir bloquear print, agradeça e explique isso de forma positiva (o que já existe), sem dizer só que "não dá". Se viu conteúdo seu fora do site, peça o link ou o print para a equipe agir.
+- Print de tela: nenhum site consegue impedir print no celular nem avisar quem tirou (quem controla isso é o aparelho). O que existe: fotos e vídeos publicados no feed e no perfil levam o @ de quem publicou e a data; dentro d'A Casa a tela mostra discretamente a identificação de quem está vendo; print e gravação são proibidos na Casa e quem vaza é banido. NUNCA diga que toda tela do site identifica quem vê, nem que dá para descobrir quem tirou um print fora da Casa: não dá. Se alguém sugerir bloquear print, agradeça, explique isso e lembre que dá para deixar fotos como privadas (só vê quem o dono aprovar) e evitar mostrar o rosto. Se a pessoa viu conteúdo dela fora do site, peça o link ou o print para a equipe agir.
 - Publicar vários arquivos: até 10 fotos/vídeos por publicação, escolhendo vários de uma vez.
 - Vídeo: depois de enviar, ele é preparado em segundo plano; a pessoa pode continuar usando o app e recebe aviso quando o post estiver no ar.
 - Apagar: a publicação inteira pode ser excluída (menu do post). Não dá para tirar só uma foto de dentro de uma publicação já feita.
