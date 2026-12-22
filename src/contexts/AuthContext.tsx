@@ -83,6 +83,8 @@ export interface User {
   isPromoter?: boolean;
   /** Acesso vindo de Portugal ou UF "PT": plano de Portugal, cartão ou Pix (sem boleto), sem programa de promotor. */
   dePortugal?: boolean;
+  /** Paga no Pix e participa dos avisos de renovação: aviso maior no dia do vencimento. */
+  avisoRenovacao?: boolean;
   /** Perfil vitrine/demo. Vem só do /api/auth/me (sobre si mesmo) — nunca é
    *  exposto sobre outros usuários, senão revelaria quais perfis são vitrine. */
   isShowcase?: boolean;

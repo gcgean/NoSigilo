@@ -40,6 +40,7 @@ import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaign
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
+import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import {
   cancelHubSubscription,
   createHubCheckout,
@@ -1151,7 +1152,7 @@ async function registrarPagamentoRenovacao(db: DbHandle, userId: string, io?: So
     const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const lembretes = (await queryAll(
       db,
-      "SELECT id, tipo, referencia FROM lembretes_renovacao WHERE user_id = ? AND status = 'sent' AND renovou_em IS NULL AND enviado_em >= ?",
+      "SELECT id, tipo, referencia, enviado_em FROM lembretes_renovacao WHERE user_id = ? AND status = 'sent' AND renovou_em IS NULL AND enviado_em >= ?",
       [userId, desde]
     )) as any[];
     if (lembretes.length > 0) {
@@ -1160,7 +1161,9 @@ async function registrarPagamentoRenovacao(db: DbHandle, userId: string, io?: So
         `UPDATE lembretes_renovacao SET renovou_em = ? WHERE id IN (${lembretes.map(() => '?').join(',')})`,
         [nowIso(), ...lembretes.map((l) => String(l.id))]
       );
-      const volta = lembretes.find((l) => String(l.tipo).startsWith('volta'));
+      // 'p5' promete o presente por 7 dias; 1 dia de folga porque o pagamento chega pela sincronização.
+      const limiteP5 = new Date(Date.now() - 8 * 86_400_000).toISOString();
+      const volta = lembretes.find((l) => String(l.tipo).startsWith('volta') || (String(l.tipo) === 'p5' && String(l.enviado_em) >= limiteP5));
       if (volta) await awardTokens(db, userId, 'volta_renovou', `volta-${String(volta.referencia)}-${userId}`, io);
     }
   } catch (err) {
@@ -3965,6 +3968,8 @@ export async function runLembretesRenovacao(db: DbHandle, env: Env, opcoes: { re
   const optOut = db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)';
   let enviados = 0;
   let pushes = 0;
+  // Com os avisos novos ligados, o push dos 3 dias vai junto com o chat da Lola: não manda dois.
+  const avisosNovos = (await getSystemSetting(db, 'avisos_renovacao_ativo')) === '1';
   // d3: vence daqui a 3 dias (dia inteiro, BRT). d0: vence hoje.
   for (const [tipo, dias] of [['d3', 3], ['d0', 0]] as const) {
     // d0 começa "agora": quem venceu mais cedo hoje já entra na campanha de volta.
@@ -3972,7 +3977,7 @@ export async function runLembretesRenovacao(db: DbHandle, env: Env, opcoes: { re
     const ate = inicioDoDiaBrt(dias + 1);
     const alvos = (await queryAll(
       db,
-      `SELECT u.id, u.name, u.email, u.hub_license_end_at, ${optOut} AS aceita_email
+      `SELECT u.id, u.name, u.email, u.gender, u.state, u.trial_ends_at, u.hub_license_end_at, ${optOut} AS aceita_email
        FROM users u
        WHERE u.is_premium = 1
          AND u.hub_license_end_at >= ? AND u.hub_license_end_at < ?
@@ -4011,7 +4016,7 @@ export async function runLembretesRenovacao(db: DbHandle, env: Env, opcoes: { re
       let push = 0;
       // Numa nova tentativa (e-mail tinha falhado) o push já pode ter ido.
       const jaTevePush = Number(((await queryOne(db, 'SELECT push_enviado FROM lembretes_renovacao WHERE id = ?', [lembreteId])) as any)?.push_enviado || 0) === 1;
-      if (!jaTevePush) try {
+      if (!jaTevePush && !(tipo === 'd3' && avisosNovos && podeReceberAviso(u))) try {
         push = await sendPushToUser({ db, env }, {
           userId,
           payload: {
@@ -7674,6 +7679,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
       ...user,
       ...(semAutenticador ? { isAdmin: false, adminPrecisaAutenticador: true } : {}),
       isPromoter: !!promoterRow, isShowcase, dePortugal: portugal.dePortugal,
+      // Aviso maior no dia em que o Premium vence (só quem paga no Pix e está nos avisos novos).
+      avisoRenovacao: !portugal.dePortugal && podeReceberAviso(row) && (await getSystemSetting(db, 'avisos_renovacao_ativo')) === '1',
     });
   });
 
@@ -26768,6 +26775,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           [userId, iso(agora - 24 * 3600_000), iso(agora - 14 * 24 * 3600_000)]);
         if (depois) continue;
         if (await queryOne(db, 'SELECT 1 AS x FROM checkout_generations WHERE user_id = ? AND created_at >= ? LIMIT 1', [userId, iso(agora - 24 * 3600_000)])) continue;
+        // Acabou de receber o aviso de renovação da Lola: não manda outro recado no mesmo dia.
+        if (await queryOne(db, "SELECT 1 AS x FROM lembretes_renovacao WHERE user_id = ? AND tipo IN ('p1', 'p5') AND enviado_em >= ? LIMIT 1", [userId, iso(agora - 24 * 3600_000)])) continue;
         if (await queryOne(db, "SELECT 1 AS x FROM site_visits WHERE user_id = ? AND UPPER(COALESCE(country, '')) = 'PT' LIMIT 1", [userId])) continue;
         if (await queryOne(db, 'SELECT 1 AS x FROM blocks WHERE blocker_user_id = ? AND blocked_user_id = ?', [userId, oficial])) continue;
         // Registra antes de mandar: se cair no meio, não repete.
@@ -26881,6 +26890,104 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   };
   if (process.env.VITEST !== 'true') setInterval(() => void lembrarPixNaoPago().catch((err) => console.error('[lembrete-pix]', err)), 5 * 60 * 1000);
   app.set('lembrarPixNaoPago', lembrarPixNaoPago);
+
+  // ─── Avisos de renovação no sino e no chat da Lola (22/12/2026) ─────────────
+  // 3 dias antes, no dia, 1 dia e 5 dias depois de vencer. Regras e textos em
+  // avisosRenovacao.ts; docs/avisos-de-renovacao.md explica como medir.
+  // Liga e desliga sem deploy: system_settings.avisos_renovacao_ativo = '1'.
+  let avisandoRenovacao = false;
+  const avisarRenovacoes = async (opcoes: { agora?: number } = {}) => {
+    if (avisandoRenovacao) return 0;
+    if ((await getSystemSetting(db, 'avisos_renovacao_ativo')) !== '1') return 0;
+    const agora = opcoes.agora ?? Date.now();
+    const horaBr = new Date(agora - 3 * 3600_000).getUTCHours();
+    if (horaBr < 8 || horaBr >= 23) return 0;
+    avisandoRenovacao = true;
+    let enviados = 0;
+    try {
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const candidatos = (await queryAll(db,
+        `SELECT u.id, u.name, u.email, u.gender, u.state, u.trial_ends_at, u.hub_license_end_at, u.hub_subscription_id,
+                u.hub_customer_id, u.notify_email, u.is_banned, u.is_deactivated, u.deleted_at
+           FROM users u
+          WHERE u.hub_license_end_at >= ? AND u.hub_license_end_at < ? AND u.deleted_at IS NULL
+          ORDER BY u.hub_license_end_at`,
+        [iso(agora - 9 * 86_400_000), iso(agora + 4 * 86_400_000)])) as any[];
+      const assinaturasLigadas = await getSubscriptionsEnabled(db);
+      if (!assinaturasLigadas) return 0;
+      const preco = precoLabel(await precoDoPlanoCents(env));
+      const oficial = await garantirContaOficial();
+      const frontend = origemFrontend(env);
+      const url = '/subscriptions?metodo=pix';
+      const opcoesEmail = { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: env.APP_NAME || 'NoSigilo', siteUrl: frontend };
+      const io = app.get('io') as SocketIOServer | undefined;
+      for (const u of candidatos) {
+        if (enviados >= 60) break; // o resto sai na próxima rodada
+        const userId = String(u.id);
+        const fimMs = new Date(String(u.hub_license_end_at)).getTime();
+        const etapa = etapaDoAviso(fimMs, agora);
+        if (!etapa || !podeReceberAviso(u)) continue;
+        // Venceu, mas ainda tem dias ganhos (tokens, convite): não perdeu nada.
+        const gratisAte = u.trial_ends_at ? new Date(String(u.trial_ends_at)).getTime() : 0;
+        if (gratisAte > agora && gratisAte > fimMs) continue;
+        const referencia = String(u.hub_license_end_at).slice(0, 10);
+        if (await queryOne(db, "SELECT 1 AS x FROM lembretes_renovacao WHERE user_id = ? AND tipo = ? AND referencia = ? LIMIT 1", [userId, etapa, referencia])) continue;
+        if (await queryOne(db, "SELECT 1 AS x FROM site_visits WHERE user_id = ? AND UPPER(COALESCE(country, '')) = 'PT' LIMIT 1", [userId])) continue;
+        // O Hub não avisa quando o pagamento cai: pergunta antes, para não cobrar quem já pagou.
+        if (shouldUseHubBilling(env) && u.hub_customer_id) {
+          try {
+            const status = await getHubAccessStatus(getHubConfig(env), String(u.hub_customer_id));
+            await syncHubAccessForUser(db, userId, status as any, { io, env });
+          } catch (err) {
+            console.warn('[avisos-renovacao] Hub não respondeu, fica para a próxima rodada:', (err as Error).message);
+            continue;
+          }
+          const depois = (await queryOne(db, 'SELECT hub_license_end_at FROM users WHERE id = ?', [userId])) as any;
+          if (new Date(String(depois?.hub_license_end_at || '')).getTime() !== fimMs) continue;
+        }
+        // Reserva antes de mandar: se cair no meio, não repete.
+        const lembreteId = await reservarLembrete(db, userId, etapa, referencia);
+        if (!lembreteId) continue;
+        try {
+          const nov = etapa === 'p1' || etapa === 'p5' ? await novidadesDesde(db, userId, iso(fimMs)) : { visitas: 0, curtidas: 0, mensagens: 0 };
+          const t = textoRenovacao(etapa, {
+            nome: String(u.name || ''), fimMs, preco, link: `${frontend}${url}`,
+            tokensRenovar: TOKEN_RULES.assinatura_paga.points, tokensVolta: TOKEN_RULES.volta_renovou.points,
+            visitas: nov.visitas, curtidas: nov.curtidas,
+          });
+          await createNotification({ db, io }, { userId, type: 'assinatura.renovacao', title: t.titulo, description: t.descricao, dataJson: { url } });
+          const bloqueou = await queryOne(db, 'SELECT 1 AS x FROM blocks WHERE blocker_user_id = ? AND blocked_user_id = ?', [userId, oficial]);
+          if (t.chat && !bloqueou) await enviarMensagemOficial(userId, t.chat);
+          await run(db, "UPDATE lembretes_renovacao SET status = 'sent' WHERE id = ?", [lembreteId]);
+          enviados += 1;
+          const aceitaEmail = u.notify_email == null || (u.notify_email !== false && Number(u.notify_email) !== 0);
+          if ((etapa === 'p1' || etapa === 'p5') && u.email && aceitaEmail) {
+            try {
+              await sendVoltaRenovacaoEmail(opcoesEmail, {
+                to: String(u.email), nome: String(u.name || ''), etapa: etapa === 'p1' ? 1 : 2,
+                linkRenovar: linkRenovar(env, userId, lembreteId), pixelUrl: pixelAbertura(env, lembreteId), precoLabel: preco,
+                tokensVolta: etapa === 'p5' ? TOKEN_RULES.volta_renovou.points : 0, validadeDias: 7,
+                tokensRenovar: TOKEN_RULES.assinatura_paga.points, tokensCartao: TOKEN_RULES.pagou_cartao.points, ...nov,
+              });
+            } catch (e) {
+              // O aviso no app já saiu: guarda o erro sem marcar para repetir.
+              await run(db, 'UPDATE lembretes_renovacao SET erro = ? WHERE id = ?', [(e as Error).message.slice(0, 500), lembreteId]);
+            }
+            await pausaResend();
+          }
+        } catch (err) {
+          console.error('[avisos-renovacao] falhou', userId, err);
+        }
+      }
+      await persist();
+      if (enviados) console.log(`[avisos-renovacao] ${enviados} aviso(s)`);
+      return enviados;
+    } finally {
+      avisandoRenovacao = false;
+    }
+  };
+  if (process.env.VITEST !== 'true') setInterval(() => void avisarRenovacoes().catch((err) => console.error('[avisos-renovacao]', err)), 10 * 60 * 1000);
+  app.set('avisarRenovacoes', avisarRenovacoes);
 
   // A Casa: boate virtual de sexta e sábado (casa.ts).
   registrarCasa(app, {

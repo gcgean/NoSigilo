@@ -191,6 +191,9 @@ export type VoltaRenovacaoPayload = {
   precoLabel: string;
   tokensVolta: number;
   tokensCartao: number;
+  // Avisos de renovação (22/12/2026). Com tokensVolta 0 o presente é só o da renovação.
+  tokensRenovar?: number;
+  validadeDias?: number;
   // Contados desde que a assinatura venceu.
   curtidas: number;
   visitas: number;
@@ -223,11 +226,11 @@ export function montarVoltaRenovacao(options: RenovacaoEmailOptions, p: VoltaRen
           : 'Passando só para lembrar: o que te esperava continua lá — e o presente para você voltar ainda está valendo.'}
       </p>
       ${lista}
-      <div style="background:linear-gradient(135deg,#e83e68 0%,#b5179e 100%);border-radius:16px;padding:20px;text-align:center;margin:18px 0 4px;">
+      ${p.tokensVolta > 0 ? `<div style="background:linear-gradient(135deg,#e83e68 0%,#b5179e 100%);border-radius:16px;padding:20px;text-align:center;margin:18px 0 4px;">
         <p style="color:rgba(255,255,255,0.85);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:0 0 4px;">🎁 Presente de volta</p>
         <p style="color:#fff;font-size:26px;font-weight:900;margin:0 0 4px;">+${p.tokensVolta} TOKENS</p>
-        <p style="color:rgba(255,255,255,0.9);font-size:13px;margin:0;">Creditados quando você renovar nos próximos 30 dias.</p>
-      </div>
+        <p style="color:rgba(255,255,255,0.9);font-size:13px;margin:0;">Creditados quando você renovar nos próximos ${p.validadeDias ?? 30} dias${p.tokensRenovar ? `, além dos ${p.tokensRenovar} da renovação` : ''}.</p>
+      </div>` : blocoPresente(p.tokensRenovar ?? 0, 'Creditados na sua conta assim que o pagamento for confirmado.')}
       ${botaoRenovar(p.linkRenovar, `Voltar ao Premium — R$ ${escapeHtml(p.precoLabel)}`)}
       ${blocoCartao(p.tokensCartao)}`;
   return { subject, html: molde(siteUrl, corpo, p.pixelUrl) };

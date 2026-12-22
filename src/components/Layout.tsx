@@ -434,6 +434,7 @@ export default function Layout() {
           curta,
           naSemanaFinal,
           ultimasHoras: diff > 0 && diff <= 24 * 60 * 60 * 1000,
+          venceHoje: diff > 0 && new Date(licenseEnds).toDateString() === new Date(clockNow).toDateString(),
         };
       }
       if (trialEnds !== null && trialEnds > clockNow) {
@@ -1356,6 +1357,30 @@ export default function Layout() {
                     mensagem que evita cancelamento era a menos legível do
                     app. Agora 14px em --gold-text (mais escuro no tema
                     claro) e com um botão de renovar ao lado. */}
+                {/* No dia do vencimento (22/12/2026): cartão com o motivo e o preço, já no Pix. */}
+                {user?.avisoRenovacao && accessCountdown?.venceHoje ? (
+                  <div className="flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/15 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-destructive">Seu Premium vence hoje ⏳</p>
+                      <p className="mt-0.5 text-sm">Renove no Pix em 1 minuto e continue conversando sem parar.</p>
+                      <NavLink to="/subscriptions?metodo=pix" className="mt-2 inline-flex h-10 items-center rounded-full bg-destructive px-4 text-sm font-semibold text-white hover:opacity-90">
+                        Renovar por R$ 9,90
+                      </NavLink>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Fechar aviso"
+                      onClick={() => {
+                        setContagemFechadaHoje(true);
+                        try { localStorage.setItem('nosigilo:contagem-fechada', new Date().toDateString()); } catch { /* sem storage: fecha só agora */ }
+                      }}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-destructive/10"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                <>
                 {/* No celular, uma linha só (texto curto); a frase inteira fica do sm para cima.
                     Renovar e fechar com 36 px de altura, fáceis de tocar. */}
                 <div className={cn(
@@ -1393,6 +1418,8 @@ export default function Layout() {
                     <X className="h-4 w-4" />
                   </button>
                 </div>
+                </>
+                )}
               </div>
             </BannerSlot>
             {false && !isMobileChatRoute && !promoterBannerDismissed && location.pathname !== '/ganhe' && location.pathname !== '/promoter' && location.pathname !== '/match' && (
