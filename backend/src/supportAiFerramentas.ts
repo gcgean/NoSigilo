@@ -68,7 +68,7 @@ const vigente = (valor: unknown) => {
 async function minhaConta(db: DbHandle, userId: string) {
   const u = (await queryOne(
     db,
-    `SELECT gender, city, state, created_at, is_verified, is_premium, hub_license_end_at, trial_ends_at,
+    `SELECT gender, city, state, created_at, is_verified, is_premium, hub_license_end_at, hub_subscription_id, trial_ends_at,
             is_deactivated, is_banned, invite_status, token_points, token_free_days, boost_until,
             app_instalado_em, app_recompensa_em
        FROM users WHERE id = ? LIMIT 1`,
@@ -97,6 +97,8 @@ async function minhaConta(db: DbHandle, userId: string) {
     premium_ativo: pagoAtivo || gratisAtivo,
     assinatura_paga_ativa: pagoAtivo,
     assinatura_paga_ate: data(u.hub_license_end_at),
+    // Só o cartão com renovação tem esse vínculo: Pix e boleto são pacotes avulsos.
+    renova_sozinha_no_cartao: !!String(u.hub_subscription_id || '').trim(),
     periodo_gratis_ou_dias_ganhos_ativos: gratisAtivo,
     periodo_gratis_ou_dias_ganhos_ate: data(u.trial_ends_at),
     tokens_pontos_atuais: Number(u.token_points || 0),
