@@ -2654,6 +2654,13 @@ async function transcreverAudio(env: Env, caminho: string, mime: string): Promis
   }
 }
 
+/**
+ * Postagem sem texto cujas fotos viraram privadas: nada para mostrar. Some para
+ * os outros; o dono continua vendo no próprio perfil. (posts.midia_oculta é
+ * mantida quando a foto muda de visibilidade ou é apagada.)
+ */
+const SEM_POST_VAZIO = "AND (p.midia_oculta IS NULL OR p.midia_oculta = 0 OR TRIM(COALESCE(p.content, '')) <> '')";
+
 function sendLocalFile(
   req: express.Request,
   res: express.Response,
@@ -2691,6 +2698,21 @@ function sendLocalFile(
       // trocar o nome do arquivo ao virar privada, ou limpar o cache pela API.
       options.publico ? 'public, max-age=86400' : 'private, max-age=3600',
     );
+  }
+  // 23/12/2026: foto que virava privada (ou era apagada) seguia abrindo pelo link
+  // antigo na Cloudflare: até 1 dia a original e até 1 ano a miniatura. A borda
+  // agora reconfere a cada 5 min; sem mudança recebe um 304 sem baixar o arquivo,
+  // e se virou privada recebe 404.
+  if (options.publico) {
+    const etag = `"${total.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'public, max-age=300');
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', stat.mtime.toUTCString());
+    const conhecidas = String(req.headers['if-none-match'] || '').split(',').map((e) => e.trim().replace(/^W\//, ''));
+    if (!range && conhecidas.includes(etag)) {
+      res.status(304).end();
+      return;
+    }
   }
 
   if (!range) {
@@ -4386,6 +4408,20 @@ export function createApp(options: { db: DbHandle; env: Env }) {
   mkdirSync(uploadsDir, { recursive: true });
   mkdirSync(privateUploadsDir, { recursive: true });
 
+  /** Atualiza posts.midia_oculta das postagens do dono que usam esta mídia. */
+  const atualizarMidiaOculta = async (donoId: string, mediaId: string) => {
+    const doDono = (await queryAll(db, 'SELECT id, media_ids_json FROM posts WHERE user_id = ? AND media_ids_json LIKE ?', [donoId, `%${mediaId}%`])) as any[];
+    for (const post of doDono) await gravarMidiaOculta(String(post.id), post.media_ids_json);
+  };
+  const gravarMidiaOculta = async (postId: string, mediaIdsJson: unknown) => {
+    const parsed = safeJsonParse(mediaIdsJson as any);
+    const ids = (Array.isArray(parsed) ? parsed : []).filter((x: any) => typeof x === 'string') as string[];
+    const publica = ids.length
+      ? await queryOne(db, `SELECT id FROM media WHERE is_private = 0 AND id IN (${ids.map(() => '?').join(', ')}) LIMIT 1`, ids)
+      : null;
+    await run(db, 'UPDATE posts SET midia_oculta = ? WHERE id = ?', [ids.length > 0 && !publica ? 1 : 0, postId]);
+  };
+
   const deleteStoredMedia = async (mediaId: string) => {
     const media = (await queryOne(
       db,
@@ -4418,6 +4454,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
       } else {
         // Post com outras fotos/texto → mantém, só tira essa mídia.
         await run(db, 'UPDATE posts SET media_ids_json = ? WHERE id = ?', [JSON.stringify(remaining), String(post.id)]);
+        await gravarMidiaOculta(String(post.id), JSON.stringify(remaining));
       }
     }
 
@@ -4919,6 +4956,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     }
     const media = (await queryOne(db, 'SELECT filename, mime_type, is_private FROM media WHERE filename = ? LIMIT 1', [filename])) as any;
     if (!media || media.is_private) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(404).end();
       return;
     }
@@ -4942,9 +4980,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     if (ehImagem && LARGURAS.includes(larguraPedida)) {
       const miniatura = await gerarMiniatura(filePath, filename, larguraPedida);
       if (miniatura) {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        res.type('image/webp');
-        createReadStream(miniatura).pipe(res);
+        sendLocalFile(req, res, { filePath: miniatura, mimeType: 'image/webp', publico: true });
         return;
       }
     }
@@ -8600,6 +8636,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
        JOIN users u ON u.id = p.user_id
        WHERE 1=1
          AND (p.processando IS NULL OR p.processando = 0)
+         ${SEM_POST_VAZIO}
          AND (u.is_banned = 0 OR u.is_banned IS NULL)
          AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
          AND NOT EXISTS (
@@ -14645,7 +14682,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const page = Math.max(Number(req.query.page) || 1, 1);
     const offset = (page - 1) * limit;
     const videosOnly = req.query.videosOnly === 'true';
-    const filtroProcessando = ownerId === req.auth!.userId ? '' : 'AND (p.processando IS NULL OR p.processando = 0)';
+    const filtroProcessando = ownerId === req.auth!.userId ? '' : `AND (p.processando IS NULL OR p.processando = 0) ${SEM_POST_VAZIO}`;
 
     // Só vídeos: a escolha precisa acontecer ANTES do LIMIT. Antes pegávamos as
     // N postagens mais recentes e só depois descartávamos as sem vídeo, então
@@ -15304,6 +15341,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
 
     await run(db, 'UPDATE media SET is_private = ? WHERE id = ?', [isPrivate ? 1 : 0, mediaId]);
+    await atualizarMidiaOculta(req.auth!.userId, mediaId);
     await persist();
 
     // Move o arquivo físico entre as pastas pública/privada (o toggle antigo só
@@ -19073,7 +19111,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const viewerId = req.auth!.userId;
     const post = (await queryOne(
       db,
-      `SELECT p.id, p.content, p.created_at, p.media_ids_json, p.user_id, COALESCE(p.processando, 0) AS processando, COALESCE(p.comentarios_desligados, 0) AS comentarios_desligados,
+      `SELECT p.id, p.content, p.created_at, p.media_ids_json, p.user_id, COALESCE(p.midia_oculta, 0) AS midia_oculta, COALESCE(p.processando, 0) AS processando, COALESCE(p.comentarios_desligados, 0) AS comentarios_desligados,
               u.name AS author_name,
               (SELECT m.filename FROM media m WHERE m.user_id = u.id AND m.is_main = 1 AND m.is_private = 0 LIMIT 1) AS author_avatar
        FROM posts p
@@ -19093,6 +19131,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     if (!post) { res.status(404).json({ error: 'not_found' }); return; }
     // Vídeo ainda processando: só o autor enxerga o post.
     if (Number(post.processando || 0) === 1 && String(post.user_id) !== viewerId) { res.status(404).json({ error: 'not_found' }); return; }
+    // Só tinha foto e ela virou privada: nada para mostrar aos outros.
+    if (Number(post.midia_oculta || 0) === 1 && !String(post.content || '').trim() && String(post.user_id) !== viewerId) { res.status(404).json({ error: 'not_found' }); return; }
 
     const pid = String(post.id);
     const idsDaMidia = ((Array.isArray(safeJsonParse(post.media_ids_json)) ? safeJsonParse(post.media_ids_json) : []) as any[])

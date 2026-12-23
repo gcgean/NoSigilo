@@ -5782,6 +5782,64 @@ describe('nosigilo backend', () => {
     expect(row.pix_key).toBe('nova@pix.com');
   });
 
+  it('postagem só com foto some para os outros quando a foto vira privada, e volta se ficar pública', async () => {
+    const dona = await registerInvitedUser(ctx, sponsorToken, { name: 'Dona Vazia', email: 'dona-vazia@example.com', password: 'senha123', gender: 'Mulher' });
+    const outro = await registerInvitedUser(ctx, sponsorToken, { name: 'Outro Vazio', email: 'outro-vazio@example.com', password: 'senha123', gender: 'Mulher' });
+    const base = `vazia-${Date.now()}`;
+    const agora = new Date().toISOString();
+    for (const n of ['a', 'b']) {
+      await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, created_at) VALUES (?, ?, ?, 'image/webp', 0, 0, ?)", [`${base}-${n}`, dona.user.id, `${base}-${n}.webp`, agora]);
+    }
+    const post = (id: string, texto: string, fotos: string[]) => run(ctx.db, 'INSERT INTO posts (id, user_id, content, media_ids_json, created_at) VALUES (?, ?, ?, ?, ?)', [id, dona.user.id, texto, JSON.stringify(fotos), agora]);
+    await post(`${base}-so-foto`, '', [`${base}-a`]);
+    await post(`${base}-com-texto`, 'tem texto', [`${base}-a`]);
+    await post(`${base}-duas`, '', [`${base}-a`, `${base}-b`]);
+
+    const auth = (tk: string) => ({ Authorization: `Bearer ${tk}` });
+    const noPerfil = async (tk: string) => (await request(ctx.app).get(`/api/users/${dona.user.id}/posts`).set(auth(tk)).expect(200)).body.posts.map((p: any) => String(p.id).replace(`${base}-`, '')).sort();
+    const mudar = (n: string, isPrivate: boolean) => request(ctx.app).patch(`/api/media/${base}-${n}/visibility`).set(auth(dona.token)).send({ isPrivate }).expect(200);
+    const todas = ['com-texto', 'duas', 'so-foto'];
+    expect(await noPerfil(outro.token)).toEqual(todas);
+
+    await mudar('a', true);
+    expect(await noPerfil(outro.token)).toEqual(['com-texto', 'duas']);
+    expect(await noPerfil(dona.token)).toEqual(todas);
+    await request(ctx.app).get(`/api/posts/${base}-so-foto`).set(auth(outro.token)).expect(404);
+    await request(ctx.app).get(`/api/posts/${base}-so-foto`).set(auth(dona.token)).expect(200);
+    const feed = await request(ctx.app).get('/api/feed?limit=50').set(auth(outro.token)).expect(200);
+    const idsFeed = feed.body.posts.map((p: any) => String(p.id));
+    expect(idsFeed).not.toContain(`${base}-so-foto`);
+
+    // Apagar a única foto pública que restava também esconde.
+    await request(ctx.app).delete(`/api/media/${base}-b`).set(auth(dona.token)).expect(200);
+    expect(await noPerfil(outro.token)).toEqual(['com-texto']);
+
+    await mudar('a', false);
+    expect(await noPerfil(outro.token)).toEqual(todas);
+  });
+
+  it('foto que vira privada para de abrir pelo link antigo, e a borda reconfere a cada 5 min', async () => {
+    const dona = await registerInvitedUser(ctx, sponsorToken, { name: 'Dona Privada', email: 'dona-privada@example.com', password: 'senha123', gender: 'Mulher' });
+    const foto = `virou-privada-${Date.now()}`;
+    const publica = path.join(process.cwd(), 'storage', 'public', `${foto}.webp`);
+    mkdirSync(path.dirname(publica), { recursive: true });
+    writeFileSync(publica, 'x');
+    await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, created_at) VALUES (?, ?, ?, 'image/webp', 0, 0, ?)", [foto, dona.user.id, `${foto}.webp`, new Date().toISOString()]);
+    const link = `/uploads/${foto}.webp`;
+    const r = await request(ctx.app).get(link).expect(200);
+    expect(r.headers['cloudflare-cdn-cache-control']).toBe('public, max-age=300');
+    await request(ctx.app).get(link).set('If-None-Match', r.headers.etag).expect(304);
+    await request(ctx.app).get(link).set('If-None-Match', `W/${r.headers.etag}`).expect(304);
+
+    const virou = await request(ctx.app).patch(`/api/media/${foto}/visibility`).set('Authorization', `Bearer ${dona.token}`).send({ isPrivate: true }).expect(200);
+    const depois = await request(ctx.app).get(link).set('If-None-Match', r.headers.etag).expect(404);
+    expect(depois.headers['cache-control']).toBe('no-store');
+    const privada = await request(ctx.app).get(virou.body.url).expect(200);
+    expect(privada.headers['cache-control']).toContain('private');
+    expect(privada.headers['cloudflare-cdn-cache-control']).toBeUndefined();
+    await request(ctx.app).delete(`/api/media/${foto}`).set('Authorization', `Bearer ${dona.token}`).expect(200);
+  });
+
   it('LGPD: excluir conta apaga fotos (arquivo e registro), posts, mensagens e localização; pagamentos ficam', async () => {
     const bia = await registerInvitedUser(ctx, sponsorToken, { name: 'Bia Sai', email: 'bia-sai@example.com', password: 'senha123', gender: 'Mulher' });
     const leo = await registerInvitedUser(ctx, sponsorToken, { name: 'Leo Fica', email: 'leo-fica@example.com', password: 'senha123', gender: 'Homem' });
