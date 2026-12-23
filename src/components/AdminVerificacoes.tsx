@@ -35,6 +35,9 @@ const RECUSA_CODIGO_DIFERENTE = 'O número no papel é diferente do código pedi
 // Código na tela do celular em vez do papel (é o que imagem feita por IA costuma imitar).
 const RECUSA_TELA = 'O código precisa estar escrito à mão num papel, segurado por você na foto. Não vale mostrar o código na tela do celular. Gere um código novo e tire a foto na hora.';
 
+// Só aparece quando o arquivo traz a marca que os geradores de imagem gravam.
+const RECUSA_IA = 'O arquivo da foto traz a marca de imagem criada ou editada por inteligência artificial, e por isso não serve para confirmar. Gere um código novo e tire a foto na hora, com a câmera do celular, sem filtro nem edição.';
+
 const duracao = (min: number) => {
   const m = Math.abs(min);
   if (m < 1) return 'menos de 1 min';
@@ -204,7 +207,8 @@ export default function AdminVerificacoes() {
             </div>
             <DadosDaFotoDoPedido p={p} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={ocupado === p.id} onClick={() => void decidir(p, 'aprovar')}>
+              <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={ocupado === p.id}
+                onClick={() => { if (!p.dadosDaFoto?.marcasIa?.length || window.confirm(`Atenção: a foto de ${p.nome} tem marca de imagem feita por IA (${p.dadosDaFoto.marcasIa.join(', ')}). Aprovar mesmo assim?`)) void decidir(p, 'aprovar'); }}>
                 {ocupado === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aprovar verificação'}
               </Button>
               <Button size="sm" variant="outline" disabled={ocupado === p.id} onClick={() => { setRecusando(recusando === p.id ? null : p.id); setMotivo(''); }}>Recusar</Button>
@@ -226,6 +230,12 @@ export default function AdminVerificacoes() {
                 onClick={() => { if (window.confirm(`Recusar ${p.nome}: o código aparece na tela do celular, não num papel?`)) void decidir(p, 'recusar', RECUSA_TELA); }}>
                 📱 Recusar: código na tela, não no papel
               </Button>
+              {!!p.dadosDaFoto?.marcasIa?.length && (
+                <Button size="sm" variant="outline" className="border-destructive/60 text-destructive" disabled={ocupado === p.id}
+                  onClick={() => { if (window.confirm(`Recusar ${p.nome}: a foto tem marca de imagem feita por IA?`)) void decidir(p, 'recusar', RECUSA_IA); }}>
+                  🤖 Recusar: foto feita por IA
+                </Button>
+              )}
               {/* Fake (ex.: homem cadastrado como mulher): corrige o tipo e o pedido continua aqui com o tipo novo. */}
               <MudarTipoDoPerfil userId={p.userId} nome={p.nome} generoAtual={p.genero} onMudou={() => void carregar()} />
             </div>
