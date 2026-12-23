@@ -76,7 +76,7 @@ Tokens (menu Tokens)
 - Ganha pontos usando o app: curtir (1, até 20 por dia), comentar (3, até 10 por dia), foto nova (10, até 3 por dia), story (8, até 3 por dia; mulher ganha mais 15 no primeiro story da semana), postagem (5, até 3 por dia; pontos por postagem só para perfis de mulher e casal) e check-in diário (5, 1 por dia).
 - Top do Dia: todo dia às 11h, os autores dos posts mais curtidos das últimas 24h ganham tokens: 1º lugar 30, 2º 20, 3º 15, do 4º ao 12º 10 (só perfis de mulher e casal, como os outros pontos por conteúdo).
 - Coração Quente nos stories custa 1 token; a curtida normal e as outras reações do story são grátis e dão 1 ponto.
-- A cada 100 pontos, vira automaticamente 1 dia de Premium grátis.
+- A cada 100 pontos, vira automaticamente 1 dia de Premium grátis. O dia começa na hora em que a pessoa completa os 100 pontos e dura 24 horas: não fica guardado para usar depois. O número de "dias já ganhos" na tela de Tokens (dias_gratis_ja_ganhos_com_tokens) é a SOMA de tudo que já ganhou, não um saldo. Se alguém disser que "tem N dias grátis" e está sem acesso, explique isso com calma e confira periodo_gratis_ou_dias_ganhos_ate.
 - Destaque de perfil: custa 30 tokens e deixa o perfil em destaque por 24 horas.
 - Super Curtida (botão ⭐ no Match): 5 tokens. A pessoa recebe aviso e o perfil de quem mandou aparece primeiro no Match dela, com o selo "Te deu uma Super Curtida". Cobra uma vez por perfil.
 - Disponível hoje (no Radar): 10 tokens, vale 12 horas. Selo 🔥 no perfil, prioridade no Match e aparece na faixa "Disponíveis hoje" de quem é do mesmo estado. Dá para encerrar antes.

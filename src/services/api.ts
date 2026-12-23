@@ -2601,6 +2601,10 @@ export interface TokenSummary {
   points: number;
   total: number;
   freeDays: number;
+  /** Até quando vale o acesso grátis (null = nenhum valendo agora). */
+  freeUntil?: string | null;
+  /** Já ganhou dias, mas todos já venceram. */
+  freeDaysUsed?: boolean;
   pointsPerDay: number;
   nextDayProgress: number;
   boostUntil?: string | null;

@@ -12223,7 +12223,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const userId = req.auth!.userId;
     const row = (await queryOne(
       db,
-      'SELECT COALESCE(token_points,0) AS points, COALESCE(tokens_comprados,0) AS comprados, COALESCE(token_points_total,0) AS total, COALESCE(token_free_days,0) AS free_days, boost_until, gender FROM users WHERE id = ?',
+      'SELECT COALESCE(token_points,0) AS points, COALESCE(tokens_comprados,0) AS comprados, COALESCE(token_points_total,0) AS total, COALESCE(token_free_days,0) AS free_days, trial_ends_at, is_premium, hub_license_end_at, boost_until, gender FROM users WHERE id = ?',
       [userId]
     )) as any;
     // "Como ganhar pontos" com o que já fez hoje. O card "Missões do dia" saiu do
@@ -12256,7 +12256,14 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const points = Number(row?.points || 0);
     const boostUntilRaw = row?.boost_until ? String(row.boost_until) : null;
     const boostActive = !!(boostUntilRaw && new Date(boostUntilRaw).getTime() > Date.now());
+    // "Dias gerados" é a soma de tudo que já ganhou; muita gente lia como saldo
+    // guardado (23/12/2026). Vai junto até quando o acesso ganho vale de verdade.
+    const valendo = (v: unknown) => !!v && new Date(String(v)).getTime() > Date.now();
+    const freeUntil = valendo(row?.trial_ends_at) ? String(row.trial_ends_at) : null;
+    const pagoAtivo = Number(row?.is_premium || 0) === 1 && (!row?.hub_license_end_at || valendo(row.hub_license_end_at));
     res.json({
+      freeUntil,
+      freeDaysUsed: !freeUntil && !pagoAtivo && Number(row?.free_days || 0) > 0,
       points,
       total: Number(row?.total || 0),
       freeDays: Number(row?.free_days || 0),

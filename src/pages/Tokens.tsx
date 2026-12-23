@@ -135,9 +135,19 @@ export default function Tokens() {
           <div className="rounded-xl border bg-background/60 p-3 text-center">
             <Gift className="mx-auto mb-1 h-4 w-4 text-emerald-500" />
             <p className="text-lg font-bold">{summary?.freeDays ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Dias grátis gerados</p>
+            <p className="text-xs text-muted-foreground">Dias já ganhos (total)</p>
           </div>
         </div>
+        {!!summary?.freeDays && summary.freeUntil && (
+          <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs">
+            ✅ Seu acesso grátis está valendo até <strong>{new Date(summary.freeUntil).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</strong>.
+          </p>
+        )}
+        {summary?.freeDaysUsed && (
+          <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-center text-xs">
+            Nenhum dia grátis valendo agora: os {summary.freeDays} que você ganhou já foram usados. Cada dia dura 24 horas e começa na hora em que você completa {perDay} pontos.
+          </p>
+        )}
       </Card>
 
       {/* Como ganhar pontos (o que já fez hoje) */}

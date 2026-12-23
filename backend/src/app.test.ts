@@ -3062,6 +3062,22 @@ describe('nosigilo backend', () => {
     const depois = await acoes(casal.token);
     expect(depois.find((m: any) => m.acao === 'comment')).toMatchObject({ pontos: 3, limite: 10, hoje: 1 });
   });
+  it('tokens: diz ate quando o dia gratis vale e avisa quando os ganhos ja venceram', async () => {
+    const u = await registerInvitedUser(ctx, sponsorToken, {
+      name: 'Dias Ganhos', email: 'dias-ganhos@example.com', password: 'senha123', gender: 'Homem',
+    });
+    const ver = async (ganhos: number, ate: string, pago = 0, licenca: string | null = null) => {
+      await run(ctx.db, 'UPDATE users SET token_free_days = ?, trial_ends_at = ?, is_premium = ?, hub_license_end_at = ? WHERE id = ?', [ganhos, ate, pago, licenca, u.user.id]);
+      const { freeUntil, freeDaysUsed } = (await request(ctx.app).get('/api/tokens/me').set('Authorization', `Bearer ${u.token}`).expect(200)).body;
+      return { freeUntil, freeDaysUsed };
+    };
+    const ontem = new Date(Date.now() - 86_400_000).toISOString();
+    const amanha = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await ver(4, amanha)).toEqual({ freeUntil: amanha, freeDaysUsed: false });
+    expect(await ver(4, ontem)).toEqual({ freeUntil: null, freeDaysUsed: true });
+    expect(await ver(0, ontem)).toEqual({ freeUntil: null, freeDaysUsed: false });
+    expect(await ver(4, ontem, 1, amanha)).toEqual({ freeUntil: null, freeDaysUsed: false });
+  });
   it('conversa longa abre mostrando as mensagens mais novas, em ordem', async () => {
     const a = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Longa A', email: 'conversa-longa-a@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)',
