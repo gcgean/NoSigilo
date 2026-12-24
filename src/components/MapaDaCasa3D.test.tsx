@@ -61,18 +61,13 @@ describe('mapa 3D d\'A Casa', () => {
     expect(container.querySelectorAll('img')).toHaveLength(0);
   });
 
-  it('tocar na sala entra, sala trancada não, e arrastar para girar não entra', () => {
+  it('tocar na sala entra, sala trancada não', () => {
     const onEntrar = vi.fn();
     const { container, rerender } = render(<MapaDaCasa3D salas={[sala([])]} onEntrar={onEntrar} onEspiar={vi.fn()} />);
     const salao = () => container.querySelector('[data-sala="salao"]')!;
     fireEvent.click(salao());
     expect(onEntrar).toHaveBeenCalledWith('salao');
     onEntrar.mockClear();
-    fireEvent(salao(), new MouseEvent('pointerdown', { bubbles: true, clientX: 10 }));
-    fireEvent(salao(), new MouseEvent('pointermove', { bubbles: true, clientX: 120 }));
-    fireEvent(salao(), new MouseEvent('pointerup', { bubbles: true, clientX: 120 }));
-    fireEvent.click(salao());
-    expect(onEntrar).not.toHaveBeenCalled();
     rerender(<MapaDaCasa3D salas={[sala([], { trancada: true, faltamParaAbrir: 4 })]} onEntrar={onEntrar} onEspiar={vi.fn()} />);
     fireEvent.click(salao());
     expect(onEntrar).not.toHaveBeenCalled();
@@ -87,5 +82,17 @@ describe('mapa 3D d\'A Casa', () => {
     const { ocupadas, fora } = vagasDasCabines(muitas);
     expect(ocupadas.size).toBe(6);
     expect(fora).toHaveLength(3);
+  });
+
+  it('o mapa fica parado: deslizar o dedo não gira a casa e tocar na sala continua entrando', () => {
+    const onEntrar = vi.fn();
+    const { container } = render(<MapaDaCasa3D salas={[sala([])]} onEntrar={onEntrar} onEspiar={vi.fn()} />);
+    const antes = container.innerHTML;
+    const palco = container.querySelector('.select-none')!;
+    for (const [t, clientX] of [['pointerdown', 100], ['pointermove', 220], ['pointerup', 220]] as const) fireEvent(palco, new MouseEvent(t, { bubbles: true, clientX }));
+    expect(container.innerHTML).toBe(antes);
+    expect(container.querySelector('[aria-label^="Girar"]')).toBeNull();
+    fireEvent.click(container.querySelector('[data-sala="salao"]')!);
+    expect(onEntrar).toHaveBeenCalled();
   });
 });

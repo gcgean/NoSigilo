@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { quemEstaDentro } from '@/components/CabinesFechadas';
@@ -81,7 +81,7 @@ function Moveis({ p }: { p: Planta }) {
   );
 }
 
-function Pessoa3D({ p, salaId, indice, w, d, angulo }: { p: { cat: PessoaDoMapa['cat']; avatar?: string | null; nome?: string; destaque?: boolean }; salaId: string; indice: number; w: number; d: number; angulo: number }) {
+function Pessoa3D({ p, salaId, indice, w, d }: { p: { cat: PessoaDoMapa['cat']; avatar?: string | null; nome?: string; destaque?: boolean }; salaId: string; indice: number; w: number; d: number }) {
   const semente = hash(salaId) % 100;
   const h = (indice + 1) * 7 + semente;
   const anda = `nsAnda${indice % 3}`;
@@ -96,7 +96,7 @@ function Pessoa3D({ p, salaId, indice, w, d, angulo }: { p: { cat: PessoaDoMapa[
       style={{ left: 12 + px * Math.max(20, w - 66), top: 40 + py * Math.max(10, d - 84), animation: `${anda} ${9 + (h % 6)}s ease-in-out ${(h % 40) / 10}s infinite` }}
     >
       {/* De pé, sempre virada para quem olha, mesmo girando a casa. */}
-      <div className="absolute [transform-style:preserve-3d]" style={{ transform: `translateZ(4px) rotateZ(${-angulo}deg) rotateX(${-INCLINACAO}deg)`, transformOrigin: 'bottom' }}>
+      <div className="absolute [transform-style:preserve-3d]" style={{ transform: `translateZ(4px) rotateX(${-INCLINACAO}deg)`, transformOrigin: 'bottom' }}>
         {p.avatar && !fotoFalhou ? (
           <img src={resolveServerUrl(p.avatar)} alt="" loading="lazy" draggable={false} onError={() => setFotoFalhou(true)}
             className={cn('h-7 w-7 max-w-none rounded-full object-cover', p.destaque ? 'ring-2 ring-amber-300' : 'ring-1 ring-white/90')}
@@ -133,7 +133,7 @@ function Cabine3D({ c, x, y, cor, marcada, onTocar }: { c: CabineDoMapa; x: numb
   );
 }
 
-function Sala3D({ s, calor, angulo, escolhida, onEntrar, onTocarCabine }: { s: SalaDoMapa; calor: number; angulo: number; escolhida: string | null; onEntrar: (id: string) => void; onTocarCabine: (id: string) => void }) {
+function Sala3D({ s, calor, escolhida, onEntrar, onTocarCabine }: { s: SalaDoMapa; calor: number; escolhida: string | null; onEntrar: (id: string) => void; onTocarCabine: (id: string) => void }) {
   const p = PLANTA[s.id];
   if (!p) return null;
   const travada = !!(s.bloqueadaParaMim || s.trancada);
@@ -165,7 +165,7 @@ function Sala3D({ s, calor, angulo, escolhida, onEntrar, onTocarCabine }: { s: S
       <div className="absolute left-0 top-0 w-full" style={{ height: paredeFundo, background: p.paredeA, border: `1px solid ${p.cor}`, transformOrigin: 'top', transform: 'rotateX(90deg)' }} />
       <div className="absolute left-0 top-0 h-full" style={{ width: paredeLado, background: p.paredeB, border: `1px solid ${p.cor}`, transformOrigin: 'left', transform: 'rotateY(-90deg)' }} />
       <Moveis p={p} />
-      {pessoas.map((pessoa, i) => <Pessoa3D key={i} p={pessoa} salaId={s.id} indice={i} w={p.w} d={p.d} angulo={angulo} />)}
+      {pessoas.map((pessoa, i) => <Pessoa3D key={i} p={pessoa} salaId={s.id} indice={i} w={p.w} d={p.d} />)}
       {[...ocupadas.entries()].map(([i, c]) => {
         const { x, y } = vaga(i);
         return <Cabine3D key={c.id} c={c} x={x} y={y} cor={p.cor} marcada={escolhida === c.id} onTocar={onTocarCabine} />;
@@ -185,11 +185,8 @@ export default function MapaDaCasa3D({ salas, onEntrar, onEspiar, fechadas = [],
 }) {
   const [escolhida, setEscolhida] = useState<string | null>(null);
   const palco = useRef<HTMLDivElement>(null);
-  // De frente: no celular, inclinada para o lado a casa encolhia e ficava torta.
-  const [angulo, setAngulo] = useState(0);
+  // Sempre de frente e parada: girar com o dedo entortava a casa ao rolar a página e cortava salas (24/12/2026).
   const [escala, setEscala] = useState(0.8);
-  const arrasto = useRef<{ x: number; angulo: number } | null>(null);
-  const moveu = useRef(false);
 
   useEffect(() => {
     const el = palco.current;
@@ -202,7 +199,6 @@ export default function MapaDaCasa3D({ salas, onEntrar, onEspiar, fechadas = [],
     return () => obs.disconnect();
   }, []);
 
-  const girar = useCallback((d: number) => setAngulo((a) => a + d), []);
   const total = (s: SalaDoMapa) => s.total + (s.cabines ?? []).reduce((n, c) => n + c.pessoas, 0);
   const maior = Math.max(1, ...salas.map(total));
   const cabinesAtivas = salas.reduce((n, s) => n + (s.cabines ?? []).length, 0);
@@ -228,26 +224,13 @@ export default function MapaDaCasa3D({ salas, onEntrar, onEspiar, fechadas = [],
       <div
         ref={palco}
         className="relative overflow-hidden rounded-2xl bg-[#0b0610] select-none"
-        style={{ height: altura, perspective: 1700, touchAction: 'pan-y' }}
-        onPointerDown={(e) => { arrasto.current = { x: e.clientX, angulo }; moveu.current = false; }}
-        onPointerMove={(e) => {
-          const a = arrasto.current;
-          if (!a) return;
-          const dx = e.clientX - a.x;
-          if (Math.abs(dx) > 6) moveu.current = true;
-          if (moveu.current) setAngulo(a.angulo + dx * 0.35);
-        }}
-        onPointerUp={() => { arrasto.current = null; }}
-        onPointerCancel={() => { arrasto.current = null; }}
-        onPointerLeave={() => { arrasto.current = null; }}
-        // Quem arrastou para girar não queria entrar na sala ao soltar.
-        onClickCapture={(e) => { if (moveu.current) { moveu.current = false; e.preventDefault(); e.stopPropagation(); } }}
+        style={{ height: altura, perspective: 1700 }}
       >
         <div
           className="absolute left-1/2 top-1/2 [transform-style:preserve-3d]"
-          style={{ width: LARGURA, height: ALTURA, marginLeft: -LARGURA / 2, marginTop: -ALTURA / 2, transform: `scale(${escala}) rotateX(${INCLINACAO}deg) rotateZ(${angulo}deg)` }}
+          style={{ width: LARGURA, height: ALTURA, marginLeft: -LARGURA / 2, marginTop: -ALTURA / 2, transform: `scale(${escala}) rotateX(${INCLINACAO}deg)` }}
         >
-          {salas.map((s) => <Sala3D key={s.id} s={s} calor={total(s) / maior} angulo={angulo} escolhida={escolhida} onEntrar={onEntrar} onTocarCabine={setEscolhida} />)}
+          {salas.map((s) => <Sala3D key={s.id} s={s} calor={total(s) / maior} escolhida={escolhida} onEntrar={onEntrar} onTocarCabine={setEscolhida} />)}
         </div>
       </div>
       {cabine && salaDaEscolhida && (
@@ -269,15 +252,11 @@ export default function MapaDaCasa3D({ salas, onEntrar, onEspiar, fechadas = [],
           <button type="button" onClick={() => setEscolhida(null)} className="shrink-0 rounded-full p-1 text-white/60" aria-label="Fechar">✕</button>
         </div>
       )}
-      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-white/60">
-        <button type="button" onClick={() => girar(-45)} className="rounded-full border border-white/20 px-2.5 py-1" aria-label="Girar para a esquerda">↺</button>
-        <span className="text-center">
+      <p className="mt-2 text-center text-[11px] text-white/60">
           {cabinesAtivas > 0
             ? `${cabinesAtivas} ${cabinesAtivas === 1 ? 'cabine montada' : 'cabines montadas'} agora · toque numa cabine para ver e pedir para entrar`
             : 'toque numa sala para entrar ou ver por dentro'}
-        </span>
-        <button type="button" onClick={() => girar(45)} className="rounded-full border border-white/20 px-2.5 py-1" aria-label="Girar para a direita">↻</button>
-      </div>
+      </p>
       <div className="mt-1 flex flex-wrap justify-center gap-x-3 gap-y-0.5 text-[11px] text-white/60">
         {([['casal', 'Casal'], ['mulher', 'Mulher'], ['homem', 'Homem'], ['outros', 'Outros']] as const).map(([cat, rotulo]) => (
           <span key={cat} className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full" style={{ background: COR_DO_PERFIL[cat] }} />{rotulo}</span>
