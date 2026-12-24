@@ -691,6 +691,14 @@ export const radarService = {
 };
 
 // Chat Service
+export type EsquentarOpcoes = {
+  liberado: boolean;
+  verdades: { id: string; texto: string }[];
+  desafios: { id: string; texto: string }[];
+  vontades: { id: string; emoji: string; rotulo: string }[];
+  maxVontades: number;
+};
+
 export const chatService = {
   // Pedidos de contato.
   aceitarPedido: async (conversationId: string) => {
@@ -758,6 +766,12 @@ export const chatService = {
     const response = await apiClient.post(`/conversations/${conversationId}/prova-real`, data);
     return response.data as { id: string; createdAt: string; provaReal: 'pedido' | 'foto' | 'recusou' };
   },
+
+  /** "Esquentar" (23/12/2026): Verdade ou Desafio e vontades em segredo. */
+  esquentarOpcoes: async (conversationId: string) =>
+    (await apiClient.get(`/conversations/${conversationId}/esquentar`)).data as EsquentarOpcoes,
+  esquentar: async (conversationId: string, data: { acao: 'verdade' | 'desafio' | 'vontades' | 'responder' | 'recusar'; perguntaId?: string; vontades?: string[]; cartaoId?: string }) =>
+    (await apiClient.post(`/conversations/${conversationId}/esquentar`, data)).data as any,
 
   markMessageAsViewed: async (messageId: string) => {
     const response = await apiClient.post(`/messages/${messageId}/view`);

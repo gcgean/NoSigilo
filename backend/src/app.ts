@@ -31,6 +31,8 @@ import { nearestCity, searchCities, normalizeText } from './seedCities.js';
 import { resolverCidade } from './cidades.js';
 import { runShowcaseRotation, seedInterestForNewUser } from './showcase.js';
 import { registrarCasa, temaDaProximaNoite } from './casa.js';
+import { MAX_VONTADES, limparVontades, vontadesPara } from './casaVontades.js';
+import { DESAFIOS_A_DOIS, DIAS_SEM_INSISTIR, MINIMO_DE_CADA_LADO, VERDADES_A_DOIS, acharPergunta, esquentarParaTela, podeChamar, resultadoDasVontades } from './chatEsquentar.js';
 import { iniciarGravacaoDeDesempenho, medirTempoDeResposta } from './desempenho.js';
 import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo, tipoDePerfil, type CandidatoVideo } from './videosParaVoce.js';
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
@@ -17431,7 +17433,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       db,
       `
       SELECT m.id, m.conversation_id, m.sender_id, m.content, m.media_id, m.is_view_once, m.is_viewed, m.is_delivered, m.created_at, m.is_read,
-             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente, m.prova_real,
+             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente, m.prova_real, m.esquentar, m.esquentar_json,
              med.filename as media_filename, med.mime_type as media_mime_type,
              smed.filename as story_media_filename, smed.mime_type as story_media_mime_type,
              s.text as story_text, s.background as story_background,
@@ -17467,6 +17469,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           // Presente aparece para quem recebe mesmo sem assinatura (é dele).
           presente: deletedForMe || !m.presente ? null : String(m.presente),
           provaReal: deletedForMe || !m.prova_real ? null : String(m.prova_real),
+          // Mesma trava do texto: sem acesso para ler, não vê a brincadeira.
+          esquentar: deletedForMe || !(canViewReceived || m.sender_id === viewerId) ? null : esquentarParaTela(m.esquentar, m.esquentar_json),
           isViewOnce: !!m.is_view_once,
           isViewed: !!m.is_viewed,
           isDelivered: !!m.is_delivered,
@@ -17906,6 +17910,118 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       },
     });
     res.json({ id, createdAt, provaReal });
+  });
+
+  // "Esquentar" (23/12/2026): Verdade ou Desafio e vontades em segredo, a dois.
+  // Fica no "+" do chat; regras em chatEsquentar.ts.
+  const contextoDoEsquentar = async (eu: string, conversationId: string) => {
+    const conv = (await queryOne(db, 'SELECT id, user_a_id, user_b_id FROM conversations WHERE id = ?', [conversationId])) as any;
+    if (!conv || (conv.user_a_id !== eu && conv.user_b_id !== eu)) return null;
+    const outro = conv.user_a_id === eu ? String(conv.user_b_id) : String(conv.user_a_id);
+    if (contaOficialId && outro === contaOficialId) return null;
+    const genero = String(((await queryOne(db, 'SELECT gender FROM users WHERE id = ? LIMIT 1', [eu])) as any)?.gender || '');
+    return { outro, genero };
+  };
+  const esquentarLiberado = async (eu: string, outro: string, conversationId: string) => {
+    const chave = (await queryOne(db, "SELECT value FROM system_settings WHERE key = 'chat_esquentar'", [])) as any;
+    if (!podeChamar(chave?.value, eu)) return false;
+    const n = (await queryOne(db,
+      `SELECT COALESCE(SUM(CASE WHEN sender_id = ? THEN 1 ELSE 0 END), 0) AS minhas, COALESCE(SUM(CASE WHEN sender_id = ? THEN 1 ELSE 0 END), 0) AS delas
+         FROM messages WHERE conversation_id = ?`, [eu, outro, conversationId])) as any;
+    if (Number(n?.minhas || 0) < MINIMO_DE_CADA_LADO || Number(n?.delas || 0) < MINIMO_DE_CADA_LADO) return false;
+    // "Agora não": não insiste por uns dias.
+    const recusou = await queryOne(db, "SELECT 1 AS x FROM messages WHERE conversation_id = ? AND sender_id = ? AND esquentar = 'recusou' AND created_at > ? LIMIT 1",
+      [conversationId, outro, new Date(Date.now() - DIAS_SEM_INSISTIR * 86_400_000).toISOString()]);
+    return !recusou;
+  };
+
+  app.get('/api/conversations/:conversationId/esquentar', requireAuth(env, db), async (req, res) => {
+    const eu = req.auth!.userId;
+    const conversationId = String(req.params.conversationId);
+    const c = await contextoDoEsquentar(eu, conversationId);
+    if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+    res.json({
+      liberado: await esquentarLiberado(eu, c.outro, conversationId),
+      verdades: VERDADES_A_DOIS, desafios: DESAFIOS_A_DOIS, vontades: vontadesPara(c.genero), maxVontades: MAX_VONTADES,
+    });
+  });
+
+  app.post('/api/conversations/:conversationId/esquentar', requireAuth(env, db), async (req, res) => {
+    const eu = req.auth!.userId;
+    const parsed = z.object({
+      acao: z.enum(['verdade', 'desafio', 'vontades', 'responder', 'recusar']),
+      perguntaId: z.string().max(10).optional(),
+      vontades: z.array(z.string().max(40)).max(10).optional(),
+      cartaoId: z.string().max(100).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'invalid_input' }); return; }
+    const conversationId = String(req.params.conversationId);
+    const c = await contextoDoEsquentar(eu, conversationId);
+    if (!c) { res.status(404).json({ error: 'not_found' }); return; }
+    if (!(await userHasPremiumAccess(db, eu)) && !(await casalPodeResponder(db, eu, conversationId))) { res.status(403).json({ error: 'premium_required' }); return; }
+    if (!(await canSendMessage({ db }, { fromUserId: eu, toUserId: c.outro }))) {
+      res.status(403).json({ error: 'message_not_allowed', message: await motivoMensagemBloqueada(db, eu, c.outro) }); return;
+    }
+    const { acao } = parsed.data;
+    const marcadas = limparVontades(parsed.data.vontades, c.genero);
+    if ((acao === 'vontades' || acao === 'responder') && !marcadas.length) { res.status(400).json({ error: 'invalid_input', message: 'Marque pelo menos uma vontade.' }); return; }
+
+    let content = ''; let tipo: string = acao; let json: string | null = null; let cartao: any = null;
+    if (acao === 'responder' || acao === 'recusar') {
+      cartao = (await queryOne(db, "SELECT id, sender_id, content, esquentar, esquentar_json FROM messages WHERE id = ? AND conversation_id = ? AND esquentar IN ('verdade', 'desafio', 'vontades') AND COALESCE(deleted_for_all, 0) = 0 LIMIT 1",
+        [String(parsed.data.cartaoId || ''), conversationId])) as any;
+      if (!cartao || String(cartao.sender_id) === eu || (acao === 'responder' && cartao.esquentar !== 'vontades')) { res.status(404).json({ error: 'not_found' }); return; }
+      if (await queryOne(db, "SELECT 1 AS x FROM messages WHERE reply_to_message_id = ? AND esquentar IN ('resultado', 'recusou') LIMIT 1", [String(cartao.id)])) {
+        res.status(409).json({ error: 'ja_respondido', message: 'Essa brincadeira já foi respondida.' }); return;
+      }
+      if (acao === 'recusar') { tipo = 'recusou'; content = 'Agora não 😉'; }
+      else {
+        let delas: string[] = [];
+        try { delas = JSON.parse(String(cartao.esquentar_json || '[]')); } catch { delas = []; }
+        const combinou = resultadoDasVontades({ id: eu, vontades: marcadas }, { id: String(cartao.sender_id), vontades: delas });
+        tipo = 'resultado'; json = JSON.stringify(combinou);
+        content = combinou.length ? '💞 Vocês combinam numa vontade' : '🤫 Desta vez não combinou';
+      }
+    } else {
+      if (!(await esquentarLiberado(eu, c.outro, conversationId))) { res.status(403).json({ error: 'nao_liberado', message: 'Essa opção não está disponível nesta conversa agora.' }); return; }
+      // Um por vez: só chama de novo depois que a outra pessoa escrever qualquer coisa.
+      const aberto = await queryOne(db,
+        `SELECT 1 AS x FROM messages m WHERE m.conversation_id = ? AND m.sender_id = ? AND m.esquentar IN ('verdade', 'desafio', 'vontades')
+            AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id = m.conversation_id AND r.sender_id = ? AND r.created_at > m.created_at) LIMIT 1`,
+        [conversationId, eu, c.outro]);
+      if (aberto) { res.status(429).json({ error: 'aberto', message: 'Espere a pessoa responder antes de mandar outra.' }); return; }
+      if (acao === 'vontades') { json = JSON.stringify(marcadas); content = '🔥 Marcou as vontades em segredo. Marque as suas!'; }
+      else {
+        const p = acharPergunta(acao, parsed.data.perguntaId);
+        if (!p) { res.status(400).json({ error: 'invalid_input' }); return; }
+        content = p.texto;
+      }
+    }
+
+    const id = randomUUID();
+    const createdAt = nowIso();
+    await run(db, 'INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at, reply_to_message_id, esquentar, esquentar_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, conversationId, eu, content, 1, createdAt, cartao ? String(cartao.id) : null, tipo, json]);
+    if (acao !== 'recusar') await run(db, 'UPDATE conversations SET pedido_aceito_em = ? WHERE id = ? AND pedido_para = ? AND pedido_aceito_em IS NULL', [createdAt, conversationId, eu]);
+    await persist();
+    const mensagem = {
+      id, conversationId, senderId: eu, content, mediaId: null, mediaUrl: null, mediaMimeType: null, clientId: null,
+      isViewOnce: false, isDelivered: true, createdAt, esquentar: esquentarParaTela(tipo, json),
+      replyTo: cartao ? { id: String(cartao.id), senderId: String(cartao.sender_id), content: String(cartao.content || ''), hasMedia: false } : null,
+    };
+    (req.app.get('io') as SocketIOServer | undefined)?.to(conversationId).emit('message.created', mensagem);
+    // Recusa é discreta: aparece só dentro da conversa.
+    if (acao !== 'recusar') await sendPushToUser({ db, env }, {
+      userId: c.outro,
+      payload: {
+        title: String(((await queryOne(db, 'SELECT name FROM users WHERE id = ? LIMIT 1', [eu])) as any)?.name || 'Alguém'),
+        body: content.slice(0, 140),
+        url: `/chat?conversationId=${encodeURIComponent(conversationId)}`,
+        tag: `chat:${conversationId}`,
+        data: { conversationId, senderId: eu },
+      },
+    });
+    res.json(mensagem);
   });
 
   // Admin: roda a fila de dicas agora (para testar e acompanhar).

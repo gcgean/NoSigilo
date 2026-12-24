@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState, useRef, useCallback, Fragment, Suspense, lazy } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { textoDistancia } from '@/utils/distancia';
-import { ArrowDown, ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowDown, Flame, ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -13,9 +13,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { ToastAction } from '@/components/ui/toast';
-import { authService, chatService, groupsService, regiaoService, profileService, matchService, storiesService, usersService, usosTokensService, type GroupSummary } from '@/services/api';
+import { authService, chatService, groupsService, regiaoService, profileService, matchService, storiesService, usersService, usosTokensService, type EsquentarOpcoes, type GroupSummary } from '@/services/api';
 import SemTokensDialog from '@/components/SemTokensDialog';
 import ProvaRealCamera from '@/components/ProvaRealCamera';
+import { CartaoEsquentar, PainelEsquentar, type EsquentarDaMensagem } from '@/components/Esquentar';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -251,6 +252,8 @@ type Message = {
   presente?: string | null;
   /** "Pedir foto agora": pedido, foto tirada na câmera do app ou recusa. */
   provaReal?: 'pedido' | 'foto' | 'recusou' | null;
+  /** "Esquentar": verdade, desafio, vontades em segredo e as respostas. */
+  esquentar?: EsquentarDaMensagem | null;
 };
 
 // Presentes do chat: mesma lista de PRESENTES_CHAT no backend.
@@ -423,6 +426,38 @@ export default function Chat() {
       erroDaProva(e, 'Não foi possível responder');
     } finally {
       setRecusandoProva(null);
+    }
+  };
+  // 🔥 "Esquentar" (23/12/2026): fica dentro do "+", e só quando os dois já conversam.
+  const [esquentarOpcoes, setEsquentarOpcoes] = useState<(EsquentarOpcoes & { conversa: string }) | null>(null);
+  const [painelEsquentar, setPainelEsquentar] = useState<{ cartaoId: string | null } | null>(null);
+  const [enviandoEsquentar, setEnviandoEsquentar] = useState(false);
+  const conversaEngatou = useMemo(() => {
+    let minhas = 0; let delas = 0;
+    for (const m of messages) if (m.conversationId === selectedChat && !m.isSending) { if (m.senderId === user?.id) minhas++; else delas++; }
+    return minhas >= 2 && delas >= 2;
+  }, [messages, selectedChat, user?.id]);
+  const temCartaoDela = messages.some((m) => m.esquentar?.tipo === 'vontades' && m.senderId !== user?.id);
+  useEffect(() => { setPainelEsquentar(null); }, [selectedChat]);
+  useEffect(() => {
+    if (!selectedChat || !(conversaEngatou || temCartaoDela)) return;
+    let vivo = true;
+    chatService.esquentarOpcoes(selectedChat).then((o) => { if (vivo) setEsquentarOpcoes({ ...o, conversa: selectedChat }); }).catch(() => { /* sem a opção */ });
+    return () => { vivo = false; };
+  }, [selectedChat, conversaEngatou, temCartaoDela]);
+  const opcoesDaqui = esquentarOpcoes?.conversa === selectedChat ? esquentarOpcoes : null;
+  const recusouEsquentar = messages.some((m) => m.esquentar?.tipo === 'recusou' && m.senderId !== user?.id && Date.now() - new Date(m.createdAt).getTime() < 7 * 86_400_000);
+  const mandarEsquentar = async (dados: Parameters<typeof chatService.esquentar>[1]) => {
+    if (!selectedChat || enviandoEsquentar) return;
+    setEnviandoEsquentar(true);
+    try {
+      juntarMensagem(await chatService.esquentar(selectedChat, dados));
+      setPainelEsquentar(null);
+      setAcoesAbertas(false);
+    } catch (e: any) {
+      toast({ title: 'Não deu para enviar', description: e?.response?.data?.message || 'Tente de novo em instantes.', variant: 'destructive' });
+    } finally {
+      setEnviandoEsquentar(false);
     }
   };
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null);
@@ -1355,6 +1390,7 @@ export default function Chat() {
   // automaticamente 3s depois da última tecla — sem precisar de blur explícito.
   const recebeuNestaConversa = messages.some((m) => m.senderId !== user?.id && !String(m.id).startsWith('temp-'));
   const podeConversar = premiumAccess || (ehCasal && recebeuNestaConversa);
+  const mostrarEsquentar = podeConversar && conversaEngatou && !!opcoesDaqui?.liberado && !recusouEsquentar;
 
   const notifyTyping = useCallback(() => {
     if (!selectedChat || !podeConversar) return;
@@ -2132,6 +2168,13 @@ export default function Chat() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" collisionPadding={8} className="z-[70]">
+                  {/* No computador as ações ficam sempre à vista; aqui não enche a barra. */}
+                  {mostrarEsquentar && !isMobileViewport && (
+                    <DropdownMenuItem onClick={() => setPainelEsquentar({ cartaoId: null })}>
+                      <Flame className="w-4 h-4 mr-2 text-orange-500" />
+                      Esquentar a conversa
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={() => navigate(getUserProfileHref(activeConversation?.user.id, user?.id, '/chat'))}>
                     <User className="w-4 h-4 mr-2" />
                     Ver Perfil
@@ -2550,7 +2593,7 @@ export default function Chat() {
                               </span>
                             </div>
                           )}
-                          {msg.replyTo && (
+                          {msg.replyTo && !['resultado', 'recusou'].includes(msg.esquentar?.tipo ?? '') && (
                             <div className={cn(
                               'mb-1 rounded-lg border-l-2 px-2 py-1',
                               isMine ? 'border-primary-foreground/50 bg-black/15' : 'border-primary bg-foreground/5'
@@ -2601,6 +2644,15 @@ export default function Chat() {
                             );
                           })() : msg.provaReal === 'recusou' ? (
                             <p className="text-[14px] italic opacity-80">{isMine ? 'Você preferiu não enviar agora' : 'Preferiu não enviar a foto agora'}</p>
+                          ) : msg.esquentar ? (
+                            <CartaoEsquentar
+                              dados={msg.esquentar} texto={msg.content || ''} minha={isMine} eu={String(user?.id || '')}
+                              nome={activeConversation?.user?.name || 'A pessoa'} ocupado={enviandoEsquentar}
+                              respondida={messages.some((m) => m.replyTo?.id === msg.id && m.senderId === user?.id)}
+                              onResponder={() => podeConversar ? handleReplyToMessage(msg.id) : redirectToPlans()}
+                              onMarcar={() => podeConversar ? setPainelEsquentar({ cartaoId: msg.id }) : redirectToPlans()}
+                              onRecusar={() => void mandarEsquentar({ acao: 'recusar', cartaoId: msg.id })}
+                            />
                           ) : msg.presente ? (() => {
                             const p = PRESENTES_CHAT.find((x) => x.id === msg.presente);
                             if (!p) return null;
@@ -2873,6 +2925,8 @@ export default function Chat() {
                 <div id="chat-acoes" className={cn(
                   "order-first w-full items-center justify-around rounded-xl bg-muted/40 py-1 md:order-none md:flex md:w-auto md:shrink-0 md:bg-transparent md:py-0",
                   "max-md:[&_button[aria-label]]:h-auto max-md:[&_button[aria-label]]:min-h-11 max-md:[&_button[aria-label]]:w-auto max-md:[&_button[aria-label]]:flex-col max-md:[&_button[aria-label]]:gap-1 max-md:[&_button[aria-label]]:px-1",
+                  // Seis itens em celular estreito (com o "Esquentar"): aperta só o texto.
+                  mostrarEsquentar && "max-[374px]:[&_button[aria-label]]:px-0 max-[374px]:[&_button_span]:text-[10px] max-[374px]:[&_button_span]:tracking-tight",
                   acoesAbertas ? "flex" : "hidden"
                 )}>
                   <Button
@@ -2902,6 +2956,14 @@ export default function Chat() {
                     <ScanFace className="w-5 h-5" />
                     <span className="text-[11px] leading-none">É real?</span>
                   </Button>
+
+                  {mostrarEsquentar && (
+                    <Button variant="ghost" size="icon" className="h-11 w-9 rounded-xl md:hidden" aria-label="Esquentar a conversa"
+                      onClick={() => setPainelEsquentar({ cartaoId: null })}>
+                      <Flame className="w-5 h-5 text-orange-500" />
+                      <span className="text-[11px] leading-none">Esquentar</span>
+                    </Button>
+                  )}
 
                   {/* z-[70] nas janelas do chat: no celular a conversa fica numa camada fixa z-60
                       e o padrão (z-50) abria por trás — o 🎁 "não fazia nada". */}
@@ -3309,6 +3371,14 @@ export default function Chat() {
         </div>
       )}
 
+      {painelEsquentar && opcoesDaqui && (
+        <PainelEsquentar
+          opcoes={opcoesDaqui} nome={activeConversation?.user?.name || 'A pessoa'}
+          respondendo={!!painelEsquentar.cartaoId} enviando={enviandoEsquentar}
+          onFechar={() => setPainelEsquentar(null)}
+          onEnviar={(e) => void mandarEsquentar({ ...e, ...(painelEsquentar.cartaoId ? { cartaoId: painelEsquentar.cartaoId } : {}) })}
+        />
+      )}
       <ProvaRealCamera
         aberto={!!provaRespondendo}
         nomeDeQuemPediu={activeConversation?.user?.name || 'a pessoa'}

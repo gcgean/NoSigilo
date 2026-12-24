@@ -2022,6 +2022,57 @@ describe('nosigilo backend', () => {
     await request(ctx.app).post(rota).set(m).send({ acao: 'pedir' }).expect(200);
   });
 
+  it('esquentar: só com conversa engatada, um por vez, vontades em segredo e "agora não" segura', async () => {
+    const regA = await registerInvitedUser(ctx, sponsorToken, { name: 'EsqA', email: 'esqa@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
+    const regB = await registerInvitedUser(ctx, sponsorToken, { name: 'EsqB', email: 'esqb@example.com', password: 'senha123', gender: 'Homem' });
+    await grantPremium(ctx, regA.user.id as string);
+    await grantPremium(ctx, regB.user.id as string);
+    const a = { Authorization: `Bearer ${regA.token}` };
+    const b = { Authorization: `Bearer ${regB.token}` };
+    const modo = (v: string) => run(ctx.db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('chat_esquentar', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [v, new Date().toISOString()]);
+    await modo('todos');
+    const conversa = (await request(ctx.app).post('/api/conversations').set(a).send({ userId: regB.user.id }).expect(200)).body.id as string;
+    const rota = `/api/conversations/${conversa}/esquentar`;
+    const escrever = (quem: any, content: string, replyToMessageId?: string) => request(ctx.app).post(`/api/conversations/${conversa}/messages`).set(quem).send({ content, replyToMessageId }).expect(200);
+    const liberado = async (quem: any) => (await request(ctx.app).get(rota).set(quem).expect(200)).body.liberado;
+
+    await escrever(a, 'oi'); await escrever(b, 'oi, casal');
+    expect(await liberado(a)).toBe(false);
+    await request(ctx.app).post(rota).set(a).send({ acao: 'verdade', perguntaId: 'v1' }).expect(403);
+    await escrever(a, 'tudo bem?'); await escrever(b, 'tudo');
+    expect(await liberado(a)).toBe(true);
+
+    // Verdade: um por vez, até a pessoa escrever.
+    await request(ctx.app).post(rota).set(a).send({ acao: 'verdade', perguntaId: 'nao-existe' }).expect(400);
+    const v = (await request(ctx.app).post(rota).set(a).send({ acao: 'verdade', perguntaId: 'v1' }).expect(200)).body;
+    expect(v.esquentar).toEqual({ tipo: 'verdade' });
+    await request(ctx.app).post(rota).set(a).send({ acao: 'desafio', perguntaId: 'd1' }).expect(429);
+    await escrever(b, 'respondi', v.id);
+
+    // Vontades: o que foi marcado não vai para a outra pessoa; só o que combina.
+    await request(ctx.app).post(rota).set(a).send({ acao: 'vontades', vontades: [] }).expect(400);
+    const w = (await request(ctx.app).post(rota).set(a).send({ acao: 'vontades', vontades: ['ver_com_outro', 'troca'] }).expect(200)).body;
+    const doB = await request(ctx.app).get(`/api/conversations/${conversa}/messages`).set(b).expect(200);
+    expect(doB.body.find((x: any) => x.id === w.id).esquentar).toEqual({ tipo: 'vontades' });
+    expect(JSON.stringify(doB.body)).not.toContain('ver_com_outro');
+    expect(JSON.stringify(doB.body)).not.toContain('troca de casal');
+    await request(ctx.app).post(rota).set(a).send({ acao: 'responder', cartaoId: w.id, vontades: ['troca'] }).expect(404); // quem mandou não responde
+    const r = (await request(ctx.app).post(rota).set(b).send({ acao: 'responder', cartaoId: w.id, vontades: ['comer_esposa', 'quer_mulher'] }).expect(200)).body;
+    expect(r.esquentar.combinou).toHaveLength(1);
+    expect(r.esquentar.combinou[0][String(regA.user.id)].sobre).toContain('ver a esposa');
+    expect(JSON.stringify(r)).not.toContain('troca');
+    expect(JSON.stringify(r)).not.toContain('quer uma mulher');
+    await request(ctx.app).post(rota).set(b).send({ acao: 'responder', cartaoId: w.id, vontades: ['comer_esposa'] }).expect(409);
+
+    // "Agora não": quem chamou para de ver a opção; a outra pessoa continua podendo chamar.
+    const d = (await request(ctx.app).post(rota).set(a).send({ acao: 'desafio', perguntaId: 'd1' }).expect(200)).body;
+    await request(ctx.app).post(rota).set(b).send({ acao: 'recusar', cartaoId: d.id }).expect(200);
+    expect(await liberado(a)).toBe(false);
+    expect(await liberado(b)).toBe(true);
+    await modo('desligado');
+    expect(await liberado(b)).toBe(false);
+  });
+
   it('bloquear fora do interesse cede para curtida mutua e para quem foi chamado', async () => {
     const reg = async (name: string) => {
       const r = await registerInvitedUser(ctx, sponsorToken, {

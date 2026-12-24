@@ -62,6 +62,10 @@ export function limparVontades(valor: unknown, genero: string): string[] {
   return Array.isArray(valor) ? [...new Set(valor.map(String))].filter((id) => pode.has(id)).slice(0, MAX_VONTADES) : [];
 }
 
+/** Todos os pares que se completam: [o que A marcou, o que B marcou]. */
+export const combinacoes = (deA: string[], deB: string[]): [string, string][] =>
+  deA.flatMap((a) => deB.filter((b) => COMBINA.has(`${a}|${b}`)).map((b) => [a, b] as [string, string]));
+
 /** O que a outra pessoa quer e completa o que eu quero (texto para mostrar), ou null. */
 export function oQueCombina(minhas: string[], delas: string[]): string | null {
   for (const a of minhas) {
