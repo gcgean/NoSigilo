@@ -9,6 +9,7 @@ export type BadgeType =
   | 'connected'
   | 'quick_reply'
   | 'event_goer'
+  | 'encontro_real'
   | 'premium'
   | 'ambassador'
   | 'ambassador_gold'
@@ -24,6 +25,7 @@ const BADGE_META: Record<BadgeType, { emoji: string; label: string; color: strin
   veteran:          { emoji: '🏅', label: 'Veterano(a)',          color: 'bg-zinc-500/15 text-zinc-300 ring-zinc-500/30' },
   connected:        { emoji: '🤝', label: 'Bem Conectado(a)',     color: 'bg-teal-500/15 text-teal-400 ring-teal-500/30' },
   event_goer:       { emoji: '🎉', label: 'Participante de Evento', color: 'bg-fuchsia-500/15 text-fuchsia-400 ring-fuchsia-500/30' },
+  encontro_real:    { emoji: '🥂', label: 'Encontro Real',        color: 'bg-pink-500/15 text-pink-500 ring-pink-500/30' },
   premium:          { emoji: '👑', label: 'Premium',              color: 'bg-yellow-500/15 text-yellow-400 ring-yellow-500/30' },
   ambassador:       { emoji: '🌟', label: 'Embaixador(a)',        color: 'bg-primary/15 text-primary ring-primary/30' },
   ambassador_gold:  { emoji: '⭐', label: 'Embaixador(a) Gold',  color: 'bg-yellow-500/15 text-yellow-400 ring-yellow-500/30' },
@@ -33,7 +35,7 @@ const BADGE_META: Record<BadgeType, { emoji: string; label: string; color: strin
 
 // Priority order — most impressive first
 const BADGE_ORDER: BadgeType[] = [
-  'official_ambassador', 'verified', 'popular', 'active', 'premium', 'ambassador_elite',
+  'official_ambassador', 'verified', 'encontro_real', 'popular', 'active', 'premium', 'ambassador_elite',
   'ambassador_gold', 'ambassador', 'quick_reply', 'connected',
   'event_goer', 'photographer', 'veteran',
 ];

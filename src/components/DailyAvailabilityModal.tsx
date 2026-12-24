@@ -1,5 +1,7 @@
 import { outrasJanelasEsperam } from '@/utils/primeiroAcesso';
+import { planosNoMenu } from '@/utils/planos';
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Zap, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -16,6 +18,9 @@ const OPTIONS = [
   { value: 'online_only', emoji: '💬', label: 'Só online',           hint: 'Sem encontros',     color: 'border-sky-600/70 bg-sky-500/20 text-sky-800 dark:border-sky-500 dark:bg-sky-500/10 dark:text-sky-400' },
   { value: 'not_looking', emoji: '🔒', label: 'Não estou buscando',  hint: 'Oculto nos filtros',color: 'border-zinc-600/70 bg-zinc-500/20 text-zinc-800 dark:border-zinc-500 dark:bg-zinc-500/10 dark:text-zinc-400' },
 ] as const;
+
+/** De quinta a domingo, onde os "Planos do fim de semana" já chegaram, quem quer sair segue para eles. */
+const planosAbertos = () => planosNoMenu() && [0, 4, 5, 6].includes(new Date().getDay());
 
 function todayStr() {
   return new Date().toDateString();
@@ -37,6 +42,8 @@ function shouldShow(user: any): boolean {
 
 export default function DailyAvailabilityModal() {
   const { user, updateUser } = useAuth();
+  const navigate = useNavigate();
+  const levaAoPlano = (valor: string) => planosAbertos() && (valor === 'now' || valor === 'week');
   const [visible, setVisible] = useState(() => shouldShow(user));
   const [saving, setSaving] = useState(false);
   const painelRef = useRef<HTMLDivElement>(null);
@@ -114,6 +121,7 @@ export default function DailyAvailabilityModal() {
     } finally {
       setSaving(false);
       dismiss();
+      if (levaAoPlano(value)) navigate(value === 'now' ? '/planos?dia=hoje' : '/planos');
     }
   };
 
@@ -169,7 +177,7 @@ export default function DailyAvailabilityModal() {
                 <span className="text-xl leading-none">{opt.emoji}</span>
                 <div>
                   <p className="text-sm font-semibold">{opt.label}</p>
-                  <p className="text-[11px] opacity-80 dark:opacity-70">{opt.hint}</p>
+                  <p className="text-[11px] opacity-80 dark:opacity-70">{levaAoPlano(opt.value) ? (opt.value === 'now' && new Date().getDay() === 4 ? 'E veja quem quer sair no fim de semana' : 'Próximo passo: ver quem quer o mesmo') : opt.hint}</p>
                 </div>
               </button>
             ))}

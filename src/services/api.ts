@@ -1,3 +1,4 @@
+import { guardarLiberacao, type ComQuem, type Dia, type Encontro, type Lugar, type OQue, type Plano } from '@/utils/planos';
 import apiClient from '@/utils/apiClient';
 import { compressImageFile, ehFotoHeic, fotoLidaNaMemoria } from '@/utils/mediaCompression';
 import type { DadosDaFoto } from '@/utils/dadosDaFoto';
@@ -696,6 +697,27 @@ export const radarService = {
   },
 };
 
+// Planos do fim de semana (24/12/2026): só aparece quem combina dos dois lados.
+export type PerfilDoPlano = {
+  id: string; name: string; avatar: string | null; gender?: string | null; city?: string | null; distanceKm: number | null; isVerified?: boolean; isOnline?: boolean; badges?: string[];
+  emComum: { dias: Dia[]; oQue: OQue[] }; estaraEm?: string | null; conversationId?: string;
+};
+export type RespostaPlanos = {
+  liberado: boolean; aberto?: boolean; temLocal?: boolean; minhaCidade?: string | null; tipo?: ComQuem | null; dias?: Dia[]; datas?: Record<Dia, string>; plano?: Plano | null;
+  perfis?: PerfilDoPlano[]; toparam?: PerfilDoPlano[]; respondidos?: (PerfilDoPlano & { minhaResposta: 'topo' | 'passo' })[]; encontros?: (Encontro & { conversationId: string; nome: string })[];
+};
+export const planosService = {
+  ver: async () => {
+    const r = (await apiClient.get('/planos')).data as RespostaPlanos;
+    guardarLiberacao(!!r.liberado);
+    return r;
+  },
+  salvar: async (p: Plano) => (await apiClient.put('/planos', p)).data as { ok: boolean },
+  apagar: async () => (await apiClient.delete('/planos')).data as { ok: boolean },
+  responder: async (userId: string, resposta: 'topo' | 'passo') =>
+    (await apiClient.post('/planos/responder', { userId, resposta })).data as { combinou: boolean; conversationId?: string; nome?: string },
+};
+
 // Chat Service
 export type EsquentarOpcoes = {
   liberado: boolean;
@@ -778,6 +800,12 @@ export const chatService = {
     (await apiClient.get(`/conversations/${conversationId}/esquentar`)).data as EsquentarOpcoes,
   esquentar: async (conversationId: string, data: { acao: 'verdade' | 'desafio' | 'vontades' | 'responder' | 'recusar'; perguntaId?: string; vontades?: string[]; cartaoId?: string }) =>
     (await apiClient.post(`/conversations/${conversationId}/esquentar`, data)).data as any,
+
+  /** Convite de encontro dentro da conversa. */
+  encontros: async (conversationId: string) =>
+    (await apiClient.get(`/conversations/${conversationId}/encontros`)).data as { liberado: boolean; hoje: string; encontros: Encontro[] },
+  encontro: async (conversationId: string, data: { acao: 'propor' | 'sugerir' | 'aceitar' | 'recusar' | 'cancelar' | 'confirmar' | 'aconteceu'; encontroId?: string; dia?: string; hora?: string; lugar?: Lugar; sim?: boolean }) =>
+    (await apiClient.post(`/conversations/${conversationId}/encontros`, data)).data as { ok: boolean; ganhou?: boolean; mensagem?: any },
 
   markMessageAsViewed: async (messageId: string) => {
     const response = await apiClient.post(`/messages/${messageId}/view`);
@@ -1798,8 +1826,8 @@ export const promoterSupportService = {
 export const supportService = promoterSupportService;
 
 export const testimonialsService = {
-  create: async (profileUserId: string, content: string, mediaIds?: string[]) => {
-    const response = await apiClient.post('/testimonials', { profileUserId, content, ...(mediaIds?.length ? { mediaIds } : {}) });
+  create: async (profileUserId: string, content: string, mediaIds?: string[], encontroId?: string) => {
+    const response = await apiClient.post('/testimonials', { profileUserId, content, ...(mediaIds?.length ? { mediaIds } : {}), ...(encontroId ? { encontroId } : {}) });
     return response.data;
   },
   respond: async (testimonialId: string, accept: boolean) => {

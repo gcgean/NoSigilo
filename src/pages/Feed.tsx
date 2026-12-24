@@ -41,6 +41,7 @@ import MobileState from '@/components/MobileState';
 import FiltrosContos, { type CategoriaContagem, type LeituraContos, type OrdemContos } from '@/components/FiltrosContos';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
 import EventPromoCard from '@/components/EventPromoCard';
+import ConvitePlanos from '@/components/ConvitePlanos';
 import { getPushActivationState, enablePushNotifications } from '@/utils/pushNotifications';
 import { getUserProfileHref } from '@/utils/userProfileNavigation';
 import { formatProfileIdentityLine } from '@/utils/profileIdentity';
@@ -2027,7 +2028,10 @@ export default function Feed() {
         </div>
       ) : null}
       {user && !firstAccessPostMode && (
-        <EventPromoCard userId={user.id} />
+        <>
+          <ConvitePlanos userId={user.id} />
+          <EventPromoCard userId={user.id} />
+        </>
       )}
 
       <BannerSlot

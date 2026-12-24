@@ -8,7 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { ehAppInstalado, jaEngajou, registrarVisitaDoDia } from '@/utils/modoDeUso';
 import { appService } from '@/services/api';
 import { BannerSlot, FeedBannerQueueProvider } from '@/contexts/FeedBannerQueueContext';
-import { Home, Heart, MessageCircle, User, Bell, Search, Clapperboard, LogOut, Settings, Calendar, Shield, Star, Crown, Radio, Sparkles, UserPlus, Users, CheckCircle2, Circle, Camera, Send, PartyPopper, X, Gift, Moon, Sun, BadgeDollarSign, Coins, Plus, LifeBuoy, UsersRound, Smartphone, ChevronRight, Martini } from 'lucide-react';
+import { Home, Heart, MessageCircle, User, Bell, Search, Clapperboard, LogOut, Settings, Calendar, CalendarHeart, Shield, Star, Crown, Radio, Sparkles, UserPlus, Users, CheckCircle2, Circle, Camera, Send, PartyPopper, X, Gift, Moon, Sun, BadgeDollarSign, Coins, Plus, LifeBuoy, UsersRound, Smartphone, ChevronRight, Martini } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +40,7 @@ import { useSocket } from '@/contexts/SocketContext';
 import { resolveServerUrl, urlMiniatura } from '@/utils/serverUrl';
 import { ToastAction } from '@/components/ui/toast';
 import { getNotificationHref } from '@/utils/notificationNavigation';
+import { planosNoMenu } from '@/utils/planos';
 import BrandLogo from '@/components/BrandLogo';
 import PhotoGateOverlay from '@/components/PhotoGateOverlay';
 import ChamadaDaReserva from '@/components/ChamadaDaReserva';
@@ -78,6 +79,7 @@ const navItems = [
   { path: '/match', icon: Heart, label: 'Match' },
   { path: '/videos', icon: Clapperboard, label: 'Vídeos por tema', accentClass: 'text-fuchsia-500' },
   { path: '/radar', icon: Radio, label: 'Radar', accentClass: 'text-rose-500' },
+  { path: '/planos', icon: CalendarHeart, label: 'Encontros', accentClass: 'text-pink-500' },
   { path: '/casa', icon: Martini, label: 'A Casa 🔥', accentClass: 'text-fuchsia-500' },
   { path: '/events', icon: Calendar, label: 'Eventos', accentClass: 'text-amber-500' },
   { path: '/chat', icon: MessageCircle, label: 'Chat' },
@@ -979,6 +981,12 @@ export default function Layout() {
                   <Radio className="mr-2 h-4 w-4 text-rose-500" />
                   Radar
                 </DropdownMenuItem>
+                {planosNoMenu() && (
+                  <DropdownMenuItem onClick={() => navigate('/planos')}>
+                    <CalendarHeart className="mr-2 h-4 w-4 text-pink-500" />
+                    Encontros do fim de semana
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => navigate('/events')}>
                   <Calendar className="mr-2 h-4 w-4 text-amber-500" />
                   Eventos
@@ -1032,7 +1040,7 @@ export default function Layout() {
       <div className="flex flex-1 min-h-0">
         <aside className="hidden md:flex w-64 border-r glass flex-col p-4 sticky top-16 h-[calc(100dvh-4rem)] overflow-y-auto">
           <nav className="flex-1 space-y-1">
-            {navItems.map((item) => {
+            {navItems.filter((item) => item.path !== '/planos' || planosNoMenu()).map((item) => {
               const isActive = location.pathname === item.path;
               return (
                 <NavLink

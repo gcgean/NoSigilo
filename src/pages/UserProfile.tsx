@@ -54,7 +54,7 @@ import BandeiraPortugal from '@/components/BandeiraPortugal';
 import TextoComLinks from '@/components/TextoComLinks';
 
 type Photo = { id: string; url: string; isPrivate: boolean; isMain: boolean; createdAt?: string };
-type Testimonial = { id: string; content: string; status: string; createdAt: string; media?: Array<{ id: string; url: string; mimeType: string }>; author: { id: string; name: string; avatar?: string | null; gender?: string | null; city?: string | null; state?: string | null } };
+type Testimonial = { encontroReal?: boolean; id: string; content: string; status: string; createdAt: string; media?: Array<{ id: string; url: string; mimeType: string }>; author: { id: string; name: string; avatar?: string | null; gender?: string | null; city?: string | null; state?: string | null } };
 type PhotoComment = { id: string; content: string; createdAt: string; user?: { id?: string; name?: string; avatar?: string | null } };
 const FULLSCREEN_VIDEO_SWIPE_THRESHOLD_PX = 36;
 const FULLSCREEN_VIDEO_SWIPE_VERTICAL_DOMINANCE = 1.15;
@@ -2083,6 +2083,7 @@ export default function UserProfile() {
                             </span>
                           </div>
                           {/* Text */}
+                          {t.encontroReal && <span className="mt-1 inline-flex rounded-full bg-pink-500/15 px-2 py-0.5 text-xs font-semibold text-pink-500">🥂 Encontro real</span>}
                           <p className="mt-1.5 text-sm leading-6 whitespace-pre-wrap">{t.content}</p>
                         </div>
                       </div>

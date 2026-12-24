@@ -45,7 +45,7 @@ import { mensagemDeFalhaDoGps, pegarPosicaoDoAparelho } from '@/utils/posicaoDoA
 type Photo = { id: string; url: string; isPrivate: boolean; isMain: boolean; createdAt?: string; broken?: boolean };
 type NotificationItem = { id: string; type: string; title: string; description?: string | null; isRead: boolean; createdAt: string; data?: any };
 type ProfileVisitItem = { id: string; createdAt: string; visitsCount?: number; visitor: { id: string; name: string; avatar?: string | null } };
-type Testimonial = { id: string; content: string; status: string; createdAt: string; media?: Array<{ id: string; url: string; mimeType: string }>; author: { id: string; name: string; avatar?: string | null; gender?: string | null; city?: string | null; state?: string | null } };
+type Testimonial = { encontroReal?: boolean; id: string; content: string; status: string; createdAt: string; media?: Array<{ id: string; url: string; mimeType: string }>; author: { id: string; name: string; avatar?: string | null; gender?: string | null; city?: string | null; state?: string | null } };
 type PrivatePhotoAccessItem = {
   id: string;
   status: 'pending' | 'approved' | 'denied';
@@ -2097,6 +2097,7 @@ export default function Profile() {
                     {formatProfileIdentityLine(t.author) ? (
                       <div className="mb-2 text-xs text-muted-foreground">{formatProfileIdentityLine(t.author)}<BandeiraPortugal state={t.author?.state} /></div>
                     ) : null}
+                    {t.encontroReal && <span className="inline-flex rounded-full bg-pink-500/15 px-2 py-0.5 text-xs font-semibold text-pink-500">🥂 Encontro real</span>}
                     <div className="whitespace-pre-wrap break-words text-sm">{t.content}</div>
                   {(t.media ?? []).filter((m) => m.mimeType.startsWith('image/')).length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -2141,6 +2142,7 @@ export default function Profile() {
                   {formatProfileIdentityLine(t.author) ? (
                     <div className="text-xs text-muted-foreground">{formatProfileIdentityLine(t.author)}<BandeiraPortugal state={t.author?.state} /></div>
                   ) : null}
+                  {t.encontroReal && <span className="inline-flex rounded-full bg-pink-500/15 px-2 py-0.5 text-xs font-semibold text-pink-500">🥂 Encontro real</span>}
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{t.content}</p>
                   {(t.media ?? []).filter((m) => m.mimeType.startsWith('image/')).length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2">

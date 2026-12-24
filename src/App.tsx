@@ -57,6 +57,7 @@ const InviteLanding = lazy(() => import("./pages/InviteLanding"));
 const Feed = lazy(() => import("./pages/Feed"));
 const Match = lazy(() => import("./pages/Match"));
 const Radar = lazy(() => import("./pages/Radar"));
+const Planos = lazy(() => import("./pages/Planos"));
 const Casa = lazy(() => import("./pages/Casa"));
 const ACasaPublica = lazy(() => import("./pages/ACasaPublica"));
 const EventoPublico = lazy(() => import("./pages/EventoPublico"));
@@ -150,6 +151,7 @@ const App = () => (
                       <Route path="/feed" element={<Feed />} />
                       <Route path="/match" element={<Match />} />
                       <Route path="/radar" element={<Radar />} />
+                      <Route path="/planos" element={<Planos />} />
                       <Route path="/casa" element={<Casa />} />
                       <Route path="/stories" element={<Stories />} />
                       <Route path="/profile" element={<Profile />} />

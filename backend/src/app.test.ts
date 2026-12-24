@@ -8,7 +8,8 @@ import { createHmac } from 'node:crypto';
 import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
 import { criarLinkDeEntrada } from './entradaPorLink.js';
-import { createApp, runVoltaPremium, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
+import { avisosDosEncontros } from './planosFdsRotas.js';
+import { createApp, runVoltaPremium, runConvitePlanos, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
 import { calcularPermanencia, escolherFotoDaCabine, inicioDaNoitePortugal, noiteDePortugal, noiteDoHorario, ordenarParaResponder, pessoasDoMapa, quemFoiMarcado } from './casa.js';
 import type { DbHandle } from './db.js';
 
@@ -2024,6 +2025,129 @@ describe('nosigilo backend', () => {
     await request(ctx.app).post(rota).set(m).send({ acao: 'pedir' }).expect(200);
   });
 
+  it('planos do fim de semana: só quem combina, "topamos" em segredo, convite, lembrete e selo', async () => {
+    let hora = new Date('2026-12-24T15:00:00.000Z'); // quinta, 12h em Brasília
+    ctx.app.set('relogioDosPlanos', () => hora);
+    const nova = async (name: string, gender: string, lat: number) => {
+      const r = await registerInvitedUser(ctx, sponsorToken, { name, email: `${name.toLowerCase()}@example.com`, password: 'senha123', gender });
+      await run(ctx.db, "UPDATE users SET lat = ?, lon = -38.5, city = 'Fortaleza', state = 'CE' WHERE id = ?", [lat, r.user.id]);
+      return { id: r.user.id as string, h: { Authorization: `Bearer ${r.token}` } };
+    };
+    const casal = await nova('PlanoCasal', 'Casal (Ele/Ela)', -3.70);
+    const outroCasal = await nova('PlanoOutro', 'Casal (Ele/Ela)', -3.85);
+    const homem = await nova('PlanoHomem', 'Homem', -3.80);
+    await grantPremium(ctx, casal.id); await grantPremium(ctx, outroCasal.id);
+    const ver = async (q: any) => (await request(ctx.app).get('/api/planos').set(q.h).expect(200)).body;
+    const plano = { dias: ['sexta', 'sabado'], comQuem: ['casal'], oQue: ['conhecer', 'intimo'], raioKm: 50 };
+    const marcar = (q: any, p: any, st = 200) => request(ctx.app).put('/api/planos').set(q.h).send({ ...plano, ...p }).expect(st);
+    const responder = (q: any, userId: string, resposta: string, st = 200) => request(ctx.app).post('/api/planos/responder').set(q.h).send({ userId, resposta }).expect(st);
+
+    // Desligado por padrão; liberado por estado.
+    expect((await ver(casal)).liberado).toBe(false);
+    await marcar(casal, {}, 403);
+    await run(ctx.db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('planos_fds', 'UF:SP,CE', ?)", [hora.toISOString()]);
+
+    await marcar(casal, { dias: [] }, 400);
+    await marcar(casal, {});
+    await marcar(outroCasal, { dias: ['sabado', 'domingo'], oQue: ['conhecer', 'casa'] });
+    await marcar(homem, { comQuem: ['casal'], dias: ['sabado'] });
+    // Quem já tinha plano é avisado uma vez de que apareceu alguém; quem não combina, não.
+    await new Promise((r) => setTimeout(r, 300));
+    const avisosNovos = async (id: string) => Number(((await queryOne(ctx.db, "SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND title LIKE 'Tem gente nova para o seu fim%'", [id])) as any).c);
+    expect(await avisosNovos(casal.id)).toBe(1);
+    await marcar(outroCasal, { dias: ['sabado', 'domingo'], oQue: ['conhecer', 'casa'] });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await avisosNovos(casal.id)).toBe(1); expect(await avisosNovos(homem.id)).toBe(0);
+    // O homem não vê quem não marcou homem, e ninguém o vê.
+    expect((await ver(homem)).perfis).toHaveLength(0);
+    let v = await ver(casal);
+    expect(v.perfis.map((p: any) => p.id)).toEqual([outroCasal.id]);
+    expect(v.perfis[0].emComum).toEqual({ dias: ['sabado'], oQue: ['conhecer'] });
+    await responder(homem, casal.id, 'topo', 404);
+
+    // Em segredo: quem recebeu não descobre nada até topar também.
+    expect((await responder(casal, outroCasal.id, 'topo')).body).toEqual({ combinou: false });
+    v = await ver(casal);
+    expect(v.perfis).toHaveLength(0); expect(v.respondidos.map((p: any) => [p.id, p.minhaResposta])).toEqual([[outroCasal.id, 'topo']]);
+    const antes = await ver(outroCasal);
+    expect(antes.respondidos).toHaveLength(0);
+    expect(antes.perfis).toHaveLength(1); expect(antes.toparam).toHaveLength(0);
+    expect(JSON.stringify(antes)).not.toMatch(/"topo"/);
+    const deu = (await responder(outroCasal, casal.id, 'topo')).body;
+    expect(deu.combinou).toBe(true);
+    v = await ver(casal);
+    expect(v.perfis).toHaveLength(0); expect(v.toparam[0].conversationId).toBe(deu.conversationId);
+    const msgs = async (q: any) => (await request(ctx.app).get(`/api/conversations/${deu.conversationId}/messages`).set(q.h).expect(200)).body as any[];
+    await responder(casal, outroCasal.id, 'topo');
+    expect((await msgs(casal)).filter((m) => m.encontro?.tipo === 'combinou')).toHaveLength(1);
+
+    // Convite: recebe, sugere outro, aceita.
+    const rota = `/api/conversations/${deu.conversationId}/encontros`;
+    const agir = (q: any, corpo: any, st = 200) => request(ctx.app).post(rota).set(q.h).send(corpo).expect(st);
+    const lista = async (q: any) => (await request(ctx.app).get(rota).set(q.h).expect(200)).body;
+    await request(ctx.app).get(rota).set(homem.h).expect(404);
+    expect((await lista(casal)).liberado).toBe(true);
+    await agir(casal, { acao: 'propor', dia: '2026-12-20', hora: '21:00', lugar: 'bar' }, 400);
+    await agir(casal, { acao: 'propor', dia: '2026-12-26', hora: '21:00', lugar: 'bar' });
+    await agir(casal, { acao: 'propor', dia: '2026-12-27', hora: '21:00', lugar: 'bar' }, 409);
+    const c1 = (await lista(outroCasal)).encontros[0];
+    expect(c1).toMatchObject({ criei: false, status: 'proposto', quando: 'sábado, 26/12, às 21h' });
+    await agir(casal, { acao: 'aceitar', encontroId: c1.id }, 409); // quem mandou não aceita
+    await agir(outroCasal, { acao: 'sugerir', encontroId: c1.id, dia: '2026-12-26', hora: '22:30', lugar: 'bar' });
+    const [velho, c2] = (await lista(casal)).encontros;
+    expect(velho.status).toBe('trocado'); expect(c2.quando).toBe('sábado, 26/12, às 22h30');
+    await agir(casal, { acao: 'aceitar', encontroId: c2.id });
+    await agir(casal, { acao: 'confirmar', encontroId: c2.id }, 409); // só no dia
+
+    // No dia: lembrete para os dois, uma vez.
+    const avisos: any[] = []; const avisar = async (a: any) => { avisos.push(a); };
+    hora = new Date('2026-12-26T14:00:00.000Z');
+    await avisosDosEncontros(ctx.db, avisar, hora); await avisosDosEncontros(ctx.db, avisar, hora);
+    expect(avisos).toHaveLength(2); expect(avisos[0].body).toContain('22h30'); expect(avisos[0].title).not.toContain('Plano');
+    await agir(casal, { acao: 'confirmar', encontroId: c2.id });
+    expect((await lista(outroCasal)).encontros[1]).toMatchObject({ outroConfirmou: true, euConfirmei: false, ehHoje: true });
+
+    // No dia seguinte: pergunta particular; o selo só vem com os dois "sim".
+    hora = new Date('2026-12-27T15:00:00.000Z');
+    await avisosDosEncontros(ctx.db, avisar, hora); expect(avisos).toHaveLength(4);
+    expect((await ver(casal)).encontros[0]).toMatchObject({ perguntar: true });
+    const depor = (q: any, para: string, st = 200) => request(ctx.app).post('/api/testimonials').set(q.h).send({ profileUserId: para, content: 'Respeito do começo ao fim.', encontroId: c2.id }).expect(st);
+    await depor(casal, outroCasal.id, 404); // só depois de dizer que aconteceu
+    expect((await agir(casal, { acao: 'aconteceu', encontroId: c2.id, sim: true })).body.ganhou).toBe(false);
+    expect((await lista(casal)).encontros[1].podeDepor).toBe(true);
+    await depor(casal, homem.id, 404);
+    await depor(casal, outroCasal.id);
+    await depor(casal, outroCasal.id, 409);
+    expect((await lista(casal)).encontros[1].podeDepor).toBe(false);
+    const depoimentos = async () => (await request(ctx.app).get(`/api/users/${outroCasal.id}/testimonials`).set(outroCasal.h).expect(200)).body;
+    expect((await depoimentos())[0]).toMatchObject({ status: 'pending', encontroReal: false });
+    expect((await lista(outroCasal)).encontros[1]).toMatchObject({ perguntar: true, real: false });
+    expect((await agir(outroCasal, { acao: 'aconteceu', encontroId: c2.id, sim: true })).body.ganhou).toBe(true);
+    await agir(outroCasal, { acao: 'aconteceu', encontroId: c2.id, sim: true }, 409);
+    expect((await depoimentos())[0].encontroReal).toBe(true);
+    expect((await request(ctx.app).get(`/api/users/${casal.id}`).set(outroCasal.h).expect(200)).body.badges).toContain('encontro_real');
+
+    // Viagem: quem é de longe marca Fortaleza e combina com quem é de lá, dos dois lados.
+    hora = new Date('2026-12-24T15:00:00.000Z');
+    await run(ctx.db, "INSERT INTO cities (name, name_norm, state, lat, lon) VALUES ('Fortaleza', 'fortaleza', 'CE', -3.73, -38.52)");
+    const viajante = await nova('PlanoViaja', 'Casal (Ele/Ela)', -23.5);
+    await run(ctx.db, "UPDATE users SET lon = -46.6, city = 'São Paulo' WHERE id = ?", [viajante.id]);
+    await marcar(viajante, {});
+    expect((await ver(viajante)).perfis).toHaveLength(0);
+    await marcar(viajante, { cidade: 'Cidade Que Nao Existe', uf: 'CE' }, 400);
+    await marcar(viajante, { cidade: 'Fortaleza', uf: 'CE' });
+    const daViagem = await ver(viajante);
+    expect(daViagem.plano.cidade).toBe('Fortaleza');
+    expect(daViagem.perfis.map((p: any) => p.id).sort()).toEqual([casal.id, outroCasal.id].sort());
+    expect((await ver(casal)).perfis.find((p: any) => p.id === viajante.id)).toMatchObject({ estaraEm: 'Fortaleza', city: 'São Paulo' });
+
+    // Na segunda fecha.
+    hora = new Date('2026-12-28T15:00:00.000Z');
+    expect((await ver(casal)).aberto).toBe(false);
+    await marcar(casal, {}, 409);
+    ctx.app.set('relogioDosPlanos', undefined);
+  });
+
   it('esquentar: só com conversa engatada, um por vez, vontades em segredo e "agora não" segura', async () => {
     const regA = await registerInvitedUser(ctx, sponsorToken, { name: 'EsqA', email: 'esqa@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     const regB = await registerInvitedUser(ctx, sponsorToken, { name: 'EsqB', email: 'esqb@example.com', password: 'senha123', gender: 'Homem' });
@@ -3458,6 +3582,38 @@ describe('nosigilo backend', () => {
       await usar(antes).expect(400);
       await run(ctx.db, `UPDATE users SET ${campo} = 0 WHERE id = ?`, [id]);
     }
+  });
+
+  it('convite dos planos: so com aprovacao, so estado liberado, sem repetir e sem somar com o do premium', async () => {
+    const agora = Date.parse('2026-12-25T15:00:00.000Z'); // sexta, 12h em Brasília
+    const dia = (n: number) => new Date(agora + n * 86_400_000).toISOString();
+    const criar = async (nome: string, gender: string, uf: string, visto: number, extra = '') => {
+      const r = (await request(ctx.app).post('/api/auth/register')
+        .send({ name: nome, email: `${nome}@example.com`, password: 'senha123', gender, birthDate: '1990-01-01', city: 'Fortaleza', state: uf })).body;
+      await run(ctx.db, `UPDATE users SET is_premium = 0, last_seen_at = ?, state = ?${extra} WHERE id = ?`, [dia(visto), uf, r.user.id]);
+    };
+    await criar('convCasal', 'Casal (Ele/Ela)', 'CE', -10);
+    await criar('convOutroEstado', 'Casal (Ele/Ela)', 'AC', -10);
+    await criar('convAtivo', 'Casal (Ele/Ela)', 'CE', -1);
+    await criar('convSemEmail', 'Homem', 'CE', -10, ', notify_email = 0');
+    await criar('convPremium', 'Homem', 'CE', -10, `, is_premium = 1, hub_license_end_at = '${dia(20)}'`);
+    const por = (k: string, v: string) => run(ctx.db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [k, v, dia(0)]);
+    const env = { FRONTEND_ORIGIN: 'https://nosigilo.net', JWT_SECRET: 'test-secret', RESEND_API_KEY: 'x', RESEND_FROM_EMAIL: 'a@b.c', APP_NAME: 'NoSigilo Test' } as any;
+    const envios: any[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_u: any, o: any) => { envios.push(JSON.parse(o.body)); return new Response('{}', { status: 200 }); }) as any;
+    try {
+      await por('planos_fds', 'UF:CE'); await por('volta_premium', 'enviar@2026-12-26T14:00:00.000Z');
+      expect(await runConvitePlanos(ctx.db, env, agora)).toBe(0); // sem aprovação
+      await por('planos_convite', `enviar@${dia(0)}`);
+      expect(await runConvitePlanos(ctx.db, env, agora + 11 * 3_600_000)).toBe(0); // 23h: espera
+      expect(await runConvitePlanos(ctx.db, env, agora)).toBe(1);
+      await por('planos_convite', `enviar@${dia(0)}`);
+      expect(await runConvitePlanos(ctx.db, env, agora)).toBe(0);
+    } finally { globalThis.fetch = original; await por('planos_fds', 'desligado'); await por('volta_premium', ''); await run(ctx.db, "UPDATE users SET is_premium = 0 WHERE name = 'convPremium'"); }
+    expect(envios[0].to).toEqual(['convcasal@example.com']);
+    expect(envios[0].subject).toBe('📅 convCasal, querem sair neste fim de semana?');
+    expect(envios[0].html).toContain('/entrar#t=');
   });
 
   it('volta premium: so sai com aprovacao, para quem sumiu de 7 a 30 dias, uma vez', async () => {

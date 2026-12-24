@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useState, useRef, useCallback, Fragment, Suspense, lazy } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { textoDistancia } from '@/utils/distancia';
-import { ArrowDown, Flame, ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
+import { ArrowDown, CalendarHeart, Flame, ArrowLeft, Ban, BellOff, Check, CheckCheck, ChevronRight, Copy, Crown, Eye, EyeOff, Heart, HeartHandshake, Image, Lock, Mail, MessageCircle, MoreVertical, Phone, Pin, Plus, Radio, Reply, ScanFace, Search, Send, Smile, Star, Trash2, User, Users, Video, WifiOff, X, Zap } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -17,6 +17,9 @@ import { authService, chatService, groupsService, regiaoService, profileService,
 import SemTokensDialog from '@/components/SemTokensDialog';
 import ProvaRealCamera from '@/components/ProvaRealCamera';
 import { CartaoEsquentar, PainelEsquentar, type EsquentarDaMensagem } from '@/components/Esquentar';
+import { CartaoCombinou, CartaoEncontro, PainelEncontro } from '@/components/Encontro';
+import DepoimentoDoEncontro from '@/components/DepoimentoDoEncontro';
+import type { Encontro, EncontroDaMensagem } from '@/utils/planos';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -254,6 +257,8 @@ type Message = {
   provaReal?: 'pedido' | 'foto' | 'recusou' | null;
   /** "Esquentar": verdade, desafio, vontades em segredo e as respostas. */
   esquentar?: EsquentarDaMensagem | null;
+  /** "Os dois toparam o plano" ou convite de encontro. */
+  encontro?: EncontroDaMensagem | null;
 };
 
 // Presentes do chat: mesma lista de PRESENTES_CHAT no backend.
@@ -458,6 +463,45 @@ export default function Chat() {
       toast({ title: 'Não deu para enviar', description: e?.response?.data?.message || 'Tente de novo em instantes.', variant: 'destructive' });
     } finally {
       setEnviandoEsquentar(false);
+    }
+  };
+  // 📅 Convite de encontro (24/12/2026). O cartão mostra a situação atual, então os
+  // convites vêm separados das mensagens e são relidos quando algo muda.
+  const [encontros, setEncontros] = useState<{ conversa: string; liberado: boolean; hoje: string; encontros: Encontro[] } | null>(null);
+  const [painelEncontro, setPainelEncontro] = useState<{ sugerindo: string | null } | null>(null);
+  const [enviandoEncontro, setEnviandoEncontro] = useState(false);
+  const [deporSobre, setDeporSobre] = useState<Encontro | null>(null);
+  const temCartaoDeEncontro = messages.some((m) => m.encontro);
+  const carregarEncontros = useCallback(async (conversa: string) => {
+    try { const r = await chatService.encontros(conversa); setEncontros({ ...r, conversa }); } catch { /* o cartão mostra só o texto */ }
+  }, []);
+  useEffect(() => { setPainelEncontro(null); setDeporSobre(null); }, [selectedChat]);
+  useEffect(() => {
+    if (selectedChat && (conversaEngatou || temCartaoDeEncontro)) void carregarEncontros(selectedChat);
+  }, [selectedChat, conversaEngatou, temCartaoDeEncontro, carregarEncontros]);
+  useEffect(() => {
+    const mudou = (p: { conversationId: string }) => { if (p?.conversationId === selectedChat) void carregarEncontros(p.conversationId); };
+    on('encontro.atualizado', mudou);
+    return () => off('encontro.atualizado', mudou);
+  }, [on, off, selectedChat, carregarEncontros]);
+  const encontrosDaqui = encontros?.conversa === selectedChat ? encontros : null;
+  const encontroAberto = !!encontrosDaqui?.encontros.some((e) => !e.passou && (e.status === 'proposto' || e.status === 'aceito'));
+  const diasDoPlano = messages.flatMap((m) => (m.encontro?.tipo === 'combinou' ? Object.values(m.encontro.datas) : [])) as string[];
+  const agirNoEncontro = async (dados: Parameters<typeof chatService.encontro>[1]) => {
+    if (!selectedChat || enviandoEncontro) return;
+    setEnviandoEncontro(true);
+    try {
+      const r = await chatService.encontro(selectedChat, dados);
+      if (r.mensagem) juntarMensagem(r.mensagem);
+      setPainelEncontro(null);
+      setAcoesAbertas(false);
+      if (dados.acao === 'aconteceu' && dados.sim) setDeporSobre(encontros?.encontros.find((x) => x.id === dados.encontroId) ?? null);
+      if (dados.acao === 'aconteceu') toast({ title: r.ganhou ? '🥂 Você ganhou o selo Encontro real!' : 'Resposta guardada em segredo' });
+    } catch (e: any) {
+      toast({ title: 'Não deu certo', description: e?.response?.data?.message || 'Tente de novo em instantes.', variant: 'destructive' });
+    } finally {
+      await carregarEncontros(selectedChat);
+      setEnviandoEncontro(false);
     }
   };
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null);
@@ -1390,6 +1434,7 @@ export default function Chat() {
   // automaticamente 3s depois da última tecla — sem precisar de blur explícito.
   const recebeuNestaConversa = messages.some((m) => m.senderId !== user?.id && !String(m.id).startsWith('temp-'));
   const podeConversar = premiumAccess || (ehCasal && recebeuNestaConversa);
+  const mostrarMarcar = podeConversar && !!encontrosDaqui?.liberado && !encontroAberto;
   const mostrarEsquentar = podeConversar && conversaEngatou && !!opcoesDaqui?.liberado && !recusouEsquentar;
 
   const notifyTyping = useCallback(() => {
@@ -2169,6 +2214,12 @@ export default function Chat() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" collisionPadding={8} className="z-[70]">
                   {/* No computador as ações ficam sempre à vista; aqui não enche a barra. */}
+                  {mostrarMarcar && !isMobileViewport && (
+                    <DropdownMenuItem onClick={() => setPainelEncontro({ sugerindo: null })}>
+                      <CalendarHeart className="w-4 h-4 mr-2 text-pink-500" />
+                      Marcar encontro
+                    </DropdownMenuItem>
+                  )}
                   {mostrarEsquentar && !isMobileViewport && (
                     <DropdownMenuItem onClick={() => setPainelEsquentar({ cartaoId: null })}>
                       <Flame className="w-4 h-4 mr-2 text-orange-500" />
@@ -2644,7 +2695,18 @@ export default function Chat() {
                             );
                           })() : msg.provaReal === 'recusou' ? (
                             <p className="text-[14px] italic opacity-80">{isMine ? 'Você preferiu não enviar agora' : 'Preferiu não enviar a foto agora'}</p>
-                          ) : msg.esquentar ? (
+                          ) : msg.encontro?.tipo === 'combinou' ? (
+                            <CartaoCombinou dados={msg.encontro} texto={msg.content || ''} minha={isMine} podeMarcar={mostrarMarcar || !podeConversar}
+                              onMarcar={() => podeConversar ? setPainelEncontro({ sugerindo: null }) : redirectToPlans()} />
+                          ) : msg.encontro ? (() => {
+                            const e = encontrosDaqui?.encontros.find((x) => x.mensagemId === msg.id) ?? null;
+                            return (
+                              <CartaoEncontro encontro={e} texto={msg.content || ''} minha={isMine} nome={activeConversation?.user?.name || 'a pessoa'} ocupado={enviandoEncontro}
+                                onAgir={(acao, sim) => { if (!e) return; if (!podeConversar && acao !== 'aconteceu') { redirectToPlans(); return; } void agirNoEncontro({ acao, encontroId: e.id, sim }); }}
+                                onDepor={() => setDeporSobre(e)}
+                                onSugerir={() => e && (podeConversar ? setPainelEncontro({ sugerindo: e.id }) : redirectToPlans())} />
+                            );
+                          })() : msg.esquentar ? (
                             <CartaoEsquentar
                               dados={msg.esquentar} texto={msg.content || ''} minha={isMine} eu={String(user?.id || '')}
                               nome={activeConversation?.user?.name || 'A pessoa'} ocupado={enviandoEsquentar}
@@ -2927,7 +2989,9 @@ export default function Chat() {
                   "max-md:[&_button[aria-label]]:h-auto max-md:[&_button[aria-label]]:min-h-11 max-md:[&_button[aria-label]]:w-auto max-md:[&_button[aria-label]]:flex-col max-md:[&_button[aria-label]]:gap-1 max-md:[&_button[aria-label]]:px-1",
                   // Seis itens em celular estreito (com o "Esquentar"): aperta só o texto.
                   mostrarEsquentar && "max-[374px]:[&_button[aria-label]]:px-0 max-[374px]:[&_button_span]:text-[10px] max-[374px]:[&_button_span]:tracking-tight",
-                  acoesAbertas ? "flex" : "hidden"
+                  // Sete itens: duas linhas no celular.
+                  mostrarEsquentar && mostrarMarcar && "max-md:grid-cols-4 max-md:justify-items-center max-md:gap-y-1",
+                  acoesAbertas ? (mostrarEsquentar && mostrarMarcar ? "max-md:grid" : "flex") : "hidden"
                 )}>
                   <Button
                     variant="ghost"
@@ -2962,6 +3026,14 @@ export default function Chat() {
                       onClick={() => setPainelEsquentar({ cartaoId: null })}>
                       <Flame className="w-5 h-5 text-orange-500" />
                       <span className="text-[11px] leading-none">Esquentar</span>
+                    </Button>
+                  )}
+
+                  {mostrarMarcar && (
+                    <Button variant="ghost" size="icon" className="h-11 w-9 rounded-xl md:hidden" aria-label="Marcar encontro"
+                      onClick={() => setPainelEncontro({ sugerindo: null })}>
+                      <CalendarHeart className="w-5 h-5 text-pink-500" />
+                      <span className="text-[11px] leading-none">Marcar</span>
                     </Button>
                   )}
 
@@ -3371,6 +3443,17 @@ export default function Chat() {
         </div>
       )}
 
+      {deporSobre && (
+        <DepoimentoDoEncontro encontroId={deporSobre.id} outroId={deporSobre.outroId} nome={activeConversation?.user?.name || 'a pessoa'}
+          onFechar={() => { setDeporSobre(null); if (selectedChat) void carregarEncontros(selectedChat); }} />
+      )}
+      {painelEncontro && encontrosDaqui && (
+        <PainelEncontro
+          nome={activeConversation?.user?.name || 'a pessoa'} hoje={encontrosDaqui.hoje} preferidas={diasDoPlano}
+          sugerindo={!!painelEncontro.sugerindo} enviando={enviandoEncontro} onFechar={() => setPainelEncontro(null)}
+          onEnviar={(c) => void agirNoEncontro(painelEncontro.sugerindo ? { acao: 'sugerir', encontroId: painelEncontro.sugerindo, ...c } : { acao: 'propor', ...c })}
+        />
+      )}
       {painelEsquentar && opcoesDaqui && (
         <PainelEsquentar
           opcoes={opcoesDaqui} nome={activeConversation?.user?.name || 'A pessoa'}

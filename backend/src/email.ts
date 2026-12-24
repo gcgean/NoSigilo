@@ -1572,6 +1572,41 @@ export async function sendPerfilBombandoEmail(
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, siteUrl));
 }
 
+// ─── Convite dos "Planos do fim de semana" para quem sumiu (24/12/2026) ──────
+export function montarConvitePlanosEmail(payload: { userName: string; casal: boolean; perto: number; entrar: string }) {
+  const primeiro = (payload.userName || 'você').split(' ')[0] || 'você';
+  const nome = escapeHtml(primeiro);
+  const { casal, perto } = payload;
+  const pergunta = casal ? 'querem sair neste fim de semana?' : 'quer sair neste fim de semana?';
+  const passos = casal
+    ? ['📅 Marquem o dia, onde vão estar e com quem querem sair', '👀 Vejam só quem quer o mesmo, na sua cidade ou na sua viagem', '🤫 Toquem em "Topamos". A pessoa só fica sabendo se topar também']
+    : ['📅 Marque o dia, onde vai estar e com quem quer sair', '👀 Veja só quem quer o mesmo, na sua cidade ou na sua viagem', '🤫 Toque em "Topo". A pessoa só fica sabendo se topar também'];
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#1a0f14;font-family:Arial,sans-serif;">
+<div style="max-width:580px;margin:0 auto;padding:24px 16px;">
+  <div style="background:#25141b;border-radius:20px;border:1px solid #4a2230;padding:36px 24px;text-align:center;">
+    <div style="font-size:44px;margin-bottom:8px;">📅</div>
+    <h1 style="margin:0 0 12px;font-size:24px;font-weight:800;color:#ffffff;">${nome}, ${pergunta}</h1>
+    <p style="font-size:16px;line-height:1.6;color:#e8d3db;margin:0 0 18px;">Agora dá para marcar encontro pelo NoSigilo, sem precisar procurar no chat.</p>
+    ${passos.map((l) => `<div style="padding:12px 14px;border-radius:12px;background:#341a24;margin:0 0 8px;font-size:15px;line-height:1.45;color:#ffe3ec;text-align:left;">${l}</div>`).join('')}
+    ${perto >= 5 ? `<p style="font-size:15px;line-height:1.5;color:#e8d3db;margin:18px 0 0;"><b style="color:#ffffff;">${perto} perfis</b> do tipo que ${casal ? 'vocês curtem' : 'você curte'} entraram no site nesta semana, a até 50 km de ${casal ? 'vocês' : 'você'}.</p>` : ''}
+    <div style="margin:24px 0 0;">
+      <a href="${payload.entrar}" style="display:inline-block;background:linear-gradient(135deg,#e83e68,#c0264a);color:white;font-size:17px;font-weight:800;padding:17px 32px;border-radius:14px;text-decoration:none;">Entrar com um toque</a>
+    </div>
+    ${AVISO_ENTRAR}
+    <p style="font-size:12px;color:#9a6b7a;margin:22px 0 0;">🔒 Discreto e só entre maiores de 18.</p>
+  </div>
+</div>
+</body></html>`.trim();
+  return { assunto: `📅 ${primeiro}, ${pergunta}`, html };
+}
+export async function sendConvitePlanosEmail(
+  options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
+  payload: Parameters<typeof montarConvitePlanosEmail>[0] & { to: string }
+) {
+  const { assunto, html } = montarConvitePlanosEmail(payload);
+  return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '')));
+}
+
 // ─── Premium ativo e sumido há 7 a 30 dias (envio único, 23/12/2026) ─────────
 export function montarVoltaPremiumEmail(payload: { userName: string; fimMs: number; visitas: number; curtidas: number; mensagens: number; entrar: string }) {
   const nome = escapeHtml((payload.userName || 'você').split(' ')[0] || 'você');

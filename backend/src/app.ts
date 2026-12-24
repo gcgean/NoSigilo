@@ -38,11 +38,13 @@ import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo,
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendConvitePlanosEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
 import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
+import { combinouParaTela, planosLiberados } from './planosFds.js';
+import { avisosDosEncontros, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import {
   cancelHubSubscription,
@@ -2416,6 +2418,9 @@ async function conversaLiberadaEntre(db: DbHandle, fromUserId: string, toUserId:
   if (storyInitiative) return true;
   const casaInitiative = await queryOne(db, "SELECT 1 FROM casa_eventos WHERE user_id = ? AND outro_id = ? AND tipo = 'contato_iniciado' LIMIT 1", [toUserId, fromUserId]);
   if (casaInitiative) return true;
+  // Os dois toparam o mesmo plano de fim de semana.
+  const par = await queryOne(db, 'SELECT 1 FROM planos_pares WHERE (user_a_id = ? AND user_b_id = ?) OR (user_a_id = ? AND user_b_id = ?) LIMIT 1', [fromUserId, toUserId, toUserId, fromUserId]);
+  if (par) return true;
   const match = await queryOne(
     db,
     `SELECT 1 AS x
@@ -2838,6 +2843,9 @@ function computeBadges(row: any): string[] {
   if (Number(row.events_count || 0) >= BADGE_THRESHOLDS.event_goer.events) {
     badges.push('event_goer');
   }
+
+  // 🤝 Encontro real — marcou pelo chat e os dois confirmaram que aconteceu
+  if (Number(row.encontros_reais || 0) > 0) badges.push('encontro_real');
 
   // 💬 Responde rápido — respondeu de verdade (ver atualizarRespondeRapido)
   if (row.id && respondeRapido.has(String(row.id))) {
@@ -3382,7 +3390,7 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
          AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'
          AND ${ehDomingo ? 'u.last_seen_at IS NOT NULL AND u.last_seen_at < ? AND u.last_seen_at >= ?' : '(u.last_seen_at IS NULL OR u.last_seen_at < ?)'}
          AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
-         AND NOT EXISTS (SELECT 1 FROM reengagement_emails vp WHERE vp.user_id = u.id AND vp.campaign = 'volta_premium' AND vp.sent_at >= ?)
+         AND NOT EXISTS (SELECT 1 FROM reengagement_emails vp WHERE vp.user_id = u.id AND vp.campaign IN ('volta_premium', 'planos_convite') AND vp.sent_at >= ?)
          AND ${filtroEnvios}`,
       ehDomingo ? [ha7d, ha30d, ha7d, ha13d] : [ha7d, ha7d, ha48h]
     )) as any[];
@@ -3543,6 +3551,63 @@ export async function runVoltaPremium(db: DbHandle, env: Env, agora = Date.now()
     console.log(`[volta-premium] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
   } finally {
     voltaPremiumRodando = false;
+  }
+  return enviados;
+}
+
+// ─── Envio único: "Planos do fim de semana" para quem sumiu há 7 a 30 dias ───
+// Só com system_settings.planos_convite = 'enviar@<data ISO>' (o dono aprova antes),
+// de quinta a sábado, entre 9h e 21h de Brasília, e só nos estados já liberados.
+let convitePlanosRodando = false;
+export async function runConvitePlanos(db: DbHandle, env: Env, agora = Date.now()): Promise<number> {
+  if (convitePlanosRodando || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return 0;
+  const br = new Date(agora - 3 * 3_600_000);
+  if (br.getUTCHours() < 9 || br.getUTCHours() >= 21 || ![4, 5, 6].includes(br.getUTCDay())) return 0;
+  const marcado = String((await getSystemSetting(db, 'planos_convite')) || '').match(/^enviar@(.+)$/);
+  if (!marcado || !(Date.parse(marcado[1]) <= agora)) return 0;
+  convitePlanosRodando = true;
+  let enviados = 0; let erros = 0; let errosSeguidos = 0;
+  try {
+    await setSystemSetting(db, 'planos_convite', 'enviando');
+    const liberacao = await getSystemSetting(db, 'planos_fds');
+    // Quem ainda vai receber o e-mail do premium não recebe dois na mesma semana.
+    const premiumPendente = String((await getSystemSetting(db, 'volta_premium')) || '').startsWith('enviar@');
+    const ha = (dias: number) => new Date(agora - dias * 86_400_000).toISOString();
+    const visivel = `u.deleted_at IS NULL AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL) AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'`;
+    const pessoas = ((await queryAll(db,
+      `SELECT u.id, u.name, u.email, u.gender, u.state, u.lat, u.lon, u.looking_for_json, u.is_premium, u.hub_license_end_at FROM users u
+        WHERE u.email IS NOT NULL AND u.email != '' AND u.email NOT LIKE '%@nosigilo.internal' AND ${visivel}
+          AND u.last_seen_at < ? AND u.last_seen_at >= ?
+          AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
+          AND NOT EXISTS (SELECT 1 FROM reengagement_emails re WHERE re.user_id = u.id AND re.status = 'sent' AND (re.sent_at >= ? OR re.campaign = 'planos_convite'))
+        ORDER BY u.last_seen_at DESC`, [ha(7), ha(30), ha(2)])) as any[])
+      .filter((u) => planosLiberados(liberacao, u.state))
+      .filter((u) => !(premiumPendente && Number(u.is_premium) === 1 && Date.parse(String(u.hub_license_end_at || '')) > agora + 2 * 86_400_000));
+    const ativos = (await queryAll(db, `SELECT u.gender, u.lat, u.lon FROM users u WHERE ${visivel} AND u.lat IS NOT NULL AND u.lon IS NOT NULL AND u.last_seen_at >= ?`, [ha(7)])) as any[];
+    const siteUrl = env.FRONTEND_ORIGIN || 'https://nosigilo.net';
+    for (const u of pessoas) {
+      if (errosSeguidos >= 5) break; // cota do Resend acabou ou serviço fora
+      const entrar = await criarLinkDeEntrada(db, { userId: String(u.id), campanha: 'planos_convite', siteUrl, caminho: '/planos' });
+      if (!entrar) continue;
+      const procura = (safeJsonParse(u.looking_for_json) as string[] | null) ?? [];
+      const perto = u.lat == null || u.lon == null ? 0 : ativos.filter((a) => Math.abs(Number(a.lat) - Number(u.lat)) < 0.6 && matchesLookingFor(procura, a.gender)
+        && haversineKm({ lat: Number(u.lat), lon: Number(u.lon) }, { lat: Number(a.lat), lon: Number(a.lon) }) <= 50).length;
+      let erro: string | null = null;
+      try {
+        await sendConvitePlanosEmail({ apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl },
+          { to: String(u.email), userName: String(u.name || 'você'), casal: ehCasal(u.gender), perto, entrar });
+        enviados++; errosSeguidos = 0;
+      } catch (e: any) { erro = String(e?.message ?? e); erros++; errosSeguidos++; }
+      await run(db, 'INSERT INTO reengagement_emails (id, user_id, sent_at, status, error_message, campaign) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), String(u.id), new Date(agora).toISOString(), erro ? 'error' : 'sent', erro, 'planos_convite']);
+      if (!erro) await avisarBotaoNoEmail(db, env, String(u.id), `${primeiroNome(u.name)}, ${ehCasal(u.gender) ? 'querem' : 'quer'} sair neste fim de semana?`);
+      await new Promise((r) => setTimeout(r, 120)); // respeita o limite do Resend
+    }
+    await setSystemSetting(db, 'planos_convite', 'enviada');
+    await db.persist();
+    console.log(`[planos-convite] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
+  } finally {
+    convitePlanosRodando = false;
   }
   return enviados;
 }
@@ -3770,6 +3835,12 @@ export function startNovosNaRegiaoScheduler(db: DbHandle, env: Env) {
   console.log('[novos-na-regiao] agendador ativo (todo dia 19h30 BRT)');
 }
 
+/** Aviso dos "Planos do fim de semana": sino e push (mensagem de chat vai só por push). */
+const avisoDePlano = (db: DbHandle, env: Env, io?: () => SocketIOServer | undefined) => async (a: { userId: string; title: string; body: string; url: string; tag: string; soPush?: boolean }) => {
+  if (!a.soPush) await createNotification({ db, io: io?.() }, { userId: a.userId, type: 'plano.aviso', title: a.title, description: a.body, dataJson: { url: a.url } });
+  await sendPushToUser({ db, env }, { userId: a.userId, payload: { title: a.title, body: a.body, url: a.url, tag: a.tag } });
+};
+
 export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
   const check = () => {
     const now = new Date(Date.now() - 3 * 60 * 60 * 1000); // horário de Brasília (UTC-3)
@@ -3781,6 +3852,8 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
       void runWeekendEngagementBlast(db, env);
     }
     void runVoltaPremium(db, env).catch((err) => console.error('[volta-premium] fatal', err));
+    void runConvitePlanos(db, env).catch((err) => console.error('[planos-convite] fatal', err));
+    void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)
@@ -4665,6 +4738,11 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     await apagar('DELETE FROM private_photo_access_requests WHERE owner_user_id = ? OR requester_user_id = ?', uu);
     await apagar('DELETE FROM blocks WHERE blocker_user_id = ? OR blocked_user_id = ?', uu);
     await apagar('DELETE FROM event_attendees WHERE user_id = ?', u);
+    await apagar('DELETE FROM planos_fds WHERE user_id = ?', u);
+    await apagar('DELETE FROM planos_respostas WHERE user_id = ? OR alvo_id = ?', uu);
+    await apagar('DELETE FROM planos_pares WHERE user_a_id = ? OR user_b_id = ?', uu);
+    await apagar('DELETE FROM encontros WHERE criado_por = ? OR outro_id = ?', uu);
+    await apagar('UPDATE users SET encontros_reais = 0 WHERE id = ?', u);
     await apagar('DELETE FROM event_group_members WHERE user_id = ?', u);
     await apagar('DELETE FROM event_group_message_views WHERE user_id = ?', u);
 
@@ -14675,6 +14753,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       db,
       `
       SELECT t.id, t.content, t.status, t.created_at, t.updated_at,
+        (SELECT MAX(e.contado_em) FROM encontros e WHERE e.id = t.encontro_id) as encontro_real,
         u.id as author_id, u.name as author_name, u.avatar as author_avatar,
         u.gender as author_gender, u.city as author_city, u.state as author_state
       FROM testimonials t
@@ -14714,6 +14793,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         createdAt: r.created_at,
         updatedAt: r.updated_at,
         media: mediaByTestimonialId.get(String(r.id)) ?? [],
+        // Só quando os dois confirmaram: a marca não revela a resposta de um lado só.
+        encontroReal: !!r.encontro_real,
         author: {
           id: r.author_id,
           name: r.author_name,
@@ -17556,7 +17637,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       db,
       `
       SELECT m.id, m.conversation_id, m.sender_id, m.content, m.media_id, m.is_view_once, m.is_viewed, m.is_delivered, m.created_at, m.is_read,
-             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente, m.prova_real, m.esquentar, m.esquentar_json,
+             m.deleted_for_all, m.deleted_by_ids, m.story_id, m.reaction, m.reply_to_message_id, m.via_radar, m.presente, m.prova_real, m.esquentar, m.esquentar_json, m.encontro, m.encontro_json,
              med.filename as media_filename, med.mime_type as media_mime_type,
              smed.filename as story_media_filename, smed.mime_type as story_media_mime_type,
              s.text as story_text, s.background as story_background,
@@ -17585,7 +17666,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           id: m.id,
           conversationId: m.conversation_id,
           senderId: m.sender_id,
-          content: deletedForMe ? null : (canViewReceived || m.sender_id === viewerId || m.presente ? m.content : null),
+          content: deletedForMe ? null : (canViewReceived || m.sender_id === viewerId || m.presente || m.encontro === 'combinou' ? m.content : null),
           mediaId: deletedForMe ? null : (m.is_view_once && m.is_viewed ? null : m.media_id),
           mediaUrl: deletedForMe ? null : (m.is_view_once && m.is_viewed ? null : (m.media_filename ? `/uploads/${m.media_filename}` : null)),
           mediaMimeType: deletedForMe ? null : (m.is_view_once && m.is_viewed ? null : m.media_mime_type),
@@ -17594,11 +17675,13 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           provaReal: deletedForMe || !m.prova_real ? null : String(m.prova_real),
           // Mesma trava do texto: sem acesso para ler, não vê a brincadeira.
           esquentar: deletedForMe || !(canViewReceived || m.sender_id === viewerId) ? null : esquentarParaTela(m.esquentar, m.esquentar_json),
+          // "Os dois toparam" é dos dois: aparece mesmo sem assinatura. O convite segue a trava do texto.
+          encontro: deletedForMe || !(canViewReceived || m.sender_id === viewerId || m.encontro === 'combinou') ? null : combinouParaTela(m.encontro, m.encontro_json),
           isViewOnce: !!m.is_view_once,
           isViewed: !!m.is_viewed,
           isDelivered: !!m.is_delivered,
           viaRadar: !!m.via_radar,
-          isLocked: !deletedForMe && !canViewReceived && m.sender_id !== viewerId && !m.presente,
+          isLocked: !deletedForMe && !canViewReceived && m.sender_id !== viewerId && !m.presente && m.encontro !== 'combinou',
           replyStory: deletedForMe || !m.story_id ? null : {
             id: String(m.story_id),
             mediaUrl: m.story_media_filename ? `/uploads/${m.story_media_filename}` : null,
@@ -18781,6 +18864,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       profileUserId: z.string().min(1),
       content: z.string().min(10).max(1000),
       mediaIds: z.array(z.string()).max(5).optional(),
+      encontroId: z.string().max(100).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -18797,12 +18881,23 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       return;
     }
     if (await bloqueioEntre(db, req.auth!.userId, parsed.data.profileUserId)) { res.status(403).json({ error: 'blocked', message: 'Não é possível interagir com este perfil.' }); return; }
+    // Depoimento de um encontro marcado pelo chat: só de quem disse que aconteceu, um por encontro.
+    const encontroId = parsed.data.encontroId ?? null;
+    if (encontroId) {
+      const enc = await queryOne(db,
+        `SELECT 1 AS x FROM encontros WHERE id = ? AND ((criado_por = ? AND outro_id = ? AND aconteceu_criador = 1) OR (outro_id = ? AND criado_por = ? AND aconteceu_outro = 1))`,
+        [encontroId, req.auth!.userId, parsed.data.profileUserId, req.auth!.userId, parsed.data.profileUserId]);
+      if (!enc) { res.status(404).json({ error: 'encontro_invalido', message: 'Esse encontro não foi encontrado.' }); return; }
+      if (await queryOne(db, 'SELECT 1 AS x FROM testimonials WHERE encontro_id = ? AND author_user_id = ? LIMIT 1', [encontroId, req.auth!.userId])) {
+        res.status(409).json({ error: 'ja_enviado', message: 'Você já escreveu sobre esse encontro.' }); return;
+      }
+    }
     const id = randomUUID();
     const now = nowIso();
     await run(
       db,
-      'INSERT INTO testimonials (id, profile_user_id, author_user_id, content, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [id, parsed.data.profileUserId, req.auth!.userId, parsed.data.content, 'pending', now, now]
+      'INSERT INTO testimonials (id, profile_user_id, author_user_id, content, status, created_at, updated_at, encontro_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, parsed.data.profileUserId, req.auth!.userId, parsed.data.content, 'pending', now, now, encontroId]
     );
     if (parsed.data.mediaIds && parsed.data.mediaIds.length > 0) {
       for (let i = 0; i < parsed.data.mediaIds.length; i++) {
@@ -27274,6 +27369,23 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   };
   if (process.env.VITEST !== 'true') setInterval(() => void avisarRenovacoes().catch((err) => console.error('[avisos-renovacao]', err)), 10 * 60 * 1000);
   app.set('avisarRenovacoes', avisarRenovacoes);
+
+  // Planos do fim de semana e convite de encontro (planosFds.ts).
+  registrarPlanos(app, {
+    db,
+    auth: requireAuth(env, db),
+    distanciaKm: haversineKm,
+    arredondarKm: roundDistanceKm,
+    perfilPublico: (linha, online) => rowToPublicUser(linha, online),
+    premium: (userId) => userHasPremiumAccess(db, userId),
+    casalPodeResponder: (userId, conversationId) => casalPodeResponder(db, userId, conversationId),
+    podeMandar: (de, para) => canSendMessage({ db }, { fromUserId: de, toUserId: para }),
+    motivoBloqueio: (de, para) => motivoMensagemBloqueada(db, de, para),
+    garantirConversa: (a, b) => ensureConversationBetweenUsers(db, a, b),
+    avisar: avisoDePlano(db, env, () => app.get('io') as SocketIOServer | undefined),
+    acharCidade: (cidade, uf) => findCityCoordinates(db, cidade, uf),
+    contaOficial: () => contaOficialId,
+  }, () => (app.get('relogioDosPlanos') as (() => Date) | undefined)?.() ?? new Date());
 
   // A Casa: boate virtual de sexta e sábado (casa.ts).
   registrarCasa(app, {
