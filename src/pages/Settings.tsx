@@ -1526,8 +1526,8 @@ export default function Settings() {
                     { value: 'now',         label: 'Disponível hoje',     emoji: '⚡', hint: 'Badge verde · expira em 24h' },
                     { value: 'week',        label: 'Esta semana',         emoji: '📅', hint: 'Badge laranja · expira em 7 dias' },
                     { value: 'month',       label: 'Este mês',            emoji: '🗓️', hint: 'Badge roxo · expira em 30 dias' },
-                    { value: 'online_only', label: 'Só online',           emoji: '💬', hint: 'Disponível apenas online / sexting' },
-                    { value: 'not_looking', label: 'Não estou buscando',  emoji: '🔒', hint: 'Sinaliza que não quer encontros agora' },
+                    { value: 'online_only', label: 'Só online',           emoji: '💬', hint: 'Apenas online / sexting · vale 30 dias' },
+                    { value: 'not_looking', label: 'Não estou buscando',  emoji: '🔒', hint: 'Não quer encontros agora · vale 30 dias' },
                   ] as const).map((opt) => (
                     <label key={opt.value} className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${profile.availabilityStatus === opt.value ? 'border-primary bg-primary/8' : 'border-border hover:border-primary/30'}`}>
                       <input

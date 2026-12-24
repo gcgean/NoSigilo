@@ -2060,6 +2060,10 @@ describe('nosigilo backend', () => {
     expect(await avisosNovos(casal.id)).toBe(1); expect(await avisosNovos(homem.id)).toBe(0);
     // O homem não vê quem não marcou homem, e ninguém o vê.
     expect((await ver(homem)).perfis).toHaveLength(0);
+    // "Só online" vale 30 dias (antes nunca vencia).
+    await request(ctx.app).put('/api/profile').set(homem.h).send({ availabilityStatus: 'online_only' }).expect(200);
+    const vence = ((await queryOne(ctx.db, 'SELECT availability_until AS v FROM users WHERE id = ?', [homem.id])) as any).v;
+    expect(Math.round((Date.parse(vence) - Date.now()) / 86_400_000)).toBe(30);
     let v = await ver(casal);
     expect(v.perfis.map((p: any) => p.id)).toEqual([outroCasal.id]);
     expect(v.perfis[0].emComum).toEqual({ dias: ['sabado'], oQue: ['conhecer'] });

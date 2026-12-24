@@ -13234,14 +13234,14 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const status = data.availabilityStatus ?? null;
       setParts.push('availability_status = ?');
       values.push(status);
-      // Set expiry: 'now' → 24h, 'week' → 7 days, 'month' → 30 days, 'online_only'/'not_looking' → no expiry, null → clear
+      // Set expiry: 'now' → 24h, 'week' → 7 days, 'month'/'online_only'/'not_looking' → 30 days, null → clear
       const expiry = status === 'now'
         ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
         : status === 'week'
           ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-          : status === 'month'
+          : status // 'month', 'online_only' e 'not_looking': depois de 30 dias a pergunta volta
             ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-            : null; // 'online_only', 'not_looking', null → no expiry / clear
+            : null;
       setParts.push('availability_until = ?');
       values.push(expiry);
     }
