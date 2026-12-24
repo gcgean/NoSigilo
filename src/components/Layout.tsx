@@ -41,6 +41,7 @@ import { resolveServerUrl, urlMiniatura } from '@/utils/serverUrl';
 import { ToastAction } from '@/components/ui/toast';
 import { getNotificationHref } from '@/utils/notificationNavigation';
 import { planosNoMenu } from '@/utils/planos';
+import { telaDePagamento } from '@/utils/telaDePagamento';
 import BrandLogo from '@/components/BrandLogo';
 import PhotoGateOverlay from '@/components/PhotoGateOverlay';
 import ChamadaDaReserva from '@/components/ChamadaDaReserva';
@@ -374,6 +375,8 @@ export default function Layout() {
     return localStorage.getItem(INTERESTS_NUDGE_DISMISS_KEY) === today;
   });
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
+  // Quem está pagando não é interrompido por nenhuma janela (regra do dono, 24/12/2026).
+  const pagando = telaDePagamento(location.pathname) || showSubscribeModal;
   // Funil: as telas que a conta nova sem assinatura visita (o servidor descarta
   // as de contas com mais de 72 h).
   const semAssinatura = !!user && String(user.hubAccessStatus || '').toLowerCase() !== 'licensed';
@@ -809,9 +812,13 @@ export default function Layout() {
   return (
     <div className="min-h-[100svh] bg-background flex flex-col">
       <ViewportDebug /> {/* TEMPORÁRIO: só com ?debugvp=1 na URL */}
-      <LancamentoDaCasa /> {/* convite diário para a próxima noite d'A Casa */}
-      <CasaAoVivoConvite /> {/* com a Casa aberta: "está ao vivo, quer entrar?" 1x por noite */}
-      <FirstAccessTutorial />
+      {!pagando && (
+        <>
+          <LancamentoDaCasa /> {/* convite diário para a próxima noite d'A Casa */}
+          <CasaAoVivoConvite /> {/* com a Casa aberta: "está ao vivo, quer entrar?" 1x por noite */}
+          <FirstAccessTutorial />
+        </>
+      )}
       {/* Header */}
       {!isMobileReelsMaximized && (
       <header
@@ -1557,12 +1564,11 @@ export default function Layout() {
               <Outlet />
             </Suspense>
             <PhotoGateOverlay pathname={location.pathname} />
-            <ChamadaDaReserva casaAberta={casaAberta} pathname={location.pathname} />
-            <AvaliacaoAoSairDaCasa pathname={location.pathname} />
+            {!pagando && <ChamadaDaReserva casaAberta={casaAberta} pathname={location.pathname} />}
+            {!pagando && <AvaliacaoAoSairDaCasa pathname={location.pathname} />}
             {/* Admin fica de fora: precisa de print e DevTools para corrigir contas. */}
             {!user?.isAdmin && <ScreenGuard />}
-            <RadarNightPrompt />
-            <NotaDoApp />
+            {!pagando && <><RadarNightPrompt /><NotaDoApp /></>}
             <SubscribeModal open={showSubscribeModal} onClose={() => setShowSubscribeModal(false)} />
             <OfertaPixAposCartao />
             <SupportChatDialog open={supportOpen} onClose={() => setSupportOpen(false)} />
@@ -1598,15 +1604,13 @@ export default function Layout() {
       </div>
 
       {/* N'A Casa ninguém é interrompido: as perguntas do dia esperam a pessoa sair de lá. */}
-      {!/^\/casa(\/|$)/.test(location.pathname) && (
+      {!pagando && !/^\/casa(\/|$)/.test(location.pathname) && (
         <>
           <WeekendAdventureModal />
           <DailyAvailabilityModal />
         </>
       )}
-      <OnboardingModal />
-      <CityRequiredModal />
-      <PrimeirosPassos />
+      {!pagando && <><OnboardingModal /><CityRequiredModal /><PrimeirosPassos /></>}
       <nav ref={menuBaixoRef} data-menu-baixo data-compacto={menuCompacto ? '' : undefined} className={cn(
         // fixed (e não sticky): o sticky depende da altura do container bater
         // com a área visível, e no iOS essa altura muda sozinha conforme a barra

@@ -16,7 +16,7 @@ import { hasPremiumAccess } from '@/utils/premium';
 import { cn } from '@/lib/utils';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { dataCurta, situacaoDoAcesso } from '@/utils/situacaoDoAcesso';
-import { metodoPadrao } from '@/utils/metodoPadrao';
+import EscolhaDoPagamento, { type MetodoDePagamento } from '@/components/EscolhaDoPagamento';
 
 type Plan = {
   id: string;
@@ -92,6 +92,7 @@ export default function Subscriptions() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const pixCardRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -110,12 +111,11 @@ export default function Subscriptions() {
   // Billing form (inline, no dialog)
   const [billingLegalName, setBillingLegalName] = useState('');
   const [billingDocument, setBillingDocument] = useState('');
-  // Cartão é o padrão (recorrência, decisão de 02/08/2026). ?metodo=pix vem da
-  // tela de volta do pagamento quando o cartão não passou: abre já no Pix.
-  const metodoInicial: 'PIX' | 'CREDIT_CARD' =
-    new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : metodoPadrao(user as any);
-  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
-  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(metodoInicial);
+  // Ninguém vem marcado: a pessoa escolhe (24/12/2026). ?metodo=pix é de quem já
+  // tocou em "Pagar com Pix" num aviso ou depois de o cartão não passar.
+  const [billingMethod, setBillingMethod] = useState<MetodoDePagamento | null>(
+    () => (new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : null));
+  const [checkoutBillingType, setCheckoutBillingType] = useState<MetodoDePagamento>('PIX');
   // Boleto é o único que exige documento em qualquer gateway (é do título
   // bancário). O resto depende da rota, que o servidor informa.
   const [metodosComDocumento, setMetodosComDocumento] = useState<Array<'PIX' | 'CREDIT_CARD' | 'BOLETO'>>(['BOLETO']);
@@ -276,26 +276,26 @@ export default function Subscriptions() {
   // tudo, Mercado Pago no PIX, boleto sempre). Hoje o PIX sai pela LivePix e o
   // cartão pela Stripe, que não coletam documento — pedir ali só barrava quem
   // não tem CPF, ou seja, toda a América Latina fora do Brasil.
-  const documentoObrigatorio = metodosComDocumento.includes(billingMethod);
-  const nomeObrigatorio = metodosComNome.includes(billingMethod);
+  const documentoObrigatorio = !!billingMethod && metodosComDocumento.includes(billingMethod);
+  const nomeObrigatorio = !!billingMethod && metodosComNome.includes(billingMethod);
 
-  const handleCheckout = async () => {
-    if (!selectedPlanId) return;
-    if (nomeObrigatorio && !billingLegalName.trim()) {
+  const handleCheckout = async (metodo: MetodoDePagamento | null = billingMethod) => {
+    if (!selectedPlanId || !metodo || isCheckingOut) return;
+    if (metodosComNome.includes(metodo) && !billingLegalName.trim()) {
       toast({ title: 'Preencha seu nome completo', variant: 'destructive' });
       return;
     }
-    if (documentoObrigatorio && !billingDocument.trim()) {
+    if (metodosComDocumento.includes(metodo) && !billingDocument.trim()) {
       toast({ title: 'Esta forma de pagamento exige CPF ou CNPJ', variant: 'destructive' });
       return;
     }
     setIsCheckingOut(true);
-    registrarFunil('cobranca_pediu', billingMethod);
+    registrarFunil('cobranca_pediu', metodo);
     setCheckoutResult(null);
-    setCheckoutBillingType(billingMethod);
+    setCheckoutBillingType(metodo);
     preCheckoutLicenseRef.current = user?.hubLicenseEndAt ?? null;
     try {
-      const result = await subscriptionsService.checkout(selectedPlanId, billingMethod, {
+      const result = await subscriptionsService.checkout(selectedPlanId, metodo, {
         // Sem nome digitado, o servidor usa o do perfil.
         billingLegalName: billingLegalName.trim() || undefined,
         // Vazio vira ausente: o backend só sobrescreve o documento salvo quando
@@ -303,12 +303,12 @@ export default function Subscriptions() {
         billingDocument: billingDocument.trim() || undefined,
         billingPersonType: 'PF',
       });
-      if (result?.checkout) { setCheckoutResult(result.checkout); registrarFunil('cobranca_gerou', billingMethod); }
+      if (result?.checkout) { setCheckoutResult(result.checkout); registrarFunil('cobranca_gerou', metodo); }
       // Cartão: vai direto para a página segura do Stripe, na mesma aba (o
       // Stripe devolve em /bem-vindo). Antes parava numa caixa com "Pagar
       // agora" que abria outra aba — bloqueada no app instalado e no navegador
       // do Instagram, a pessoa ficava sem onde digitar o cartão (suporte, 03/11/2026).
-      const urlDoCartao = billingMethod === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
+      const urlDoCartao = metodo === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
       if (urlDoCartao) {
         toast({ title: 'Abrindo a página segura do cartão…', description: 'Digite os dados do cartão lá para ativar a assinatura.' });
         registrarFunil('cartao_abriu');
@@ -318,25 +318,38 @@ export default function Subscriptions() {
       }
       const me = await authService.getMe();
       updateUser(me);
-      const messages: Record<typeof billingMethod, string> = {
+      const messages: Record<MetodoDePagamento, string> = {
         PIX: 'PIX gerado! Escaneie o QR Code ou copie o código.',
         CREDIT_CARD: 'Clique em "Pagar agora" para cadastrar o cartão e ativar a recorrência.',
         BOLETO: 'Boleto gerado! Abra o link para visualizar e pagar.',
       };
-      toast({ title: 'Cobrança gerada!', description: messages[billingMethod] });
+      toast({ title: 'Cobrança gerada!', description: messages[metodo] });
     } catch (error: any) {
-      registrarFunil('cobranca_erro', `${billingMethod}:${String(error?.response?.data?.error || 'falha')}`);
+      registrarFunil('cobranca_erro', `${metodo}:${String(error?.response?.data?.error || 'falha')}`);
       if (error?.response?.data?.error === 'subscriptions_disabled') updateUser({ subscriptionsEnabled: false });
-      const titles: Record<typeof billingMethod, string> = {
+      const titles: Record<MetodoDePagamento, string> = {
         PIX: 'Falha ao gerar PIX',
         CREDIT_CARD: 'Falha ao iniciar assinatura no cartão',
         BOLETO: 'Falha ao gerar boleto',
       };
-      toast({ title: titles[billingMethod], description: getCheckoutErrorMessage(error), variant: 'destructive' });
+      toast({ title: titles[metodo], description: getCheckoutErrorMessage(error), variant: 'destructive' });
     } finally {
       setIsCheckingOut(false);
     }
   };
+
+  /** Escolheu a forma: se não falta nada, já abre o pagamento; senão mostra o que preencher. */
+  const escolherMetodo = (metodo: MetodoDePagamento) => {
+    setBillingMethod(metodo);
+    registrarFunil('metodo_escolheu', metodo);
+    const falta = (metodosComNome.includes(metodo) && !billingLegalName.trim()) || (metodosComDocumento.includes(metodo) && !billingDocument.trim());
+    // Com mais de um plano, a pessoa confere o plano antes de cobrar.
+    if (falta || !selectedPlanId || plans.filter((p) => p.price > 0).length !== 1) return;
+    void handleCheckout(metodo);
+  };
+  /** Tocar no preço leva à escolha entre Pix e cartão. */
+  const pagarPeloPreco = () =>
+    (checkoutResult ? pixCardRef : formRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const copyPix = async () => {
     registrarFunil('pix_copiou', 'pagina');
@@ -424,39 +437,42 @@ export default function Subscriptions() {
 
       {/* Destaque de preço — "custa somente R$ 9,90" */}
       {!isLoading && subscriptionsEnabled === true && (
-        <div className="rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-5 py-4 text-center">
+        <button type="button" onClick={pagarPeloPreco} className="block w-full rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-5 py-4 text-center transition-transform active:scale-[0.98]">
           {ehLancamento ? (
             <span className="mb-1.5 inline-block rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
               Desconto de {economiaPercent}%
             </span>
           ) : null}
 
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Acesso completo por apenas
-          </p>
+          </span>
 
-          <p className="mt-0.5 text-4xl font-extrabold text-foreground">
+          <span className="block mt-0.5 text-4xl font-extrabold text-foreground">
             R$ {headlinePriceLabel}
             <span className="text-base font-medium text-muted-foreground">/mês</span>
-          </p>
+          </span>
           {euroDoDestaque ? (
-            <p className="text-sm font-semibold text-muted-foreground">
+            <span className="block text-sm font-semibold text-muted-foreground">
               ≈ €{euroDoDestaque.toFixed(2).replace('.', ',')} por mês · cobrado em reais no cartão
-            </p>
+            </span>
           ) : null}
 
           {ehLancamento ? (
-            <p className="mt-1.5 text-sm font-semibold text-foreground">
+            <span className="block mt-1.5 text-sm font-semibold text-foreground">
               O valor vai passar a{' '}
               <span className="text-muted-foreground line-through">R$ {precoFuturoLabel}</span>
               {' '}— aproveite enquanto está com desconto.
-            </p>
+            </span>
           ) : null}
 
-          <p className="mt-1 text-sm font-medium text-brand-pink">
+          <span className="block mt-1 text-sm font-medium text-brand-pink">
             Dá R$ {porDiaLabel} por dia — cancele quando quiser, sem fidelidade.
-          </p>
-        </div>
+          </span>
+          <span className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-rose-500 via-primary to-violet-500 px-6 text-sm font-bold text-white">
+            {isPremiumActive ? 'Renovar agora' : 'Assinar agora'}
+          </span>
+        </button>
       )}
 
       {/* Perda concreta: quantas pessoas já demonstraram interesse e o usuário
@@ -678,44 +694,15 @@ export default function Subscriptions() {
 
           {/* ── Checkout form ────────────────────────────────────────────── */}
           {!checkoutResult && (
-            <Card className="p-6 border-2 border-primary/20 space-y-5">
+            <Card ref={formRef} className="scroll-mt-20 p-6 border-2 border-primary/20 space-y-5">
               <div className="space-y-1">
                 <h2 className="text-lg font-bold flex items-center gap-2">
                   <Crown className="w-5 h-5 text-gold" /> Assine o Premium
                 </h2>
-                <p className="text-sm text-muted-foreground">Escolha a forma de pagamento, o plano, preencha seus dados e finalize.</p>
+                <p className="text-sm text-muted-foreground">Escolha a forma de pagamento para continuar.</p>
               </div>
 
-              {/* Payment method selector */}
-              <div className={user?.dePortugal ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
-                {([
-                  { value: 'CREDIT_CARD' as const, label: 'Cartão', icon: CreditCard },
-                  { value: 'PIX' as const, label: 'PIX', icon: QrCode },
-                  { value: 'BOLETO' as const, label: 'Boleto', icon: FileText },
-                ]).filter(({ value }) => !user?.dePortugal || value !== 'BOLETO').map(({ value, label, icon: Icon }) => {
-                  const sel = billingMethod === value;
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => { setBillingMethod(value); registrarFunil('metodo_escolheu', value); }}
-                      className={cn(
-                        'relative flex flex-col items-center gap-1.5 rounded-2xl border-2 py-3 text-sm font-semibold transition-all',
-                        sel ? 'border-primary bg-primary/10 text-brand-pink' : 'border-border hover:border-primary/40 text-muted-foreground'
-                      )}
-                    >
-                      {/* Cartão renova sozinho; Pix depende de a pessoa lembrar todo mês. */}
-                      {value === 'CREDIT_CARD' && (
-                        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">
-                          +{TOKENS_CARTAO} tokens
-                        </span>
-                      )}
-                      <Icon className="w-5 h-5" />
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+              <EscolhaDoPagamento escolhido={billingMethod} gerando={isCheckingOut} semBoleto={user?.dePortugal} tokensNoCartao={TOKENS_CARTAO} onEscolher={escolherMetodo} />
               {billingMethod === 'CREDIT_CARD' && (
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Repeat className="w-3.5 h-3.5" /> Cartão salvo com cobrança automática mensal — cancele quando quiser.
@@ -731,7 +718,7 @@ export default function Subscriptions() {
               ) : billingMethod === 'PIX' ? (
                 <button
                   type="button"
-                  onClick={() => { setBillingMethod('CREDIT_CARD'); registrarFunil('metodo_escolheu', 'CREDIT_CARD'); }}
+                  onClick={() => escolherMetodo('CREDIT_CARD')}
                   className="w-full rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-left text-xs text-violet-300"
                 >
                   💳 O Pix não renova sozinho: todo mês você precisa pagar de novo. No cartão renova automático e você ganha <strong>{TOKENS_CARTAO} tokens</strong>. <span className="underline">Trocar para cartão</span>
@@ -780,7 +767,7 @@ export default function Subscriptions() {
                     <p className="text-xs text-muted-foreground">{selectedPlan.description || 'Acesso premium completo'}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-2xl font-bold">R$ {selectedPlan.price.toFixed(2).replace('.', ',')}</p>
+                    <p className="whitespace-nowrap text-2xl font-bold">R$ {selectedPlan.price.toFixed(2).replace('.', ',')}</p>
                     <p className="text-xs text-muted-foreground">/{selectedPlan.interval}</p>
                     {selectedPlan.euroAprox ? <span className="block text-xs font-normal text-muted-foreground">≈ €{selectedPlan.euroAprox.toFixed(2).replace('.', ',')}</span> : null}
                   </div>
@@ -817,7 +804,8 @@ export default function Subscriptions() {
                 )}
               </div>
 
-              {/* Generate checkout button */}
+              {/* Só depois de escolher: confirma o plano, os dados que faltam ou tenta de novo. */}
+              {billingMethod && (
               <Button
                 className="w-full py-6 text-base font-bold bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 shadow-glow gap-2"
                 disabled={
@@ -838,14 +826,22 @@ export default function Subscriptions() {
                   <><QrCode className="w-5 h-5" /> Gerar PIX agora</>
                 )}
               </Button>
+              )}
             </Card>
           )}
 
-          {/* New checkout button */}
+          {/* A cobrança aberta nunca prende: a outra forma fica à mão. */}
           {checkoutResult && !isPaid && (
-            <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setCheckoutResult(null)}>
-              Trocar plano ou forma de pagamento
-            </Button>
+            <div className="space-y-2">
+              <Button variant="outline" className="h-12 w-full gap-2 border-primary/50 text-base font-bold" disabled={isCheckingOut}
+                onClick={() => escolherMetodo(checkoutBillingType === 'PIX' ? 'CREDIT_CARD' : 'PIX')}>
+                {isCheckingOut ? <RefreshCw className="h-5 w-5 animate-spin" /> : checkoutBillingType === 'PIX' ? <CreditCard className="h-5 w-5" /> : <QrCode className="h-5 w-5" />}
+                {checkoutBillingType === 'PIX' ? 'Prefiro pagar com cartão' : 'Prefiro pagar com Pix'}
+              </Button>
+              <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => { setCheckoutResult(null); setBillingMethod(null); }}>
+                Ver todas as formas de pagamento
+              </Button>
+            </div>
           )}
 
           {/* Benefits */}

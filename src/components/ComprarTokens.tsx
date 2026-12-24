@@ -34,11 +34,10 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
   const [escolhido, setEscolhido] = useState<string | null>(null);
   // Portugal: cartão em destaque; Pix também vale (quem tem banco brasileiro).
   const { user } = useAuth();
-  const dePortugal = !!user?.dePortugal;
   // 19/12/2026: homem sem assinatura pagou R$ 9,90 de tokens achando que era o
   // Premium (Pimpão). Quem não tem acesso vê, antes de pagar, que tokens não liberam.
   const semAcesso = !!user && !hasPremiumAccess(user as any);
-  const [metodo, setMetodo] = useState<'PIX' | 'CREDIT_CARD'>(dePortugal ? 'CREDIT_CARD' : 'PIX');
+  const [metodo, setMetodo] = useState<'PIX' | 'CREDIT_CARD' | null>(null);
   const [gerando, setGerando] = useState(false);
   const [compra, setCompra] = useState<{ id: string; pix?: string; qr?: string | null } | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -78,7 +77,7 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
   }, [compra?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const comprar = async () => {
-    if (!escolhido) return;
+    if (!escolhido || !metodo) return;
     setGerando(true);
     try {
       const r = await tokenService.comprar(escolhido, metodo);
@@ -186,8 +185,8 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
             ))}
           </div>
 
-          <Button className="h-12 w-full bg-gradient-primary text-base font-bold" disabled={!escolhido || gerando} onClick={() => void comprar()}>
-            {gerando ? <Loader2 className="h-5 w-5 animate-spin" /> : `Comprar ${pacotes.find((p) => p.id === escolhido)?.tokens ?? ''} tokens`}
+          <Button className="h-12 w-full bg-gradient-primary text-base font-bold" disabled={!escolhido || !metodo || gerando} onClick={() => void comprar()}>
+            {gerando ? <Loader2 className="h-5 w-5 animate-spin" /> : !metodo ? 'Escolha Pix ou cartão' : `Comprar ${pacotes.find((p) => p.id === escolhido)?.tokens ?? ''} tokens`}
           </Button>
         </>
       )}

@@ -1,5 +1,23 @@
 # NoSigilo — notas para quem mexe no código
 
+## Regras do dono: valem para toda mudança (24/12/2026)
+
+**1. Nunca dificultar o pagamento do cliente.**
+
+- Pix e cartão lado a lado, do mesmo tamanho, **sem nenhum marcado antes**: quem
+  escolhe é a pessoa. Escolheu, já abre o pagamento. Um componente só:
+  `src/components/EscolhaDoPagamento.tsx`.
+- Com uma cobrança aberta, a outra forma continua a um toque ("Prefiro pagar com Pix").
+- Só pedir dado que o banco exige.
+- **Nenhuma janela abre por cima da tela de pagamento** (`src/utils/telaDePagamento.ts`).
+  Janela automática nova no `Layout` entra dentro de `!pagando`.
+
+**2. No celular, o mais próximo possível de um aplicativo.**
+
+- Toda tela nova ou mudada é conferida em tamanho de celular (iPhone e Android)
+  antes de publicar, clicando no caminho inteiro.
+- Nada se mexe sozinho ao rolar, nada fica cortado, botão com pelo menos 44 px.
+
 ## Checagem de tipos: use os scripts, não o tsc direto
 
 `npx tsc --noEmit -p tsconfig.json` **não checa nada**: a raiz tem `"files": []`

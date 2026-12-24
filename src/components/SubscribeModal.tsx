@@ -10,7 +10,7 @@ import { subscriptionsService, authService } from '@/services/api';
 import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
 import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
-import { metodoPadrao } from '@/utils/metodoPadrao';
+import EscolhaDoPagamento, { type MetodoDePagamento } from '@/components/EscolhaDoPagamento';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
@@ -77,8 +77,8 @@ export default function SubscribeModal({ open, onClose }: Props) {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [billingLegalName, setBillingLegalName] = useState('');
   const [billingDocument, setBillingDocument] = useState('');
-  const [billingMethod, setBillingMethod] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(() => metodoPadrao(user as any));
-  const [checkoutBillingType, setCheckoutBillingType] = useState<'PIX' | 'CREDIT_CARD' | 'BOLETO'>(() => metodoPadrao(user as any));
+  const [billingMethod, setBillingMethod] = useState<MetodoDePagamento | null>(null);
+  const [checkoutBillingType, setCheckoutBillingType] = useState<MetodoDePagamento>('PIX');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkout, setCheckout] = useState<CheckoutPayload | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -114,6 +114,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
     registrarFunil('planos_abriu', 'modal');
     setIsLoadingPlans(true);
     setCheckout(null);
+    setBillingMethod(null);
     subscriptionsService.getPlans()
       .then((data: any) => {
         const all: Plan[] = Array.isArray(data) ? data : [];
@@ -211,27 +212,27 @@ export default function SubscribeModal({ open, onClose }: Props) {
   // cartão pela Stripe, que não coletam documento — pedir ali só barrava quem
   // não tem CPF, ou seja, toda a América Latina fora do Brasil. Sem documento, o
   // Hub gera um sintético a partir do e-mail.
-  const documentoObrigatorio = metodosComDocumento.includes(billingMethod);
-  const nomeObrigatorio = metodosComNome.includes(billingMethod);
+  const documentoObrigatorio = !!billingMethod && metodosComDocumento.includes(billingMethod);
+  const nomeObrigatorio = !!billingMethod && metodosComNome.includes(billingMethod);
 
-  const handleCheckout = async () => {
-    if (!selectedPlanId) return;
-    if (nomeObrigatorio && !billingLegalName.trim()) {
+  const handleCheckout = async (metodo: MetodoDePagamento | null = billingMethod) => {
+    if (!selectedPlanId || !metodo || isCheckingOut) return;
+    if (metodosComNome.includes(metodo) && !billingLegalName.trim()) {
       toast({ title: 'Preencha seu nome completo', variant: 'destructive' });
       return;
     }
-    if (documentoObrigatorio && !billingDocument.trim()) {
+    if (metodosComDocumento.includes(metodo) && !billingDocument.trim()) {
       toast({ title: 'Esta forma de pagamento exige CPF ou CNPJ', variant: 'destructive' });
       return;
     }
     setIsCheckingOut(true);
-    registrarFunil('cobranca_pediu', billingMethod);
+    registrarFunil('cobranca_pediu', metodo);
     setCheckout(null);
     setCheckoutErrorCode(null);
-    setCheckoutBillingType(billingMethod);
+    setCheckoutBillingType(metodo);
     preCheckoutLicenseRef.current = user?.hubLicenseEndAt ?? null;
     try {
-      const result = await subscriptionsService.checkout(selectedPlanId, billingMethod, {
+      const result = await subscriptionsService.checkout(selectedPlanId, metodo, {
         // Sem nome digitado, o servidor usa o do perfil.
         billingLegalName: billingLegalName.trim() || undefined,
         // Vazio vira ausente: o backend só sobrescreve o documento salvo quando
@@ -240,12 +241,12 @@ export default function SubscribeModal({ open, onClose }: Props) {
         billingPersonType: 'PF',
         pagePath: normalizePagePath(location.pathname),
       });
-      if (result?.checkout) { setCheckout(result.checkout); registrarFunil('cobranca_gerou', billingMethod); }
+      if (result?.checkout) { setCheckout(result.checkout); registrarFunil('cobranca_gerou', metodo); }
       // Cartão: vai direto para a página segura do Stripe, na mesma aba (o
       // Stripe devolve em /bem-vindo). Antes parava numa caixa com "Pagar
       // agora" que abria outra aba — bloqueada no app instalado e no navegador
       // do Instagram, a pessoa ficava sem onde digitar o cartão (suporte, 03/11/2026).
-      const urlDoCartao = billingMethod === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
+      const urlDoCartao = metodo === 'CREDIT_CARD' ? String(result?.checkout?.checkoutUrl || '').trim() : '';
       if (urlDoCartao) {
         toast({ title: 'Abrindo a página segura do cartão…', description: 'Digite os dados do cartão lá para ativar a assinatura.' });
         registrarFunil('cartao_abriu');
@@ -255,25 +256,34 @@ export default function SubscribeModal({ open, onClose }: Props) {
       }
       const me = await authService.getMe();
       updateUser(me);
-      const messages: Record<typeof billingMethod, string> = {
+      const messages: Record<MetodoDePagamento, string> = {
         PIX: 'PIX gerado! Escaneie o QR Code ou copie o código.',
         CREDIT_CARD: 'Clique em "Pagar agora" para cadastrar o cartão e ativar a recorrência.',
         BOLETO: 'Boleto gerado! Abra o link para visualizar e pagar.',
       };
-      toast({ title: 'Cobrança gerada!', description: messages[billingMethod] });
+      toast({ title: 'Cobrança gerada!', description: messages[metodo] });
     } catch (error: any) {
       const code = error?.response?.data?.error;
-      registrarFunil('cobranca_erro', `${billingMethod}:${typeof code === 'string' ? code : 'falha'}`);
+      registrarFunil('cobranca_erro', `${metodo}:${typeof code === 'string' ? code : 'falha'}`);
       if (typeof code === 'string') setCheckoutErrorCode(code);
-      const titles: Record<typeof billingMethod, string> = {
+      const titles: Record<MetodoDePagamento, string> = {
         PIX: 'Falha ao gerar PIX',
         CREDIT_CARD: 'Falha ao iniciar assinatura no cartão',
         BOLETO: 'Falha ao gerar boleto',
       };
-      toast({ title: titles[billingMethod], description: getErrorMessage(error), variant: 'destructive' });
+      toast({ title: titles[metodo], description: getErrorMessage(error), variant: 'destructive' });
     } finally {
       setIsCheckingOut(false);
     }
+  };
+
+  /** Escolheu a forma: se não falta nada, já abre o pagamento; senão mostra o que preencher. */
+  const escolherMetodo = (metodo: MetodoDePagamento) => {
+    setBillingMethod(metodo);
+    registrarFunil('metodo_escolheu', metodo);
+    const falta = (metodosComNome.includes(metodo) && !billingLegalName.trim()) || (metodosComDocumento.includes(metodo) && !billingDocument.trim());
+    if (falta || !selectedPlanId || plans.length !== 1) return;
+    void handleCheckout(metodo);
   };
 
   const selectedPlanName = plans.find((p) => p.id === selectedPlanId)?.name;
@@ -428,12 +438,17 @@ export default function SubscribeModal({ open, onClose }: Props) {
                               : 'Abra o app do banco → Pix → Pagar → Cole o código ou escaneie o QR'}
                       </p>
 
+                      <Button type="button" variant="outline" className="h-12 w-full gap-2 border-primary/50 font-bold" disabled={isCheckingOut}
+                        onClick={() => escolherMetodo(checkoutBillingType === 'PIX' ? 'CREDIT_CARD' : 'PIX')}>
+                        {checkoutBillingType === 'PIX' ? <CreditCard className="h-5 w-5" /> : <QrCode className="h-5 w-5" />}
+                        {checkoutBillingType === 'PIX' ? 'Prefiro pagar com cartão' : 'Prefiro pagar com Pix'}
+                      </Button>
                       <button
                         type="button"
-                        onClick={() => setCheckout(null)}
-                        className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors"
+                        onClick={() => { setCheckout(null); setBillingMethod(null); }}
+                        className="min-h-11 w-full text-xs text-muted-foreground hover:text-foreground transition-colors"
                       >
-                        Trocar plano ou forma de pagamento
+                        Ver todas as formas de pagamento
                       </button>
                     </div>
                   )}
@@ -444,18 +459,18 @@ export default function SubscribeModal({ open, onClose }: Props) {
               {!checkout && (
                 <>
                   {/* Destaque de preço — "custa somente R$ 9,90" */}
-                  <div className="rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-4 py-3 text-center">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button type="button" onClick={() => document.getElementById('sb-formas')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="block w-full rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-4 py-3 text-center transition-transform active:scale-[0.98]">
+                    <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Acesso completo por apenas
-                    </p>
-                    <p className="mt-0.5 text-3xl font-extrabold text-foreground">
+                    </span>
+                    <span className="block mt-0.5 text-3xl font-extrabold text-foreground">
                       R$ {headlinePriceLabel}
                       <span className="text-sm font-medium text-muted-foreground">/mês</span>
-                    </p>
-                    <p className="mt-0.5 text-xs font-medium text-primary">
+                    </span>
+                    <span className="block mt-0.5 text-xs font-medium text-primary">
                       Menos que um lanche — cancele quando quiser.
-                    </p>
-                  </div>
+                    </span>
+                  </button>
 
                   {/* Plan selector */}
                   {plans.length > 1 ? (
@@ -502,29 +517,8 @@ export default function SubscribeModal({ open, onClose }: Props) {
                     </div>
                   )}
 
-                  {/* Payment method selector */}
-                  <div className={user?.dePortugal ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
-                    {([
-                      { value: 'CREDIT_CARD' as const, label: 'Cartão', icon: CreditCard },
-                      { value: 'PIX' as const, label: 'PIX', icon: QrCode },
-                      { value: 'BOLETO' as const, label: 'Boleto', icon: FileText },
-                    ]).filter(({ value }) => !user?.dePortugal || value !== 'BOLETO').map(({ value, label, icon: Icon }) => {
-                      const sel = billingMethod === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => { setBillingMethod(value); registrarFunil('metodo_escolheu', value); }}
-                          className={cn(
-                            'flex flex-col items-center gap-1 rounded-2xl border-2 py-2.5 text-xs font-semibold transition-all',
-                            sel ? 'border-primary bg-primary/10 text-primary' : 'border-border hover:border-primary/40 text-muted-foreground'
-                          )}
-                        >
-                          <Icon className="w-4 h-4" />
-                          {label}
-                        </button>
-                      );
-                    })}
+                  <div id="sb-formas">
+                    <EscolhaDoPagamento escolhido={billingMethod} gerando={isCheckingOut} semBoleto={user?.dePortugal} onEscolher={escolherMetodo} />
                   </div>
                   {billingMethod === 'CREDIT_CARD' && (
                     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -586,7 +580,8 @@ export default function SubscribeModal({ open, onClose }: Props) {
                     </div>
                   )}
 
-                  {/* Generate checkout */}
+                  {/* Só depois de escolher: confirma o plano, os dados que faltam ou tenta de novo. */}
+                  {billingMethod && (<>
                   <Button
                     className="w-full py-6 text-base font-bold bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 gap-2"
                     disabled={
@@ -615,6 +610,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                         ? 'Pagamento seguro via Boleto'
                         : 'Pagamento seguro via PIX • Aprovação imediata'}
                   </p>
+                  </>)}
                 </>
               )}
             </>
