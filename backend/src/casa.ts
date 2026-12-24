@@ -771,14 +771,16 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const todosQueDecidemAprovaram = (c: Cabine, e: { aprovados: Set<string> }) => quemDecide(c).every((id) => e.aprovados.has(id));
   const MAX_NA_CABINE = 6;
   const membroDe = (p: Presente): Membro => ({ id: p.id, idPublico: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat });
-  // Cabine ao vivo: system_settings.casa_ao_vivo = 'todos' | 'teste' (só admin) | ausente (desligado).
-  let vivoCache: { modo: ReturnType<typeof lerModoDoVivo>; admins: Set<string>; lidoEm: number } = { modo: 'desligado', admins: new Set(), lidoEm: 0 };
+  // Cabine ao vivo: system_settings.casa_ao_vivo = 'todos' | 'teste' (com admin na cabine, ou
+  // qualquer um numa noite de teste, onde só entram admin e convidados) | ausente (desligado).
+  let vivoCache: { modo: ReturnType<typeof lerModoDoVivo>; admins: Set<string>; noiteDeTeste: boolean; lidoEm: number } = { modo: 'desligado', admins: new Set(), noiteDeTeste: false, lidoEm: 0 };
   const lerVivo = async () => {
     if (Date.now() - vivoCache.lidoEm < 30_000) return;
     const row = (await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_ao_vivo' LIMIT 1", [])) as any;
     const modo = lerModoDoVivo(row?.value);
     const admins = modo === 'teste' ? ((await db.queryAll('SELECT id FROM users WHERE is_admin = 1', [])) as any[]).map((x) => String(x.id)) : [];
-    vivoCache = { modo, admins: new Set(admins), lidoEm: Date.now() };
+    const noiteDeTeste = modo === 'teste' && !!(await noiteAtual())?.teste;
+    vivoCache = { modo, admins: new Set(admins), noiteDeTeste, lidoEm: Date.now() };
     await lerUsoDoVivo();
   };
   // Trava de gasto (casaAoVivo.ts). null = ainda não leu ou não conseguiu ler: ao vivo fechado.
@@ -823,7 +825,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   const vivoLiberado = (c: Cabine) =>
     c.membros.size === 2 && temVideo(process.env) && gastoLiberado()
-    && (vivoCache.modo === 'todos' || (vivoCache.modo === 'teste' && [...c.membros.keys()].some((id) => vivoCache.admins.has(id))));
+    && (vivoCache.modo === 'todos' || (vivoCache.modo === 'teste' && (vivoCache.noiteDeTeste || [...c.membros.keys()].some((id) => vivoCache.admins.has(id)))));
   const encerrarVivo = (c: Cabine, texto: string) => {
     const v = c.vivo;
     if (!v) return;

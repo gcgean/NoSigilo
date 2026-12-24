@@ -185,11 +185,40 @@ describe('A Casa: câmera ao vivo na cabine', () => {
       .toEqual({ tipo: 'caminho', candidato: { candidate: 'c', sdpMid: '0', sdpMLineIndex: 0 } });
   });
 
+  it('noite de teste: convidados assinantes ligam a câmera sem admin; não assinante só espia; mulher tem acesso completo', async () => {
+    const casal = await criar('Travinha', 'Casal (Ele/Ela)');
+    const homem = await criar('Sedutor', 'Homem');
+    const naoConvidado = await criar('Outro', 'Homem');
+    const semAssinar = await criar('Curioso', 'Homem');
+    const mulher = await criar('Livre', 'Mulher');
+    await run(db, "UPDATE users SET is_premium = 0, trial_ends_at = '2020-01-01T00:00:00.000Z' WHERE id IN (?, ?)", [semAssinar.id, mulher.id]);
+    // O casal está no período grátis: acesso normal, como assinante.
+    await run(db, "UPDATE users SET is_premium = 0, trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?", [casal.id]);
+    await ligarAoVivo('teste');
+    const emails = ((await queryAll(db, 'SELECT email FROM users WHERE id IN (?, ?, ?, ?)', [casal.id, homem.id, semAssinar.id, mulher.id])) as any[]).map((l) => l.email);
+    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_teste', ?, ?)", [JSON.stringify({ ativo: true, convidados: emails }), new Date().toISOString()]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(Date.now() + 5 * 3600_000));
+    const id = await abrirCabine(casal, homem);
+    expect((await ver(homem, id)).vivoLiberado).toBe(true);
+    // Quem não foi convidado nem enxerga a Casa aberta.
+    expect((await post(naoConvidado, 'entrar')).status).not.toBe(200);
+    // Regra da Casa: sem assinatura entra e só espia (não convida, então não chega à câmera).
+    expect((await post(semAssinar, 'entrar')).body.eu).toMatchObject({ podeFalar: false, espiando: true });
+    expect((await post(semAssinar, 'convidar', { para: casal.id })).status).not.toBe(200);
+    expect((await cab(semAssinar, id, 'vivo', { acao: 'chamar' })).status).toBe(403);
+    expect((await post(mulher, 'entrar')).body.eu.podeFalar).toBe(true);
+    const vivoId = (await cab(homem, id, 'vivo', { acao: 'chamar' }).expect(200)).body.cabine.vivo.id;
+    await cab(casal, id, 'vivo', { acao: 'aceitar', vivoId }).expect(200);
+    expect((await config(homem, id)).status).toBe(200);
+    await run(db, "DELETE FROM system_settings WHERE key = 'casa_teste'", []);
+  }, 60_000);
+
   it('trava de gasto: chegou no limite, desliga quem está ao vivo, avisa uma vez e não deixa chamar', async () => {
     const depois = (ms: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(Date.now() + ms)); };
     const guardado = async () => JSON.parse(((await queryAll(db, "SELECT value FROM system_settings WHERE key = 'casa_ao_vivo_uso'", [])) as any[])[0]?.value ?? 'null');
     await ligarAoVivo('todos');
-    depois(3 * 3600_000);
+    depois(9 * 3600_000);
     const a = await criar('Gil', 'Homem');
     const b = await criar('Hana', 'Mulher');
     let id = await abrirCabine(a, b);
