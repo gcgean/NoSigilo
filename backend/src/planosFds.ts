@@ -86,7 +86,7 @@ export function planosLiberados(chave: unknown, uf: unknown): boolean {
 
 export const e = (itens: string[]) => (itens.length < 2 ? itens.join('') : `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`);
 export const textoDoCombinou = (c: { dias: Dia[]; oQue: OQue[] }, cidade?: string | null) =>
-  `💞 Vocês toparam o mesmo plano: ${e(c.dias.map((d) => NOME_DO_DIA[d]))}, ${e(c.oQue.map((o) => NOME_DO_QUE[o]))}${cidade ? `, em ${cidade}` : ''}.`;
+  `💞 Vocês toparam se encontrar: ${e(c.dias.map((d) => NOME_DO_DIA[d]))}, ${e(c.oQue.map((o) => NOME_DO_QUE[o]))}${cidade ? `, em ${cidade}` : ''}.`;
 
 export function combinouParaTela(tipo: unknown, json: unknown) {
   if (tipo === 'convite') return { tipo: 'convite' as const };

@@ -20,7 +20,7 @@ import { getUserProfileHref } from '@/utils/userProfileNavigation';
 const VAZIO: Plano = { dias: [], comQuem: [], oQue: [], raioKm: 50 };
 
 export default function Planos() {
-  useDocumentTitle('Planos do fim de semana');
+  useDocumentTitle('Encontros do fim de semana');
   const { user } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -74,17 +74,17 @@ export default function Planos() {
   const casca = (filho: React.ReactNode) => <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">{filho}{depor && <DepoimentoDoEncontro {...depor} onFechar={() => setDepor(null)} />}</div>;
   if (!dados) {
     return casca(erro
-      ? <div className="py-16 text-center"><p className="mb-3">Não consegui abrir os planos.</p><Button onClick={() => void carregar()}>Tentar de novo</Button></div>
+      ? <div className="py-16 text-center"><p className="mb-3">Não consegui abrir os encontros.</p><Button onClick={() => void carregar()}>Tentar de novo</Button></div>
       : <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-primary" aria-label="Carregando" /></div>);
   }
 
   const titulo = (
     <header>
-      <h1 className="flex items-center gap-2 text-2xl font-bold"><CalendarHeart className="h-6 w-6 shrink-0 text-primary" /> Planos do fim de semana</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-bold"><CalendarHeart className="h-6 w-6 shrink-0 text-primary" /> Encontros do fim de semana</h1>
       <p className="mt-1 text-sm text-muted-foreground">Diga o que você quer e veja só quem quer o mesmo, perto de você.</p>
     </header>
   );
-  if (!dados.liberado) return casca(<>{titulo}<Aviso texto="Os planos ainda não chegaram à sua região. Enquanto isso, use o Radar para avisar que quer sair." botao="Abrir o Radar" onClick={() => navigate('/radar')} /></>);
+  if (!dados.liberado) return casca(<>{titulo}<Aviso texto="Os encontros do fim de semana ainda não chegaram à sua região. Enquanto isso, use o Radar para avisar que quer sair." botao="Abrir o Radar" onClick={() => navigate('/radar')} /></>);
 
   const marcados = (dados.encontros || []).filter((e) => !e.passou);
   const perguntas = (dados.encontros || []).filter((e) => e.perguntar);
@@ -110,7 +110,7 @@ export default function Planos() {
     </>
   );
 
-  if (!dados.aberto) return casca(<>{titulo}{encontros}<Aviso texto="Os planos abrem toda quinta-feira e vão até domingo. Volte na quinta para marcar o seu." /></>);
+  if (!dados.aberto) return casca(<>{titulo}{encontros}<Aviso texto="Os encontros abrem toda quinta-feira e vão até domingo. Volte na quinta para marcar os seus dias." /></>);
 
   const abertos = dados.dias || [];
   if (rascunho || !dados.plano) {
@@ -149,7 +149,7 @@ export default function Planos() {
               </div>
             )}
           </Pergunta>
-          <Pergunta titulo="Com quem?" dica="Só estes perfis veem o seu plano.">
+          <Pergunta titulo="Com quem?" dica="Só estes perfis veem que você quer sair.">
             <div className="grid grid-cols-2 gap-2">
               {COM_QUEM.map((c) => <Opcao key={c.id} ativa={r.comQuem.includes(c.id)} onClick={() => mudar({ comQuem: alternar(r.comQuem, c.id) })}><span aria-hidden="true">{c.emoji}</span> {c.nome}</Opcao>)}
             </div>
@@ -172,7 +172,7 @@ export default function Planos() {
             {dados.plano && (
               <div className="mt-2 flex justify-center gap-2">
                 <Button type="button" variant="ghost" onClick={() => { setRascunho(null); setViagem(null); }}>Voltar</Button>
-                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" disabled={!!ocupado} onClick={() => void desistir()}>Tirar meu plano</Button>
+                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" disabled={!!ocupado} onClick={() => void desistir()}>Sair da lista</Button>
               </div>
             )}
           </div>
@@ -199,14 +199,14 @@ export default function Planos() {
       {deuPar && (
         <section role="status" className="rounded-2xl bg-gradient-primary p-5 text-center text-white">
           <p className="text-2xl font-bold">💞 {deuPar.nome} também topou!</p>
-          <p className="mt-1 text-sm opacity-90">O chat já está aberto com o plano de vocês.</p>
+          <p className="mt-1 text-sm opacity-90">O chat já está aberto. Combinem o dia e a hora.</p>
           <Button type="button" variant="secondary" className="mt-4 h-12 w-full" onClick={() => navigate(`/chat?conversationId=${encodeURIComponent(deuPar.conversationId)}`)}>Combinar no chat</Button>
         </section>
       )}
       {encontros}
       <section className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4">
         <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold">Seu plano: {juntar(p.dias.map((d) => nomeDoDia(d).toLowerCase()))}</p>
+          <p className="font-semibold">Seus dias: {juntar(p.dias.map((d) => nomeDoDia(d).toLowerCase()))}</p>
           <p className="text-muted-foreground">{juntar(p.oQue.map((o, i) => { const c = O_QUE.find((x) => x.id === o)!.curto; return i ? c.toLowerCase() : c; }))}, com {juntar(p.comQuem.map((c) => COM_QUEM.find((x) => x.id === c)!.nome.toLowerCase()))}, {p.cidade ? `em ${p.cidade} e até ${p.raioKm} km de lá` : `até ${p.raioKm} km`}</p>
         </div>
         <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => { setViagem(p.cidade ? `${p.cidade}, ${p.uf}` : null); setRascunho({ ...p, dias: p.dias.filter((d) => abertos.includes(d)) }); }}>Mudar</Button>
@@ -228,10 +228,10 @@ export default function Planos() {
       )}
 
       <section>
-        <h2 className="font-bold">{perfis.length ? `${perfis.length} ${perfis.length === 1 ? 'perfil combina' : 'perfis combinam'} com o seu plano` : 'Ninguém novo por enquanto'}</h2>
+        <h2 className="font-bold">{perfis.length ? `${perfis.length} ${perfis.length === 1 ? 'perfil combina' : 'perfis combinam'} com você` : 'Ninguém novo por enquanto'}</h2>
         {perfis.length > 0
           ? <p className="mb-3 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5 shrink-0" /> Seu "Topamos" é secreto. A pessoa só sabe se topar também.</p>
-          : <p className="mt-1 text-sm text-muted-foreground">Seu plano continua valendo. Se alguém topar junto com você, chega um aviso. Aumentar a distância ou marcar mais dias também ajuda.</p>}
+          : <p className="mt-1 text-sm text-muted-foreground">Você continua na lista. Se alguém topar junto com você, chega um aviso. Aumentar a distância ou marcar mais dias também ajuda.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           {perfis.map((x) => {
             const foto = x.avatar ? urlMiniatura(resolveServerUrl(x.avatar), 480) : null;

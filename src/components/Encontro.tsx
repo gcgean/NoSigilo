@@ -43,7 +43,7 @@ export function PainelEncontro({ nome, hoje, preferidas, sugerindo, enviando, on
                 <button key={d} type="button" aria-pressed={dia === d} onClick={() => setDia(d)} className={cn(opcao(dia === d), 'flex h-16 w-[4.25rem] shrink-0 flex-col items-center justify-center px-1')}>
                   <span className="text-xs text-muted-foreground">{d === hoje ? 'hoje' : semana(d)}</span>
                   <span className="font-semibold">{diaMes(d)}</span>
-                  {doPlano.includes(d) && <span className="text-[10px] leading-none text-primary">no plano</span>}
+                  {doPlano.includes(d) && <span className="text-[10px] leading-none text-primary">os dois</span>}
                 </button>
               ))}
             </div>

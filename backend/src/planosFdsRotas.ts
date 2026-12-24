@@ -115,7 +115,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
     const u = await eu(req.auth!.userId);
     if (!u || !planosLiberados(await chaveLiberacao(db), u.state)) { res.status(403).json({ error: 'nao_liberado' }); return; }
     const fds = fimDeSemana(agora(), fusoDe(u.state));
-    if (!fds) { res.status(409).json({ error: 'fechado', message: 'Os planos abrem na quinta-feira.' }); return; }
+    if (!fds) { res.status(409).json({ error: 'fechado', message: 'Os encontros abrem na quinta-feira.' }); return; }
     let viagem: { city: string; state: string; lat: number; lon: number } | null = null;
     if (p.data.cidade) {
       viagem = p.data.uf ? await d.acharCidade(p.data.cidade, p.data.uf) : null;
@@ -155,7 +155,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
     const fds = u && planosLiberados(await chaveLiberacao(db), u.state) ? fimDeSemana(agora(), fusoDe(u.state)) : null;
     const linha = fds ? await meuPlano(u.id, fds.chave) : null;
     const [achou] = linha ? await combinam(u, linha, fds!, p.data.userId) : [];
-    if (!achou) { res.status(404).json({ error: 'nao_combina', message: 'Esse plano não está mais disponível.' }); return; }
+    if (!achou) { res.status(404).json({ error: 'nao_combina', message: 'Essa pessoa não está mais na lista.' }); return; }
     const outro = achou.linha; const t = agora().toISOString();
     await run(db,
       `INSERT INTO planos_respostas (id, fim_de_semana, user_id, alvo_id, resposta, created_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -187,7 +187,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
       const io = req.app.get('io') as SocketIOServer | undefined;
       io?.to(conversationId).emit('message.created', { id, conversationId, senderId: autor, content, mediaId: null, mediaUrl: null, mediaMimeType: null, clientId: null, isViewOnce: false, isDelivered: true, createdAt: t, encontro: combinouParaTela('combinou', json) });
       const url = `/chat?conversationId=${encodeURIComponent(conversationId)}`;
-      await d.avisar({ userId: String(outro.id), title: '💞 Deu plano para o fim de semana!', body: `${u.name} também topou. Combinem o dia e a hora no chat.`, url, tag: `plano:${conversationId}` });
+      await d.avisar({ userId: String(outro.id), title: '💞 Deu encontro para o fim de semana!', body: `${u.name} também topou. Combinem o dia e a hora no chat.`, url, tag: `plano:${conversationId}` });
     }
     res.json({ combinou: true, conversationId, nome: outro.name });
   });
