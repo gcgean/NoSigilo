@@ -1521,12 +1521,24 @@ export async function sendCasaConviteEmail(
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, siteUrl));
 }
 
+const AVISO_ENTRAR = `<p style="font-size:13px;line-height:1.5;color:#c99aab;margin:16px 0 0;">Este botão entra direto na sua conta, sem senha. Ele vale uma vez, por 3 dias. Não encaminhe este e-mail.</p>`;
+
+/** Movimento real no perfil desde a última visita. */
+function linhasDeMovimento({ visitas, curtidas, mensagens }: { visitas: number; curtidas: number; mensagens: number }): string[] {
+  const linhas: string[] = [];
+  if (visitas > 0) linhas.push(`👀 <strong>${visitas}</strong> ${visitas === 1 ? 'pessoa visitou' : 'pessoas visitaram'} seu perfil`);
+  if (curtidas > 0) linhas.push(`🔥 <strong>${curtidas}</strong> ${curtidas === 1 ? 'curtida' : 'curtidas'} no seu perfil`);
+  if (mensagens > 0) linhas.push(`💬 <strong>${mensagens}</strong> ${mensagens === 1 ? 'mensagem esperando' : 'mensagens esperando'} resposta`);
+  return linhas;
+}
+
 // ─── "Seu perfil está bombando" (domingo 20h, para quem sumiu há mais de 7 dias) ──
 // Só sai com números reais desde a última visita da pessoa (visitas, curtidas,
 // mensagens não lidas) — nunca promete o que não aconteceu.
 export async function sendPerfilBombandoEmail(
   options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
-  payload: { to: string; userName: string; visitas: number; curtidas: number; mensagens: number }
+  // entrar: link "Entrar com um toque" (sem ele, o botão leva para a tela comum).
+  payload: { to: string; userName: string; visitas: number; curtidas: number; mensagens: number; entrar?: string | null }
 ) {
   if (!options.apiKey || !options.fromEmail) return { skipped: true as const };
   const { visitas, curtidas, mensagens } = payload;
@@ -1534,12 +1546,9 @@ export async function sendPerfilBombandoEmail(
   const appName = options.appName || 'NoSigilo';
   const siteUrl = (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '');
   const nome = escapeHtml((payload.userName || 'você').split(' ')[0] || 'você');
-  const linhas: string[] = [];
-  if (visitas > 0) linhas.push(`👀 <strong>${visitas}</strong> ${visitas === 1 ? 'pessoa visitou' : 'pessoas visitaram'} seu perfil`);
-  if (curtidas > 0) linhas.push(`🔥 <strong>${curtidas}</strong> ${curtidas === 1 ? 'curtida' : 'curtidas'} no seu perfil`);
-  if (mensagens > 0) linhas.push(`💬 <strong>${mensagens}</strong> ${mensagens === 1 ? 'mensagem esperando' : 'mensagens esperando'} resposta`);
-  const destino = mensagens > 0 ? `${siteUrl}/chat` : `${siteUrl}/notifications`;
-  const botao = mensagens > 0 ? 'Ver minhas mensagens →' : 'Ver quem foi →';
+  const linhas = linhasDeMovimento(payload);
+  const destino = payload.entrar || (mensagens > 0 ? `${siteUrl}/chat` : `${siteUrl}/notifications`);
+  const botao = payload.entrar ? 'Entrar com um toque' : mensagens > 0 ? 'Ver minhas mensagens →' : 'Ver quem foi →';
   const assunto = mensagens > 0
     ? `💬 ${nome}, ${mensagens === 1 ? 'tem 1 mensagem' : `tem ${mensagens} mensagens`} esperando por você`
     : visitas >= curtidas
@@ -1555,11 +1564,46 @@ export async function sendPerfilBombandoEmail(
     <div style="margin:24px 0 0;">
       <a href="${destino}" style="display:inline-block;background:linear-gradient(135deg,#e83e68,#c0264a);color:white;font-size:17px;font-weight:800;padding:17px 40px;border-radius:14px;text-decoration:none;">${botao}</a>
     </div>
+    ${payload.entrar ? AVISO_ENTRAR : ''}
     <p style="font-size:12px;color:#9a6b7a;margin:22px 0 0;">🔒 Discreto e só entre maiores de 18.</p>
   </div>
 </div>
 </body></html>`.trim();
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, siteUrl));
+}
+
+// ─── Premium ativo e sumido há 7 a 30 dias (envio único, 23/12/2026) ─────────
+export function montarVoltaPremiumEmail(payload: { userName: string; fimMs: number; visitas: number; curtidas: number; mensagens: number; entrar: string }) {
+  const nome = escapeHtml((payload.userName || 'você').split(' ')[0] || 'você');
+  const ate = new Date(payload.fimMs - 3 * 3_600_000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  const linhas = linhasDeMovimento(payload);
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#1a0f14;font-family:Arial,sans-serif;">
+<div style="max-width:580px;margin:0 auto;padding:24px 16px;">
+  <div style="background:#25141b;border-radius:20px;border:1px solid #4a2230;padding:36px 32px;text-align:center;">
+    <div style="font-size:44px;margin-bottom:8px;">💎</div>
+    <h1 style="margin:0 0 12px;font-size:24px;font-weight:800;color:#ffffff;">${nome}, seu premium está ativo até ${ate.slice(0, 5)}</h1>
+    <p style="font-size:16px;line-height:1.6;color:#e8d3db;margin:0 0 18px;">
+      Faz alguns dias que você não entra. Se o site pediu sua senha de novo, isso mudou: com a atualização desta semana, você entra uma vez e continua conectado no seu aparelho.
+    </p>
+    ${linhas.length ? `<p style="font-size:15px;color:#c99aab;margin:0 0 10px;">Enquanto você esteve fora:</p>${linhas.map((l) => `<div style="padding:12px 14px;border-radius:12px;background:#341a24;margin:0 0 8px;font-size:16px;color:#ffe3ec;text-align:left;">${l}</div>`).join('')}` : ''}
+    <div style="margin:24px 0 0;">
+      <a href="${payload.entrar}" style="display:inline-block;background:linear-gradient(135deg,#e83e68,#c0264a);color:white;font-size:17px;font-weight:800;padding:17px 32px;border-radius:14px;text-decoration:none;">Entrar com um toque</a>
+    </div>
+    ${AVISO_ENTRAR}
+    <p style="font-size:12px;color:#9a6b7a;margin:22px 0 0;">🔒 Discreto e só entre maiores de 18.</p>
+  </div>
+</div>
+</body></html>`.trim();
+  return { assunto: `💎 ${(payload.userName || 'você').split(' ')[0] || 'você'}, seu premium está ativo até ${ate.slice(0, 5)}`, html };
+}
+
+export async function sendVoltaPremiumEmail(
+  options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
+  payload: { to: string } & Parameters<typeof montarVoltaPremiumEmail>[0]
+) {
+  if (!options.apiKey || !options.fromEmail) return { skipped: true as const };
+  const { assunto, html } = montarVoltaPremiumEmail(payload);
+  return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, options.siteUrl));
 }
 
 // ─── E-mails automáticos dos promotores (textos em promotores.ts) ──────────

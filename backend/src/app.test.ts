@@ -7,7 +7,8 @@ import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
 import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
-import { createApp, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
+import { criarLinkDeEntrada } from './entradaPorLink.js';
+import { createApp, runVoltaPremium, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
 import { calcularPermanencia, escolherFotoDaCabine, inicioDaNoitePortugal, noiteDePortugal, noiteDoHorario, ordenarParaResponder, pessoasDoMapa, quemFoiMarcado } from './casa.js';
 import type { DbHandle } from './db.js';
 
@@ -3413,6 +3414,85 @@ describe('nosigilo backend', () => {
     await me(antigo).expect(401);
     const entrou = await request(ctx.app).post('/api/auth/login').send({ email: 'sessao-longa@example.com', password: 'outra1234' });
     await me(entrou.body.token).expect(200);
+  });
+
+  it('entrar com um toque: vale uma vez, vence, e respeita admin, duas etapas e senha nova', async () => {
+    const conta = (await request(ctx.app).post('/api/auth/register')
+      .send({ name: 'umToque', email: 'um-toque@example.com', password: 'senha123', gender: 'Homem', birthDate: '1990-01-01', city: 'Fortaleza', state: 'CE' })).body;
+    const id = conta.user.id as string;
+    const criar = (caminho = '/chat') => criarLinkDeEntrada(ctx.db, { userId: id, campanha: 'teste', siteUrl: 'https://nosigilo.net', caminho });
+    const tokenDe = (url: string | null) => new URLSearchParams(new URL(String(url)).hash.slice(1)).get('t');
+    const usar = (token: unknown) => request(ctx.app).post('/api/auth/entrar-link').send({ token });
+
+    const url = await criar();
+    expect(url).toMatch(/^https:\/\/nosigilo\.net\/entrar#t=[\w-]{43}&ir=%2Fchat$/);
+    expect(await criar('//site-falso.com')).toContain('ir=%2Ffeed');
+    // O banco guarda só o hash.
+    expect(JSON.stringify(await queryAll(ctx.db, 'SELECT * FROM login_links WHERE user_id = ?', [id]))).not.toContain(String(tokenDe(url)));
+
+    const entrou = await usar(tokenDe(url)).expect(200);
+    expect(entrou.body.user.id).toBe(id);
+    expect(entrou.body.metodo).toBe('senha');
+    await request(ctx.app).get('/api/auth/me').set({ Authorization: `Bearer ${entrou.body.token}` }).expect(200);
+    await usar(tokenDe(url)).expect(400);
+    await usar('qualquer').expect(400);
+    await usar({ $ne: 1 }).expect(400);
+
+    // Dois toques ao mesmo tempo: só um entra.
+    const duplo = tokenDe(await criar());
+    expect((await Promise.all([usar(duplo), usar(duplo)])).map((r) => r.status).sort()).toEqual([200, 400]);
+
+    const vencido = tokenDe(await criar());
+    await run(ctx.db, "UPDATE login_links SET expires_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ? AND used_at IS NULL", [id]);
+    await usar(vencido).expect(400);
+
+    const antesDaSenha = tokenDe(await criar());
+    await run(ctx.db, 'UPDATE users SET tokens_validos_desde = ? WHERE id = ?', [new Date(Date.now() + 1000).toISOString(), id]);
+    await usar(antesDaSenha).expect(400);
+    await run(ctx.db, 'UPDATE users SET tokens_validos_desde = NULL WHERE id = ?', [id]);
+
+    for (const campo of ['is_admin', 'two_factor_email', 'is_banned', 'is_deactivated']) {
+      const antes = tokenDe(await criar());
+      await run(ctx.db, `UPDATE users SET ${campo} = 1 WHERE id = ?`, [id]);
+      expect(await criar()).toBeNull();
+      await usar(antes).expect(400);
+      await run(ctx.db, `UPDATE users SET ${campo} = 0 WHERE id = ?`, [id]);
+    }
+  });
+
+  it('volta premium: so sai com aprovacao, para quem sumiu de 7 a 30 dias, uma vez', async () => {
+    const agora = Date.parse('2026-12-26T14:00:00.000Z'); // 11h em Brasília
+    const dia = (n: number) => new Date(agora + n * 86_400_000).toISOString();
+    const criar = async (nome: string, visto: number, fim: number, extra = '') => {
+      const r = (await request(ctx.app).post('/api/auth/register')
+        .send({ name: nome, email: `${nome}@example.com`, password: 'senha123', gender: 'Homem', birthDate: '1990-01-01', city: 'Fortaleza', state: 'CE' })).body;
+      await run(ctx.db, `UPDATE users SET is_premium = 1, last_seen_at = ?, hub_license_end_at = ?${extra} WHERE id = ?`, [dia(visto), dia(fim), r.user.id]);
+    };
+    await criar('voltaSim', -10, 20);
+    await criar('voltaRecente', -2, 20);
+    await criar('voltaAntigo', -45, 20);
+    await criar('voltaVencendo', -10, 1);
+    await criar('voltaSemEmail', -10, 20, ', notify_email = 0');
+
+    const env = { FRONTEND_ORIGIN: 'https://nosigilo.net', JWT_SECRET: 'test-secret', RESEND_API_KEY: 'x', RESEND_FROM_EMAIL: 'a@b.c', APP_NAME: 'NoSigilo Test' } as any;
+    const envios: any[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_u: any, o: any) => { envios.push(JSON.parse(o.body)); return new Response('{}', { status: 200 }); }) as any;
+    const ligar = () => run(ctx.db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('volta_premium', 'enviar@2026-12-26T14:00:00.000Z', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [dia(0)]);
+    try {
+      expect(await runVoltaPremium(ctx.db, env, agora)).toBe(0); // sem aprovação
+      await ligar();
+      expect(await runVoltaPremium(ctx.db, env, agora - 5 * 60_000)).toBe(0); // antes da hora marcada
+      expect(await runVoltaPremium(ctx.db, env, agora + 12 * 3_600_000)).toBe(0); // 23h: espera
+      expect(await runVoltaPremium(ctx.db, env, agora)).toBe(1);
+      await ligar();
+      expect(await runVoltaPremium(ctx.db, env, agora)).toBe(0); // ninguém recebe duas vezes
+    } finally { globalThis.fetch = original; }
+    expect(envios).toHaveLength(1);
+    expect(envios[0].to).toEqual(['voltasim@example.com']);
+    expect(envios[0].subject).toBe('💎 voltaSim, seu premium está ativo até 15/01');
+    expect(envios[0].html).toContain('/entrar#t=');
+    expect(envios[0].html).toContain('Entrar com um toque');
   });
 
   it('verificacao em duas etapas: cinco erros matam o codigo', async () => {

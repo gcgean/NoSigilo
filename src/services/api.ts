@@ -63,6 +63,12 @@ export const authService = {
     return response.data;
   },
 
+  // Botão "Entrar com um toque" dos e-mails (link de uso único).
+  entrarPorLink: async (token: string) => {
+    const response = await apiClient.post('/auth/entrar-link', { token });
+    return response.data;
+  },
+
   // Segundo passo do login quando a verificação em duas etapas pede código.
   loginVerify: async (challengeId: string, code: string, trustDevice: boolean) => {
     const response = await apiClient.post('/auth/login/2fa', { challengeId, code, trustDevice });

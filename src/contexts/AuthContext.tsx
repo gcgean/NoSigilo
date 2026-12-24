@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { appService, authService, profileService, subscriptionsService } from '@/services/api';
 import { hasPremiumAccess } from '@/utils/premium';
+import { guardarUltimoAcesso } from '@/utils/ultimoAcesso';
 import { protegerDadosDoApp, renovarSessao } from '@/utils/sessao';
 import { guardarTokenDoAparelho, lerTokenDoAparelho } from '@/lib/aparelhoConfiavel';
 
@@ -106,6 +107,8 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<User | DesafioDoisFatores>;
   confirmarLoginDoisFatores: (email: string, challengeId: string, code: string, confiar: boolean) => Promise<User | ConfiguracaoTotp>;
   confirmarLoginTotp: (challengeId: string, code: string) => Promise<User>;
+  /** Botão "Entrar com um toque" dos e-mails. */
+  entrarPorLink: (token: string) => Promise<User>;
   /** Ativa o app e devolve os códigos de recuperação; a sessão só começa ao chamar entrar(). */
   ativarTotpNoLogin: (setupToken: string, code: string) => Promise<{ recoveryCodes: string[]; entrar: () => User }>;
   register: (data: RegisterData) => Promise<any>;
@@ -378,6 +381,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return concluirSessao(result, settings);
   };
 
+  const entrarPorLink = async (token: string) => {
+    const [result, settings] = await Promise.all([
+      authService.entrarPorLink(token),
+      appService.getSettings().catch(() => ({ subscriptionsEnabled: true })),
+    ]);
+    // Da próxima vez o login já vem pronto: e-mail preenchido ou o aviso do Google.
+    if (result.metodo === 'google') guardarUltimoAcesso({ metodo: 'google' });
+    else if (result.user?.email) guardarUltimoAcesso({ metodo: 'senha', email: String(result.user.email) });
+    return concluirSessao(result, settings);
+  };
+
   // Não grava a sessão ainda: a tela mostra os códigos de recuperação primeiro
   // e só entra quando a pessoa confirmar que guardou (ver Login.tsx).
   const ativarTotpNoLogin = async (setupToken: string, code: string) => {
@@ -517,6 +531,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         confirmarLoginDoisFatores,
         confirmarLoginTotp,
+        entrarPorLink,
         ativarTotpNoLogin,
         register,
         logout,

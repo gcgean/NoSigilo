@@ -45,6 +45,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const PendingApproval = lazy(() => import("./pages/PendingApproval"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
+const EntrarPorLink = lazy(() => import("./pages/EntrarPorLink"));
 const Subscriptions = lazy(() => import("./pages/Subscriptions"));
 const Welcome = lazy(() => import("./pages/Welcome"));
 const Renovar = lazy(() => import("./pages/Renovar"));
@@ -134,6 +135,8 @@ const App = () => (
                     <Route path="/register" element={<Register />} />
                     <Route path="/pending-approval" element={<PendingApproval />} />
                     <Route path="/auth/callback" element={<AuthCallback />} />
+                    {/* Botão "Entrar com um toque" dos e-mails: link de uso único. */}
+                    <Route path="/entrar" element={<EntrarPorLink />} />
                     <Route path="/plans" element={<Navigate to="/subscriptions" replace />} />
                     <Route path="/convites" element={<Navigate to="/invites" replace />} />
                     <Route path="/invite/:token" element={<InviteLanding />} />

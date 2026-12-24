@@ -38,10 +38,11 @@ import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo,
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
+import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import {
   cancelHubSubscription,
@@ -3381,8 +3382,9 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
          AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'
          AND ${ehDomingo ? 'u.last_seen_at IS NOT NULL AND u.last_seen_at < ? AND u.last_seen_at >= ?' : '(u.last_seen_at IS NULL OR u.last_seen_at < ?)'}
          AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
+         AND NOT EXISTS (SELECT 1 FROM reengagement_emails vp WHERE vp.user_id = u.id AND vp.campaign = 'volta_premium' AND vp.sent_at >= ?)
          AND ${filtroEnvios}`,
-      ehDomingo ? [ha7d, ha30d, ha13d] : [ha7d, ha48h]
+      ehDomingo ? [ha7d, ha30d, ha7d, ha13d] : [ha7d, ha7d, ha48h]
     )) as any[];
     const users = ehDomingo
       ? todos.filter((u: any) => Number(u.visitas || 0) + Number(u.curtidas || 0) + Number(u.mensagens || 0) > 0)
@@ -3435,12 +3437,18 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       }
       let status: 'sent' | 'skipped' | 'error' = 'error';
       let errorMsg: string | null = null;
+      let entrar: string | null = null;
       try {
+        // Domingo: o botão já entra na conta, sem senha (quem sumiu costuma não lembrar).
+        if (ehDomingo) entrar = await criarLinkDeEntrada(db, {
+          userId: String(user.id), campanha, siteUrl: env.FRONTEND_ORIGIN || 'https://nosigilo.net',
+          caminho: Number(user.mensagens || 0) > 0 ? '/chat' : '/notifications',
+        });
         const opcoesEmail = { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl: env.FRONTEND_ORIGIN || 'https://nosigilo.net' };
         const r = ehDomingo
           ? await sendPerfilBombandoEmail(opcoesEmail, {
               to: String(user.email), userName: String(user.name || 'você'),
-              visitas: Number(user.visitas || 0), curtidas: Number(user.curtidas || 0), mensagens: Number(user.mensagens || 0),
+              visitas: Number(user.visitas || 0), curtidas: Number(user.curtidas || 0), mensagens: Number(user.mensagens || 0), entrar,
             })
           : await sendCasaConviteEmail(opcoesEmail, { to: String(user.email), userName: String(user.name || 'você'), tema });
         status = (r as any)?.skipped ? 'skipped' : 'sent';
@@ -3448,6 +3456,7 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       } catch (e: any) {
         status = 'error'; errorMsg = String(e?.message ?? e); errors++;
       }
+      if (status === 'sent' && entrar) await avisarBotaoNoEmail(db, env, String(user.id), `${primeiroNome(user.name)}, seu perfil teve movimento`);
       cotaSeguidas = errorMsg && errorMsg.includes('monthly_quota_exceeded') ? cotaSeguidas + 1 : 0;
       if (status !== 'skipped') {
         try {
@@ -3462,6 +3471,80 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
   } finally {
     weekendBlastRunning = false;
   }
+}
+
+const primeiroNome = (nome: unknown) => String(nome || '').trim().split(' ')[0] || 'Oi';
+
+/** Notificação que acompanha o e-mail. NÃO leva o link de entrada: qualquer
+ *  pessoa com o celular na mão entraria. Falha aqui não atrapalha o envio. */
+async function avisarBotaoNoEmail(db: DbHandle, env: Env, userId: string, title: string) {
+  try {
+    await sendPushToUser({ db, env }, {
+      userId,
+      payload: { title, body: 'Mandamos um botão no seu e-mail para você entrar sem senha.', url: '/login', tag: 'botao-no-email' },
+    });
+  } catch (err) { console.error('[botao-no-email] push falhou', err); }
+}
+
+// ─── Envio único: premium ativo que sumiu há 7 a 30 dias ─────────────────────
+// Só roda quando system_settings.volta_premium = 'enviar@<data ISO>' (o dono
+// aprova antes) e a data chegou, entre 9h e 21h de Brasília. Ao terminar vira 'enviada'; cada pessoa recebe uma vez.
+let voltaPremiumRodando = false;
+export async function runVoltaPremium(db: DbHandle, env: Env, agora = Date.now()): Promise<number> {
+  if (voltaPremiumRodando || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return 0;
+  const horaBrt = new Date(agora - 3 * 3_600_000).getUTCHours();
+  if (horaBrt < 9 || horaBrt >= 21) return 0;
+  const marcado = String((await getSystemSetting(db, 'volta_premium')) || '').match(/^enviar@(.+)$/);
+  if (!marcado || !(Date.parse(marcado[1]) <= agora)) return 0;
+  voltaPremiumRodando = true;
+  let enviados = 0; let erros = 0; let errosSeguidos = 0;
+  try {
+    await setSystemSetting(db, 'volta_premium', 'enviando');
+    const vistoEm = db.mode === 'pg' ? `TO_CHAR(u.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')` : 'u.last_seen_at';
+    const pessoas = (await queryAll(
+      db,
+      `SELECT u.id, u.name, u.email, u.hub_license_end_at,
+              (SELECT COUNT(*) FROM profile_visits pv WHERE pv.visited_user_id = u.id AND pv.created_at > ${vistoEm}) AS visitas,
+              (SELECT COUNT(*) FROM likes l WHERE l.target_type = 'user' AND l.target_id = u.id AND l.created_at > ${vistoEm}) AS curtidas,
+              (SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                 WHERE (c.user_a_id = u.id OR c.user_b_id = u.id) AND m.sender_id != u.id AND m.is_read = 0 AND m.created_at > ${vistoEm}) AS mensagens
+       FROM users u
+       WHERE u.email IS NOT NULL AND u.email != '' AND u.email NOT LIKE '%@nosigilo.internal'
+         AND u.is_premium = 1 AND u.hub_license_end_at IS NOT NULL AND u.deleted_at IS NULL
+         AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
+         AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.state, '') <> 'PT'
+         AND u.last_seen_at < ? AND u.last_seen_at >= ?
+         AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
+         AND NOT EXISTS (SELECT 1 FROM reengagement_emails re WHERE re.user_id = u.id AND re.campaign = 'volta_premium' AND re.status = 'sent')`,
+      [new Date(agora - 7 * 86_400_000).toISOString(), new Date(agora - 30 * 86_400_000).toISOString()]
+    )) as any[];
+    const siteUrl = env.FRONTEND_ORIGIN || 'https://nosigilo.net';
+    for (const u of pessoas) {
+      const fimMs = Date.parse(String(u.hub_license_end_at));
+      if (!(fimMs > agora + 2 * 86_400_000)) continue; // quase vencendo: já recebe os avisos de renovação
+      if (errosSeguidos >= 5) break; // cota do Resend acabou ou serviço fora
+      const entrar = await criarLinkDeEntrada(db, { userId: String(u.id), campanha: 'volta_premium', siteUrl, caminho: Number(u.mensagens || 0) > 0 ? '/chat' : '/feed' });
+      if (!entrar) continue;
+      let erro: string | null = null;
+      try {
+        await sendVoltaPremiumEmail(
+          { apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl },
+          { to: String(u.email), userName: String(u.name || 'você'), fimMs, visitas: Number(u.visitas || 0), curtidas: Number(u.curtidas || 0), mensagens: Number(u.mensagens || 0), entrar }
+        );
+        enviados++; errosSeguidos = 0;
+      } catch (e: any) { erro = String(e?.message ?? e); erros++; errosSeguidos++; }
+      await run(db, 'INSERT INTO reengagement_emails (id, user_id, sent_at, status, error_message, campaign) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), String(u.id), nowIso(), erro ? 'error' : 'sent', erro, 'volta_premium']);
+      if (!erro) await avisarBotaoNoEmail(db, env, String(u.id), `${primeiroNome(u.name)}, seu premium está ativo`);
+      await new Promise((r) => setTimeout(r, 120)); // respeita o limite do Resend
+    }
+    await setSystemSetting(db, 'volta_premium', 'enviada');
+    await db.persist();
+    console.log(`[volta-premium] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
+  } finally {
+    voltaPremiumRodando = false;
+  }
+  return enviados;
 }
 
 // Verifica a cada 5 min; dispara uma vez quando entra na janela sex/sáb 20h (BRT).
@@ -3697,6 +3780,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     if ((day === 5 || day === 6 || day === 0) && hour === 20) {
       void runWeekendEngagementBlast(db, env);
     }
+    void runVoltaPremium(db, env).catch((err) => console.error('[volta-premium] fatal', err));
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)
@@ -6082,6 +6166,18 @@ export function createApp(options: { db: DbHandle; env: Env }) {
       }
     }
     await concluirLogin(req, res, row);
+  });
+
+  // Botão "Entrar com um toque" dos e-mails. É POST de propósito: programas que
+  // abrem os links do e-mail para conferir (GET) não gastam o uso único.
+  app.post('/api/auth/entrar-link', authRateLimiter, async (req, res) => {
+    const conta = await usarLinkDeEntrada(db, String(req.body?.token || ''));
+    await persist();
+    if (!conta) {
+      res.status(400).json({ error: 'link_invalido' });
+      return;
+    }
+    await concluirLogin(req, res, conta, { metodo: conta.password_hash ? 'senha' : 'google' });
   });
 
   app.get('/api/auth/pending-access', async (req, res) => {
