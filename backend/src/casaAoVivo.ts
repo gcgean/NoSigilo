@@ -11,14 +11,52 @@
 export const VIVO_CONVITE_MS = 2 * 60_000;
 /** Depois de uma recusa, a mesma pessoa espera antes de chamar de novo. */
 export const VIVO_ESPERA_RECUSA_MS = 3 * 60_000;
-/** Validade da senha temporária do retransmissor: cobre a noite inteira. */
-const TURN_VALE_S = 5 * 3600;
+/** Um ao vivo dura no máximo isto; depois é só chamar de novo. */
+export const VIVO_MAX_MS = 2 * 3600_000;
+/** Validade da senha temporária do retransmissor (um pouco mais que o máximo). */
+const TURN_VALE_S = 2 * 3600 + 300;
+/** Quantas senhas cada ao vivo pode pedir (os dois, com folga para tentar de novo). */
+export const VIVO_MAX_SENHAS = 6;
+
+/*
+ * Trava de gasto (24/12/2026, pedido do dono: nada pago sem ele autorizar antes).
+ * A Cloudflare dá 1.000 GB grátis por mês e cobra o que passar, sem parar sozinha.
+ * Contamos cada hora como 2 GB (o real é no máximo ~0,95) e fechamos o ao vivo em 800,
+ * somando sempre os últimos 31 dias, que cobre qualquer dia de virada da fatura.
+ * NÃO aumentar o limite sem o dono autorizar.
+ */
+export const VIVO_GB_POR_HORA = 2;
+export const VIVO_LIMITE_GB = 800;
+export type UsoDoVivo = { dias: Record<string, number>; avisado: number };
+const diaDe = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+export function lerUso(valor: unknown): UsoDoVivo {
+  if (valor === undefined || valor === null || valor === '') return { dias: {}, avisado: 0 };
+  // Registro estragado lança erro: quem chama fecha o ao vivo em vez de contar do zero.
+  const v = JSON.parse(String(valor));
+  if (!v || typeof v.dias !== 'object' || Object.values(v.dias).some((n) => typeof n !== 'number')) throw new Error('uso do ao vivo ilegível');
+  return { dias: v.dias, avisado: Number(v.avisado) || 0 };
+}
+/** Soma os segundos de hoje e esquece o que tem mais de 31 dias. */
+export function somarUso(uso: UsoDoVivo, segundos: number, agora = Date.now()): UsoDoVivo {
+  const corte = diaDe(agora - 31 * 86_400_000);
+  const dias = Object.fromEntries(Object.entries(uso.dias).filter(([d]) => d >= corte));
+  dias[diaDe(agora)] = (dias[diaDe(agora)] ?? 0) + segundos;
+  return { dias, avisado: uso.avisado };
+}
+export const gbDoUso = (uso: UsoDoVivo) => (Object.values(uso.dias).reduce((t, s) => t + s, 0) / 3600) * VIVO_GB_POR_HORA;
+/** Marco (50, 80 ou 100% do limite) que o uso já alcançou. */
+export const marcoDoUso = (gb: number) => [100, 80, 50].find((m) => gb >= (VIVO_LIMITE_GB * m) / 100) ?? 0;
 const MAX_SINAL = 20_000;
 
 export type Vivo = {
   id: string; fase: 'convite' | 'ligado'; de: string; para: string;
   /** Vencimento do convite. */
   ate: number; desde: number | null;
+  /** Até quando o tempo já entrou na conta do gasto. */
+  contadoEm?: number;
+  /** Senhas temporárias entregues: canceladas quando o ao vivo acaba. */
+  senhas?: string[]; pedidosDeSenha?: number;
 };
 
 export type ServidorDeVideo = { urls: string[]; username?: string; credential?: string };
@@ -62,6 +100,15 @@ export async function configDeVideo(env: Ambiente, buscar: typeof fetch = fetch)
     console.warn('[ao-vivo] retransmissor fora do ar', (e as Error)?.message);
     return null;
   } finally { clearTimeout(relogio); }
+}
+
+/** Cancela uma senha temporária. Se falhar, ela vence sozinha. */
+export async function cancelarSenha(env: Ambiente, usuario: string, buscar: typeof fetch = fetch): Promise<void> {
+  const chave = chaveDaCloudflare(env);
+  if (!chave) return;
+  await buscar(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(chave.id)}/credentials/${encodeURIComponent(usuario)}/revoke`, {
+    method: 'POST', headers: { Authorization: `Bearer ${chave.segredo}` },
+  }).catch(() => {});
 }
 
 /** Quem enxerga o botão: desligado (padrão), só teste (admin) ou todos. */

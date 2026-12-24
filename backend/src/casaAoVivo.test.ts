@@ -7,7 +7,7 @@ import { initDb, run, queryAll } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { entrarNosTestes } from './entrarNosTestes.js';
-import { configDeVideo, limparSinal } from './casaAoVivo.js';
+import { cancelarSenha, configDeVideo, gbDoUso, lerUso, limparSinal, marcoDoUso, somarUso, VIVO_LIMITE_GB, VIVO_MAX_MS } from './casaAoVivo.js';
 
 describe('A Casa: câmera ao vivo na cabine', () => {
   let db: DbHandle;
@@ -155,11 +155,27 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     expect(JSON.stringify(c)).not.toContain('segredo1');
     const [url, pedido] = ok.mock.calls[0] as any;
     expect(url).toBe('https://rtc.live.cloudflare.com/v1/turn/keys/chave1/credentials/generate-ice-servers');
-    expect(JSON.parse(pedido.body)).toEqual({ ttl: 5 * 3600 });
+    expect(JSON.parse(pedido.body)).toEqual({ ttl: 2 * 3600 + 300 });
     expect(await configDeVideo(env, responde(401, {}) as any)).toBeNull();
     expect(await configDeVideo(env, responde(201, { iceServers: [] }) as any)).toBeNull();
     expect(await configDeVideo(env, vi.fn(async () => { throw new Error('rede'); }) as any)).toBeNull();
     expect(await configDeVideo({ NODE_ENV: 'production' })).toBeNull();
+  });
+
+  it('conta do gasto: janela de 31 dias, contada para mais, e registro estragado não vira zero', async () => {
+    const hoje = Date.parse('2026-12-24T12:00:00Z');
+    const uso = somarUso(lerUso(JSON.stringify({ dias: { '2026-10-01': 9e9, '2026-11-24': 3600 }, avisado: 0 })), 3600, hoje);
+    expect(uso.dias).toEqual({ '2026-11-24': 3600, '2026-12-24': 3600 });
+    expect(gbDoUso(uso)).toBe(4);
+    expect([399, 400, 640, 799, 800].map(marcoDoUso)).toEqual([0, 50, 80, 80, 100]);
+    // Folga até a parte grátis (1.000 GB): nunca subir sem o dono autorizar.
+    expect(VIVO_LIMITE_GB).toBeLessThanOrEqual(800);
+    expect(gbDoUso(lerUso(null))).toBe(0);
+    expect(() => lerUso('{')).toThrow();
+    expect(() => lerUso('{"dias":{"2026-12-24":"x"}}')).toThrow();
+    const buscar = vi.fn(async () => new Response(null, { status: 204 }));
+    await cancelarSenha({ TURN_KEY_ID: 'k', TURN_KEY_TOKEN: 's' }, 'u:1', buscar as any);
+    expect((buscar.mock.calls[0] as any)[0]).toBe('https://rtc.live.cloudflare.com/v1/turn/keys/k/credentials/u%3A1/revoke');
   });
 
   it('sinais: nada fora do WebRTC', () => {
@@ -168,4 +184,40 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     expect(limparSinal({ tipo: 'caminho', candidato: { candidate: 'c', sdpMid: '0', sdpMLineIndex: 0, extra: 'x' } }))
       .toEqual({ tipo: 'caminho', candidato: { candidate: 'c', sdpMid: '0', sdpMLineIndex: 0 } });
   });
+
+  it('trava de gasto: chegou no limite, desliga quem está ao vivo, avisa uma vez e não deixa chamar', async () => {
+    const depois = (ms: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(Date.now() + ms)); };
+    const guardado = async () => JSON.parse(((await queryAll(db, "SELECT value FROM system_settings WHERE key = 'casa_ao_vivo_uso'", [])) as any[])[0]?.value ?? 'null');
+    await ligarAoVivo('todos');
+    depois(3 * 3600_000);
+    const a = await criar('Gil', 'Homem');
+    const b = await criar('Hana', 'Mulher');
+    let id = await abrirCabine(a, b);
+    const chamar = async () => {
+      const r = await cab(a, id, 'vivo', { acao: 'chamar' });
+      if (r.status !== 200) return r;
+      return cab(b, id, 'vivo', { acao: 'aceitar', vivoId: r.body.cabine.vivo.id });
+    };
+    expect((await chamar()).status).toBe(200);
+    // Máximo de senhas por ao vivo.
+    for (let i = 0; i < 6; i++) expect((await config(a, id)).status).toBe(200);
+    expect((await config(a, id)).status).toBe(429);
+    depois(VIVO_MAX_MS + 1000);
+    await casa().tick();
+    expect((await ver(a, id))?.vivo ?? null).toBeNull();
+    const antes = gbDoUso(await guardado());
+    expect(antes).toBeGreaterThanOrEqual(4);
+
+    // Falta pouco para o limite: 1 minuto de ao vivo já passa.
+    const quase = (VIVO_LIMITE_GB / 2) * 3600 - 90;
+    await run(db, "UPDATE system_settings SET value = ? WHERE key = 'casa_ao_vivo_uso'", [JSON.stringify({ dias: { [new Date().toISOString().slice(0, 10)]: quase }, avisado: 80 })]);
+    (app.get('casaAvisos') as any).relerUsoDoVivo();
+    id = await abrirCabine(a, b);
+    expect((await chamar()).status).toBe(200);
+    depois(35_000);
+    await casa().tick();
+    expect((await guardado()).avisado).toBe(100);
+    expect(await ver(a, id)).toMatchObject({ vivo: null, vivoLiberado: false });
+    expect((await chamar()).status).not.toBe(200);
+  }, 60_000);
 });

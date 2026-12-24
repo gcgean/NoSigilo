@@ -31,7 +31,10 @@ import {
 } from './casaBrincadeiras.js';
 
 type Categoria = 'homem' | 'mulher' | 'casal' | 'outros';
-import { configDeVideo, lerModoDoVivo, limparSinal, temVideo, VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, type Vivo } from './casaAoVivo.js';
+import {
+  cancelarSenha, configDeVideo, gbDoUso, lerModoDoVivo, lerUso, limparSinal, marcoDoUso, somarUso, temVideo,
+  VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, VIVO_LIMITE_GB, VIVO_MAX_MS, VIVO_MAX_SENHAS, type UsoDoVivo, type Vivo,
+} from './casaAoVivo.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
@@ -776,14 +779,57 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     const modo = lerModoDoVivo(row?.value);
     const admins = modo === 'teste' ? ((await db.queryAll('SELECT id FROM users WHERE is_admin = 1', [])) as any[]).map((x) => String(x.id)) : [];
     vivoCache = { modo, admins: new Set(admins), lidoEm: Date.now() };
+    await lerUsoDoVivo();
+  };
+  // Trava de gasto (casaAoVivo.ts). null = ainda não leu ou não conseguiu ler: ao vivo fechado.
+  let usoDoVivo: UsoDoVivo | null = null;
+  let segundosDoVivo = 0;
+  const lerUsoDoVivo = async () => {
+    if (usoDoVivo) return;
+    const row = (await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_ao_vivo_uso' LIMIT 1", [])) as any;
+    usoDoVivo = lerUso(row?.value);
+  };
+  const gastoLiberado = () => usoDoVivo !== null && gbDoUso(somarUso(usoDoVivo, segundosDoVivo)) < VIVO_LIMITE_GB;
+  const contarTempoDoVivo = (v: Vivo) => {
+    if (v.fase !== 'ligado' || !v.contadoEm) return;
+    segundosDoVivo += Math.max(0, (Date.now() - v.contadoEm) / 1000);
+    v.contadoEm = Date.now();
+  };
+  /** A cada batida da Casa: soma o tempo, guarda, avisa o dono nos marcos e fecha no limite. */
+  const conferirGastoDoVivo = async () => {
+    const ligados = [...cabines.values()].filter((c) => c.vivo?.fase === 'ligado');
+    if (ligados.length === 0 && segundosDoVivo === 0) return;
+    await lerUsoDoVivo();
+    for (const c of ligados) if (c.vivo) contarTempoDoVivo(c.vivo);
+    const uso = somarUso(usoDoVivo!, segundosDoVivo);
+    segundosDoVivo = 0;
+    const gb = gbDoUso(uso);
+    const marco = marcoDoUso(gb);
+    const avisar = marco > uso.avisado;
+    uso.avisado = marco;
+    usoDoVivo = uso;
+    if (marco === 100) for (const c of ligados) encerrarVivo(c, '🎥 A câmera ao vivo ficou indisponível por agora.');
+    for (const c of ligados) { conferirVivo(c); if (!c.vivo) avisarCabine(c); }
+    if (avisar) {
+      void deps.alertar(marco === 100
+        ? `🛑 A Casa: a câmera ao vivo foi DESLIGADA sozinha. A conta de segurança chegou a ${Math.round(gb)} GB em 31 dias e a parte grátis da Cloudflare é 1.000 GB. Só volta com a sua autorização ou quando o uso baixar.`
+        : `📊 A Casa: a câmera ao vivo já usou ${marco}% do limite de segurança (${Math.round(gb)} de ${VIVO_LIMITE_GB} GB em 31 dias, contando com folga). Ainda está na parte grátis (1.000 GB). Em ${VIVO_LIMITE_GB} ela desliga sozinha.`).catch(() => {});
+    }
+    const valor = JSON.stringify(uso);
+    const existe = await db.queryOne("SELECT key FROM system_settings WHERE key = 'casa_ao_vivo_uso' LIMIT 1", []);
+    if (existe) await db.run("UPDATE system_settings SET value = ?, updated_at = ? WHERE key = 'casa_ao_vivo_uso'", [valor, new Date().toISOString()]);
+    else await db.run("INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_ao_vivo_uso', ?, ?)", [valor, new Date().toISOString()]);
+    await db.persist();
   };
   const vivoLiberado = (c: Cabine) =>
-    c.membros.size === 2 && temVideo(process.env)
+    c.membros.size === 2 && temVideo(process.env) && gastoLiberado()
     && (vivoCache.modo === 'todos' || (vivoCache.modo === 'teste' && [...c.membros.keys()].some((id) => vivoCache.admins.has(id))));
   const encerrarVivo = (c: Cabine, texto: string) => {
     const v = c.vivo;
     if (!v) return;
     c.vivo = null;
+    contarTempoDoVivo(v);
+    for (const s of v.senhas ?? []) void cancelarSenha(process.env, s);
     if (v.fase === 'ligado') registrarEvento(c.salaId, 'vivo_fim', v.de, v.para);
     msgCabine(c, { tipo: 'sistema', texto });
   };
@@ -794,6 +840,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     if (v.fase === 'convite' && Date.now() > v.ate) c.vivo = null;
     else if (c.aberta || c.membros.size !== 2 || !c.membros.has(v.de) || !c.membros.has(v.para)) {
       encerrarVivo(c, '🎥 A câmera ao vivo desligou: ela só funciona com vocês dois e a porta fechada.');
+    } else if (v.desde && Date.now() - v.desde > VIVO_MAX_MS) {
+      encerrarVivo(c, '🎥 A câmera ao vivo desligou depois de 2 horas. É só chamar de novo.');
     }
   };
 
@@ -1063,6 +1111,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   const fecharCabine = (c: Cabine) => {
     for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.fechou', { cabineId: c.id });
+    if (c.vivo) encerrarVivo(c, '🎥 A câmera ao vivo foi encerrada');
     cabines.delete(c.id);
   };
   const devolverProposta = async (pr: Proposta, motivo: string) => {
@@ -2594,6 +2643,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   // Pico de gente ao mesmo tempo na noite (vai para o painel de negócio).
   const picoDaNoite = new Map<string, number>();
   const tick = async () => {
+    await conferirGastoDoVivo().catch((err) => console.error('[ao-vivo] conta do gasto', err));
     const agora = Date.now();
     const noite = await noiteAtual();
     chaveDaNoite = noite?.chave ?? '';
@@ -3141,7 +3191,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const relogio = setInterval(() => { tick().catch((err) => console.error('[casa] tick', err)); }, 15_000);
   relogio.unref?.();
   // Os testes chamam os avisos direto, sem esperar o relógio de 15 s.
-  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo), abrirPalco: (salaId: SalaId) => abrirPalco(salas.get(salaId)!), apurarDestaques: () => apurarDestaques(true) });
+  app.set('casaAvisos', { lembrarReservas, convidarParaOTema, tick, iniciarJogo: (salaId: SalaId, tipo: string) => iniciarJogo(salas.get(salaId)!, tipo), abrirPalco: (salaId: SalaId) => abrirPalco(salas.get(salaId)!), apurarDestaques: () => apurarDestaques(true), relerUsoDoVivo: () => { usoDoVivo = null; vivoCache.lidoEm = 0; } });
 
   // ─── Rotas ────────────────────────────────────────────────────────────────
   const carregarPerfil = async (userId: string) => {
@@ -5721,8 +5771,12 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!v || (req.body as any)?.vivoId !== v.id) { res.status(410).json({ error: 'acabou', message: 'Esse convite já acabou.' }); return; }
     if (acao === 'aceitar') {
       if (v.para !== userId || v.fase !== 'convite') { res.status(409).json({ error: 'nao_pode' }); return; }
+      if (!vivoLiberado(c)) { c.vivo = null; avisarCabine(c); res.status(409).json({ error: 'indisponivel', message: 'A câmera ao vivo está indisponível agora.' }); return; }
       v.fase = 'ligado';
       v.desde = Date.now();
+      // Todo ao vivo já entra na conta com 1 minuto, mesmo que caia logo.
+      v.contadoEm = v.desde;
+      segundosDoVivo += 60;
       registrarEvento(c.salaId, 'vivo', v.de, v.para);
       msgCabine(c, { tipo: 'sistema', texto: '🎥🔥 Câmera ao vivo ligada. Nada fica gravado aqui, e qualquer um encerra quando quiser' });
     } else if (acao === 'recusar') {
@@ -5749,7 +5803,15 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   app.get('/api/casa/cabine/:id/vivo/config', deps.requireAuth, async (req, res) => {
     const c = cabineDe(req);
     if (!c?.membros.has(userDe(req)) || c.vivo?.fase !== 'ligado') { res.status(403).json({ error: 'sem_ao_vivo' }); return; }
+    const v = c.vivo;
+    // Limite por ao vivo: ninguém junta senhas do retransmissor.
+    v.pedidosDeSenha = (v.pedidosDeSenha ?? 0) + 1;
+    if (v.pedidosDeSenha > VIVO_MAX_SENHAS) { res.status(429).json({ error: 'muitas', message: 'Encerre e chame de novo.' }); return; }
     const config = await configDeVideo(process.env);
+    const senhas = (config?.iceServers ?? []).map((s) => s.username).filter((s): s is string => !!s);
+    // Encerrou enquanto a senha vinha: cancela na hora.
+    if (c.vivo !== v) { for (const s of senhas) void cancelarSenha(process.env, s); res.status(410).json({ error: 'acabou' }); return; }
+    v.senhas = [...(v.senhas ?? []), ...senhas];
     if (!config) { res.status(503).json({ error: 'indisponivel', message: 'A câmera ao vivo está indisponível agora.' }); return; }
     res.json(config);
   });
