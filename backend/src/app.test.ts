@@ -9,7 +9,7 @@ import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
 import { criarLinkDeEntrada } from './entradaPorLink.js';
 import { avisosDosEncontros } from './planosFdsRotas.js';
-import { createApp, runVoltaPremium, runConvitePlanos, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
+import { createApp, runVoltaPremium, runConvitePlanos, runAvisoPlanos, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
 import { calcularPermanencia, escolherFotoDaCabine, inicioDaNoitePortugal, noiteDePortugal, noiteDoHorario, ordenarParaResponder, pessoasDoMapa, quemFoiMarcado } from './casa.js';
 import type { DbHandle } from './db.js';
 
@@ -3600,6 +3600,12 @@ describe('nosigilo backend', () => {
     await criar('convOutroEstado', 'Casal (Ele/Ela)', 'AC', -10);
     await criar('convAtivo', 'Casal (Ele/Ela)', 'CE', -1);
     await criar('convSemEmail', 'Homem', 'CE', -10, ', notify_email = 0');
+    await criar('convMulher', 'Mulher', 'CE', -10);
+    await criar('avisoCasal', 'Casal (Ele/Ela)', 'CE', -1);
+    await criar('avisoMulher', 'Mulher', 'CE', -1);
+    await criar('avisoHomem', 'Homem', 'CE', -1);
+    await criar('avisoSoOnline', 'Mulher', 'CE', -1, ", availability_status = 'online_only'");
+    await criar('avisoPortugal', 'Mulher', 'PT', -1);
     await criar('convPremium', 'Homem', 'CE', -10, `, is_premium = 1, hub_license_end_at = '${dia(20)}'`);
     const por = (k: string, v: string) => run(ctx.db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [k, v, dia(0)]);
     const env = { FRONTEND_ORIGIN: 'https://nosigilo.net', JWT_SECRET: 'test-secret', RESEND_API_KEY: 'x', RESEND_FROM_EMAIL: 'a@b.c', APP_NAME: 'NoSigilo Test' } as any;
@@ -3611,12 +3617,28 @@ describe('nosigilo backend', () => {
       expect(await runConvitePlanos(ctx.db, env, agora)).toBe(0); // sem aprovação
       await por('planos_convite', `enviar@${dia(0)}`);
       expect(await runConvitePlanos(ctx.db, env, agora + 11 * 3_600_000)).toBe(0); // 23h: espera
-      expect(await runConvitePlanos(ctx.db, env, agora)).toBe(1);
+      expect(await runConvitePlanos(ctx.db, env, agora)).toBe(2);
       await por('planos_convite', `enviar@${dia(0)}`);
       expect(await runConvitePlanos(ctx.db, env, agora)).toBe(0);
     } finally { globalThis.fetch = original; await por('planos_fds', 'desligado'); await por('volta_premium', ''); await run(ctx.db, "UPDATE users SET is_premium = 0 WHERE name = 'convPremium'"); }
-    expect(envios[0].to).toEqual(['convcasal@example.com']);
-    expect(envios[0].subject).toBe('📅 convCasal, querem sair neste fim de semana?');
+    const assunto = (para: string) => envios.find((e) => e.to[0] === para)?.subject;
+    expect(assunto('convcasal@example.com')).toBe('📅 convCasal, querem sair neste fim de semana?');
+    expect(assunto('convmulher@example.com')).toBe('📅 convMulher, quer sair neste fim de semana?');
+
+    // Aviso no sino: só casais e mulheres ativos, no singular ou plural certo, uma vez. 19h em Brasília já é 22h em Lisboa.
+    const avisos: any[] = []; const as19 = Date.parse('2026-12-25T22:00:00.000Z');
+    const nome = async (id: string) => String(((await queryOne(ctx.db, 'SELECT name FROM users WHERE id = ?', [id])) as any).name);
+    const avisar = async (a: any) => { avisos.push([await nome(a.userId), a.title]); };
+    await por('planos_fds', 'todos');
+    expect(await runAvisoPlanos(ctx.db, avisar, as19)).toBe(0); // sem aprovação
+    await por('planos_aviso', 'enviar@2026-12-25T22:00:00.000Z');
+    expect(await runAvisoPlanos(ctx.db, avisar, as19 - 60_000)).toBe(0); // antes da hora
+    await runAvisoPlanos(ctx.db, avisar, as19);
+    expect(await runAvisoPlanos(ctx.db, avisar, as19)).toBe(0);
+    await por('planos_fds', 'desligado');
+    const recebeu = Object.fromEntries(avisos);
+    expect(recebeu.avisoCasal).toBe('Querem sair neste fim de semana?'); expect(recebeu.avisoMulher).toBe('Quer sair neste fim de semana?');
+    for (const n of ['avisoHomem', 'avisoSoOnline', 'avisoPortugal', 'convCasal']) expect(recebeu[n]).toBeUndefined();
     expect(envios[0].html).toContain('/entrar#t=');
   });
 

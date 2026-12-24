@@ -43,7 +43,7 @@ import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } f
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
 import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
-import { combinouParaTela, planosLiberados } from './planosFds.js';
+import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDoPerfil } from './planosFds.js';
 import { avisosDosEncontros, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import {
@@ -3595,12 +3595,12 @@ export async function runConvitePlanos(db: DbHandle, env: Env, agora = Date.now(
       let erro: string | null = null;
       try {
         await sendConvitePlanosEmail({ apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl },
-          { to: String(u.email), userName: String(u.name || 'você'), casal: ehCasal(u.gender), perto, entrar });
+          { to: String(u.email), userName: String(u.name || 'você'), casal: tipoDoPerfil(u.gender) === 'casal', perto, entrar });
         enviados++; errosSeguidos = 0;
       } catch (e: any) { erro = String(e?.message ?? e); erros++; errosSeguidos++; }
       await run(db, 'INSERT INTO reengagement_emails (id, user_id, sent_at, status, error_message, campaign) VALUES (?, ?, ?, ?, ?, ?)',
         [randomUUID(), String(u.id), new Date(agora).toISOString(), erro ? 'error' : 'sent', erro, 'planos_convite']);
-      if (!erro) await avisarBotaoNoEmail(db, env, String(u.id), `${primeiroNome(u.name)}, ${ehCasal(u.gender) ? 'querem' : 'quer'} sair neste fim de semana?`);
+      if (!erro) await avisarBotaoNoEmail(db, env, String(u.id), `${primeiroNome(u.name)}, ${tipoDoPerfil(u.gender) === 'casal' ? 'querem' : 'quer'} sair neste fim de semana?`);
       await new Promise((r) => setTimeout(r, 120)); // respeita o limite do Resend
     }
     await setSystemSetting(db, 'planos_convite', 'enviada');
@@ -3608,6 +3608,50 @@ export async function runConvitePlanos(db: DbHandle, env: Env, agora = Date.now(
     console.log(`[planos-convite] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
   } finally {
     convitePlanosRodando = false;
+  }
+  return enviados;
+}
+
+// ─── Envio único: aviso dos Planos para casais e mulheres ativos na semana ───
+// Só com system_settings.planos_aviso = 'enviar@<data ISO>' (o dono aprova antes). Vai no sino e
+// no push, das 9h às 21h de quem recebe. Fica de fora quem já marcou ou disse que não quer sair.
+let avisoPlanosRodando = false;
+export async function runAvisoPlanos(db: DbHandle, avisar: ReturnType<typeof avisoDePlano>, agora = Date.now()): Promise<number> {
+  if (avisoPlanosRodando) return 0;
+  const marcado = String((await getSystemSetting(db, 'planos_aviso')) || '').match(/^enviar@(.+)$/);
+  if (!marcado || !(Date.parse(marcado[1]) <= agora) || !fimDeSemana(new Date(agora), fusoDe('SP'))) return 0;
+  avisoPlanosRodando = true;
+  let enviados = 0; let erros = 0;
+  try {
+    await setSystemSetting(db, 'planos_aviso', 'enviando');
+    const liberacao = await getSystemSetting(db, 'planos_fds');
+    const pessoas = (await queryAll(db,
+      `SELECT u.id, u.gender, u.state, u.availability_status, u.availability_until FROM users u
+        WHERE u.last_seen_at >= ? AND (u.gender LIKE 'Casal%' OR u.gender = 'Mulher')
+          AND u.deleted_at IS NULL AND COALESCE(u.is_banned, 0) = 0 AND COALESCE(u.is_deactivated, 0) = 0
+          AND COALESCE(u.is_showcase, 0) = 0 AND COALESCE(u.is_admin, 0) = 0 AND COALESCE(u.allow_messages, 'everyone') <> 'nobody'`,
+      [new Date(agora - 7 * 86_400_000).toISOString()])) as any[];
+    for (const u of pessoas) {
+      try {
+        const fuso = fusoDe(u.state); const fds = fimDeSemana(new Date(agora), fuso); const { hora } = relogio(new Date(agora), fuso);
+        if (!fds || hora < 9 || hora >= 21 || !planosLiberados(liberacao, u.state)) continue;
+        const vale = !u.availability_until || new Date(u.availability_until).getTime() > agora;
+        if (vale && ['online_only', 'not_looking'].includes(String(u.availability_status))) continue;
+        if (await queryOne(db, 'SELECT 1 AS x FROM planos_fds WHERE fim_de_semana = ? AND user_id = ?', [fds.chave, String(u.id)])) continue;
+        const casal = tipoDoPerfil(u.gender) === 'casal';
+        await avisar({
+          userId: String(u.id), url: '/planos', tag: 'planos-convite',
+          title: casal ? 'Querem sair neste fim de semana?' : 'Quer sair neste fim de semana?',
+          body: casal ? 'Marquem o dia e vejam quem quer o mesmo, perto de vocês ou na viagem.' : 'Marque o dia e veja quem quer o mesmo, perto de você ou na viagem.',
+        });
+        enviados++;
+      } catch (err) { erros++; console.error('[planos-aviso] erro', err); }
+    }
+    await setSystemSetting(db, 'planos_aviso', 'enviada');
+    await db.persist();
+    console.log(`[planos-aviso] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
+  } finally {
+    avisoPlanosRodando = false;
   }
   return enviados;
 }
@@ -3852,6 +3896,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
       void runWeekendEngagementBlast(db, env);
     }
     void runVoltaPremium(db, env).catch((err) => console.error('[volta-premium] fatal', err));
+    void runAvisoPlanos(db, avisoDePlano(db, env)).catch((err) => console.error('[planos-aviso] fatal', err));
     void runConvitePlanos(db, env).catch((err) => console.error('[planos-convite] fatal', err));
     void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
   };
