@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Rolagem do chat d'A Casa (salas e cabines) no jeito dos grupos do WhatsApp:
@@ -138,6 +138,19 @@ export function useRolagemDoChat<T extends MsgBase>(opts: {
     const resposta = deFora.find((m) => (m.resposta && minhas.has(m.resposta.id)) || (!!marcaMeu && !!m.texto && m.texto.toLowerCase().includes(marcaMeu)));
     if (resposta) setMencao((x) => x ?? resposta.id);
   }, [chave, mensagens, meuId, meuNome]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // O cartão da brincadeira abre, fecha ou cresce (na lista ou acima dela) sem chegar
+  // mensagem nova: quem estava no fim continua no fim, em vez de ver "N novas".
+  useEffect(() => {
+    const el = listaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (noFimRef.current && chaveCarregada.current === chaveAtual.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    Array.from(el.children).forEach((filho) => ro.observe(filho));
+    return () => ro.disconnect();
+  }, [chave, mensagens]);
 
   // Depois de posicionar na primeira carga, confere se ficou no fim.
   const aoRolarDepois = () => requestAnimationFrame(() => aoRolar());

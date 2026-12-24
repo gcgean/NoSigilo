@@ -193,7 +193,7 @@ function useSegundosAte(iso?: string) {
   return iso ? Math.max(0, Math.round((Date.parse(iso) - agora) / 1000)) : 0;
 }
 
-function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera }: { jogo: Jogo; podeFalar: boolean; onJogar: (valor: unknown) => void; onCamera: () => void }) {
+function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera, comFechar }: { jogo: Jogo; podeFalar: boolean; onJogar: (valor: unknown) => void; onCamera: () => void; /** Deixa espaço no canto para o ✕ não cobrir o contador. */ comFechar?: boolean }) {
   const segundos = useSegundosAte(jogo.fimEm);
   const titulo = TITULO_JOGO[jogo.tipo];
   const camera = (rotulo: string) => (
@@ -203,7 +203,7 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera }: { jogo: Jogo; pode
   );
   return (
     <div className="mx-3 my-2 rounded-2xl border border-fuchsia-500/40 bg-gradient-to-br from-fuchsia-950/80 to-rose-950/80 p-3 text-white shadow-lg">
-      <div className="mb-1 flex items-center justify-between text-xs font-semibold text-fuchsia-200">
+      <div className={cn('mb-1 flex items-center justify-between text-xs font-semibold text-fuchsia-200', comFechar && 'pr-8')}>
         <span>{titulo}</span>
         <span className="tabular-nums">{segundos}s</span>
       </div>
@@ -1656,7 +1656,7 @@ export default function Casa() {
         && !((estado.jogo.tipo === 'enquete' || estado.jogo.tipo === 'eu_nunca' || estado.jogo.tipo === 'quiz') && estado.jogo.meuVoto != null) && (
         (estado.jogo.souAlvo || estado.jogo.souParte || jogoExpandido === estado.jogo.id) ? (
         <div className="relative">
-          <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} />
+          <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} comFechar />
           <div className="absolute right-5 top-4 flex gap-1">
             {!estado.jogo.souAlvo && !estado.jogo.souParte && (
               <button type="button" aria-label="Recolher" onClick={() => setJogoExpandido(null)}

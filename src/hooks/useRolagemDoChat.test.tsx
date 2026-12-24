@@ -142,4 +142,30 @@ describe('rolagem do chat d\'A Casa', () => {
     descer();
     expect(sessionStorage.getItem('nosigilo:casa-lida:sala')).toBe('m29');
   });
+
+  it('cartão que cresce sem mensagem nova: quem estava no fim continua no fim, quem subiu fica onde está', () => {
+    const vigias: { cb: () => void; alvos: Element[] }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      v: { cb: () => void; alvos: Element[] };
+      constructor(cb: () => void) { this.v = { cb, alvos: [] }; vigias.push(this.v); }
+      observe(e: Element) { this.v.alvos.push(e); }
+      disconnect() { this.v.alvos = []; }
+    });
+    try {
+      render(<Chat chave="palco" />);
+      const lista = screen.getByTestId('lista');
+      let altura = 1000;
+      Object.defineProperty(lista, 'scrollHeight', { configurable: true, get: () => altura });
+      Object.defineProperty(lista, 'clientHeight', { configurable: true, value: 400 });
+      const vigia = vigias.filter((v) => v.alvos.length > 0).at(-1)!;
+      // O cartão pode estar numa mensagem antiga: todas são vigiadas.
+      expect(vigia.alvos).toContain(lista.children[0]);
+      lista.scrollTop = 600; fireEvent.scroll(lista);
+      altura = 1300; act(() => vigia.cb());
+      expect(lista.scrollTop).toBe(1300);
+      lista.scrollTop = 100; fireEvent.scroll(lista);
+      altura = 1600; act(() => vigia.cb());
+      expect(lista.scrollTop).toBe(100);
+    } finally { vi.unstubAllGlobals(); }
+  });
 });

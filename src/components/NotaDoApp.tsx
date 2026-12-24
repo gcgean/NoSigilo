@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Loader2, Star, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
@@ -22,6 +23,7 @@ const DIAS_ADIAMENTO = 14;
  */
 export default function NotaDoApp() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
   const { toast } = useToast();
   const [aberto, setAberto] = useState(false);
   const [nota, setNota] = useState<number | null>(null);
@@ -79,7 +81,8 @@ export default function NotaDoApp() {
     }
   };
 
-  if (!aberto) return null;
+  // Dentro d'A Casa a pergunta cobria o mapa e o chat: espera a pessoa sair.
+  if (!aberto || pathname.startsWith('/casa')) return null;
 
   return (
     <div className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] z-[60] md:left-auto md:right-6 md:w-96">
