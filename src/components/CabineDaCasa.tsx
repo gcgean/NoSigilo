@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDaCasa';
 import BotaoEfeitosDaCasa from '@/components/BotaoEfeitosDaCasa';
 import CameraAoVivo, { MAX_VIDEO_SEG } from '@/components/CameraAoVivo';
+import AoVivoDaCabine, { temCameraAoVivo, type VivoDaCabine } from '@/components/AoVivoDaCabine';
 import BotaoSomDaCasa from '@/components/BotaoSomDaCasa';
 import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
@@ -119,6 +120,8 @@ type Cabine = {
   eu?: string | null; decido?: boolean; precisam?: number;
   souMembro: boolean; souEspectador: boolean; entradas: Entrada[]; pedi: boolean; mensagens: Msg[];
   quente: boolean; votosQuente: number; voteiQuente: boolean; nivel: number; calor?: number; nivelLiberado?: number;
+  /** Câmera ao vivo entre os dois (só cabine a dois). */
+  vivoLiberado?: boolean; vivo?: VivoDaCabine | null;
 };
 
 const erroDe = (e: unknown, padrao: string) => (e as any)?.response?.data?.message || padrao;
@@ -173,6 +176,8 @@ export default function CabineDaCasa({
   const [enviando, setEnviando] = useState<number | null>(null);
   const [tipoEnviando, setTipoEnviando] = useState<'foto' | 'video'>('foto');
   const [cameraAberta, setCameraAberta] = useState(false);
+  const [pedindoVivo, setPedindoVivo] = useState(false);
+  const fecharPedidoVivo = useCallback(() => setPedindoVivo(false), []);
   // Enviando foto/vídeo conta como "digitando": o outro vê e a Lola não interrompe (05/12/2026).
   useEffect(() => {
     if (enviando === null) return;
@@ -496,10 +501,15 @@ export default function CabineDaCasa({
           ))}
         </div>
       )}
+      {cab.souMembro && <AoVivoDaCabine cabineId={cabineId} vivo={cab.vivo ?? null} pedindo={pedindoVivo} onFecharPedido={fecharPedidoVivo} onCabine={setCab} meuNome={meuNomeNaCabine} />}
       {cab.souMembro && (
         <div className="space-y-2 border-b border-white/10 px-3 py-1.5">
           {/* Uma linha só (rola para o lado no celular) para sobrar tela para a conversa. */}
           <div className="flex gap-1.5 overflow-x-auto">
+            {cab.vivoLiberado && !cab.vivo && temCameraAoVivo() && (
+              <button type="button" onClick={() => setPedindoVivo(true)} title="Só vocês dois, com a porta fechada. Os dois precisam topar."
+                className="shrink-0 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-2.5 py-1 text-[11px] font-bold">🎥 Ao vivo</button>
+            )}
             <button type="button" data-tour="porta" title="A porta só abre quando todos aqui dentro querem. Qualquer um pode fechar."
               onClick={() => void post('porta', { abrir: !cab.voteiPorta })}
               className={cn('shrink-0 rounded-full border px-2.5 py-1 text-[11px]', cab.voteiPorta ? 'border-amber-400 text-amber-200' : 'border-white/20')}>

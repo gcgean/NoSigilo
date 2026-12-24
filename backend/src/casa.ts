@@ -31,6 +31,7 @@ import {
 } from './casaBrincadeiras.js';
 
 type Categoria = 'homem' | 'mulher' | 'casal' | 'outros';
+import { configDeVideo, lerModoDoVivo, limparSinal, temVideo, VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, type Vivo } from './casaAoVivo.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
@@ -753,6 +754,10 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     convidouBrincar?: boolean;
     /** Foto de fundo sorteada ao abrir (null = fundo padrão da cabine). */
     fundo: { arquivo: string; intensidade: number } | null;
+    /** Câmera ao vivo entre os dois (casaAoVivo.ts). */
+    vivo: Vivo | null;
+    /** Quem levou "agora não" e até quando espera para chamar de novo. */
+    vivoEspera: Map<string, number>;
   };
   const cabines = new Map<string, Cabine>();
   // Quem aprova entradas: os fundadores que ainda estão dentro (se os dois saíram, todos de dentro).
@@ -763,6 +768,35 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const todosQueDecidemAprovaram = (c: Cabine, e: { aprovados: Set<string> }) => quemDecide(c).every((id) => e.aprovados.has(id));
   const MAX_NA_CABINE = 6;
   const membroDe = (p: Presente): Membro => ({ id: p.id, idPublico: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat });
+  // Cabine ao vivo: system_settings.casa_ao_vivo = 'todos' | 'teste' (só admin) | ausente (desligado).
+  let vivoCache: { modo: ReturnType<typeof lerModoDoVivo>; admins: Set<string>; lidoEm: number } = { modo: 'desligado', admins: new Set(), lidoEm: 0 };
+  const lerVivo = async () => {
+    if (Date.now() - vivoCache.lidoEm < 30_000) return;
+    const row = (await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_ao_vivo' LIMIT 1", [])) as any;
+    const modo = lerModoDoVivo(row?.value);
+    const admins = modo === 'teste' ? ((await db.queryAll('SELECT id FROM users WHERE is_admin = 1', [])) as any[]).map((x) => String(x.id)) : [];
+    vivoCache = { modo, admins: new Set(admins), lidoEm: Date.now() };
+  };
+  const vivoLiberado = (c: Cabine) =>
+    c.membros.size === 2 && temVideo(process.env)
+    && (vivoCache.modo === 'todos' || (vivoCache.modo === 'teste' && [...c.membros.keys()].some((id) => vivoCache.admins.has(id))));
+  const encerrarVivo = (c: Cabine, texto: string) => {
+    const v = c.vivo;
+    if (!v) return;
+    c.vivo = null;
+    if (v.fase === 'ligado') registrarEvento(c.salaId, 'vivo_fim', v.de, v.para);
+    msgCabine(c, { tipo: 'sistema', texto });
+  };
+  /** O ao vivo é só dos dois, com a porta fechada: mudou isso, desliga. */
+  const conferirVivo = (c: Cabine) => {
+    const v = c.vivo;
+    if (!v) return;
+    if (v.fase === 'convite' && Date.now() > v.ate) c.vivo = null;
+    else if (c.aberta || c.membros.size !== 2 || !c.membros.has(v.de) || !c.membros.has(v.para)) {
+      encerrarVivo(c, '🎥 A câmera ao vivo desligou: ela só funciona com vocês dois e a porta fechada.');
+    }
+  };
+
   const cabinePublica = (c: Cabine, userId: string) => {
     const souMembro = c.membros.has(userId);
     const decidem = quemDecide(c);
@@ -801,10 +835,15 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       nivel: c.quente ? nivelDaCabine(c) : 0,
       calor: c.calor,
       nivelLiberado: nivelPeloCalor(c),
+      vivoLiberado: souMembro && vivoLiberado(c),
+      vivo: souMembro && c.vivo && (c.vivo.fase === 'ligado' || Date.now() <= c.vivo.ate)
+        ? { id: c.vivo.id, fase: c.vivo.fase, euChamei: c.vivo.de === userId, com: c.membros.get(c.vivo.de === userId ? c.vivo.para : c.vivo.de)?.nome ?? '' }
+        : null,
       mensagens: c.mensagens.slice(-150),
     };
   };
   const avisarCabine = (c: Cabine) => {
+    conferirVivo(c);
     for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.estado', { cabine: cabinePublica(c, id) });
   };
   const msgCabine = (c: Cabine, msg: Omit<Msg, 'id' | 'criadoEm'>, mediaId: string | null = null) => {
@@ -932,7 +971,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       calor: 0, liberouTransa: false, ultimaAcao: new Map(), ausentes: new Map(), nivelAnunciado: 0,
       vistoEm: new Map([[a.id, Date.now()], [b.id, Date.now()]]),
       fundadores: new Set([a.id, b.id]),
-      semPedidos: false, pedidosEm: new Map(), fundo: null,
+      semPedidos: false, pedidosEm: new Map(), fundo: null, vivo: null, vivoEspera: new Map(),
     };
     cabines.set(c.id, c);
     msgCabine(c, { tipo: 'lola', texto: `🚪 Cabine de ${a.nome} e ${b.nome}. A porta está aberta 👀: quem está na sala pode espiar, mas só entra quem vocês aprovarem. Querem privacidade? Fechem a porta 🔒` });
@@ -5420,6 +5459,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const userId = userDe(req);
     if (!c || (!c.membros.has(userId) && !c.espectadores.has(userId))) { res.status(404).json({ error: 'fora' }); return; }
     if (c.espectadores.has(userId)) c.espectadores.set(userId, Date.now());
+    await lerVivo().catch(() => {});
+    conferirVivo(c);
     res.json({ cabine: cabinePublica(c, userId) });
   });
 
@@ -5617,6 +5658,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const m = c?.membros.get(userId);
     if (!c || !m) { res.status(403).json({ error: 'so_quem_esta_dentro' }); return; }
     const abrir = !!(req.body as any)?.abrir;
+    if (abrir && c.vivo?.fase === 'ligado') { res.status(409).json({ error: 'ao_vivo', message: 'Encerrem a câmera ao vivo antes de abrir a porta.' }); return; }
     const estava = c.aberta;
     if (abrir) c.porta.add(userId); else c.porta.delete(userId);
     c.aberta = [...c.membros.keys()].every((id) => c.porta.has(id));
@@ -5639,6 +5681,89 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     }
     avisarCabine(c);
     res.json({ ok: true, aberta: c.aberta });
+  });
+
+  // ─── Câmera ao vivo entre os dois da cabine (casaAoVivo.ts) ────────────────
+  app.post('/api/casa/cabine/:id/vivo', deps.requireAuth, async (req, res) => {
+    const c = cabineDe(req);
+    const userId = userDe(req);
+    const m = c?.membros.get(userId);
+    if (!c || !m) { res.status(403).json({ error: 'so_quem_esta_dentro' }); return; }
+    const acao = String((req.body as any)?.acao || '');
+    await lerVivo().catch(() => {});
+    conferirVivo(c);
+    const outro = [...c.membros.values()].find((x) => x.id !== userId);
+
+    if (acao === 'chamar') {
+      if (!outro || !vivoLiberado(c)) { res.status(409).json({ error: 'indisponivel', message: 'A câmera ao vivo é só para cabine a dois.' }); return; }
+      if (c.vivo) { res.status(409).json({ error: 'ja_tem', message: c.vivo.de === userId ? 'Você já chamou. Espere a resposta.' : `${outro.nome} te chamou primeiro: é só topar 😈` }); return; }
+      if ((c.vivoEspera.get(userId) ?? 0) > Date.now()) { res.status(429).json({ error: 'espera', message: `${outro.nome} preferiu não ligar a câmera agora. Tente daqui a alguns minutos.` }); return; }
+      if (await bloqueados(userId, outro.id)) { res.status(409).json({ error: 'indisponivel', message: 'Não foi possível agora.' }); return; }
+      if (!c.membros.has(outro.id) || c.vivo) { res.status(409).json({ error: 'indisponivel', message: 'Não foi possível agora.' }); return; }
+      // Ninguém espia o ao vivo: a porta fecha sozinha.
+      if (c.aberta) {
+        c.porta.delete(userId);
+        c.aberta = false;
+        for (const id of c.espectadores.keys()) emitirPara(id, 'casa.cabine.fechou', { cabineId: c.id, porta: true });
+        c.espectadores.clear();
+        c.entradas.forEach((e, id) => { if (e.tipo === 'pedido') c.entradas.delete(id); });
+        msgCabine(c, { tipo: 'sistema', texto: '🔒 A porta fechou: câmera ao vivo é só para vocês dois' });
+      } else c.porta.delete(userId);
+      c.vivo = { id: randomUUID(), fase: 'convite', de: userId, para: outro.id, ate: Date.now() + VIVO_CONVITE_MS, desde: null };
+      msgCabine(c, { tipo: 'sistema', texto: `🎥 ${m.nome} quer ligar a câmera ao vivo` });
+      avisarSeFora(outro.id, `🎥 ${m.nome} quer ligar a câmera ao vivo`, 'Toque para voltar à cabine e responder.');
+      avisarCabine(c);
+      res.json({ ok: true, cabine: cabinePublica(c, userId) });
+      return;
+    }
+
+    const v = c.vivo;
+    if (!v || (req.body as any)?.vivoId !== v.id) { res.status(410).json({ error: 'acabou', message: 'Esse convite já acabou.' }); return; }
+    if (acao === 'aceitar') {
+      if (v.para !== userId || v.fase !== 'convite') { res.status(409).json({ error: 'nao_pode' }); return; }
+      v.fase = 'ligado';
+      v.desde = Date.now();
+      registrarEvento(c.salaId, 'vivo', v.de, v.para);
+      msgCabine(c, { tipo: 'sistema', texto: '🎥🔥 Câmera ao vivo ligada. Nada fica gravado aqui, e qualquer um encerra quando quiser' });
+    } else if (acao === 'recusar') {
+      if (v.para !== userId || v.fase !== 'convite') { res.status(409).json({ error: 'nao_pode' }); return; }
+      c.vivo = null;
+      c.vivoEspera.set(v.de, Date.now() + VIVO_ESPERA_RECUSA_MS);
+      msgCabine(c, { tipo: 'sistema', texto: `🎥 ${m.nome} prefere não ligar a câmera agora. Tudo bem, aqui o limite de cada um manda.` });
+    } else if (acao === 'encerrar') {
+      encerrarVivo(c, v.fase === 'convite' ? '🎥 O convite da câmera foi cancelado' : `🎥 ${m.nome} encerrou a câmera ao vivo`);
+    } else if (acao === 'denunciar') {
+      const alvo = c.membros.get(v.de === userId ? v.para : v.de);
+      encerrarVivo(c, '🎥 A câmera ao vivo foi encerrada');
+      contadoresDaNoite.denuncias++;
+      registrarEvento(c.salaId, 'denuncia', userId, alvo?.id ?? null);
+      const motivo = String((req.body as any)?.motivo || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'sem motivo escrito';
+      const [quem, denunciado] = await Promise.all([userId, alvo?.id ?? ''].map((id) => db.queryOne('SELECT name, email FROM users WHERE id = ?', [id]))) as any[];
+      void deps.alertar(`🚩 A Casa — denúncia na CÂMERA AO VIVO (cabine)\nDenunciado: ${denunciado?.name ?? '?'} (${denunciado?.email ?? '?'})\nPor: ${quem?.name ?? '?'} (${quem?.email ?? '?'})\nMotivo: ${motivo}\nO vídeo não é gravado: não há imagem para conferir.`).catch(() => {});
+    } else { res.status(400).json({ error: 'acao' }); return; }
+    avisarCabine(c);
+    res.json({ ok: true, cabine: cabinePublica(c, userId) });
+  });
+
+  // Endereço e senha temporária do retransmissor: só para quem está num ao vivo aceito.
+  app.get('/api/casa/cabine/:id/vivo/config', deps.requireAuth, async (req, res) => {
+    const c = cabineDe(req);
+    if (!c?.membros.has(userDe(req)) || c.vivo?.fase !== 'ligado') { res.status(403).json({ error: 'sem_ao_vivo' }); return; }
+    const config = await configDeVideo(process.env);
+    if (!config) { res.status(503).json({ error: 'indisponivel', message: 'A câmera ao vivo está indisponível agora.' }); return; }
+    res.json(config);
+  });
+
+  // Combinação da ligação entre os dois aparelhos. O servidor só repassa ao outro.
+  app.post('/api/casa/cabine/:id/vivo/sinal', deps.requireAuth, async (req, res) => {
+    const c = cabineDe(req);
+    const userId = userDe(req);
+    const v = c?.vivo;
+    if (!c || !v || v.fase !== 'ligado' || (v.de !== userId && v.para !== userId) || (req.body as any)?.vivoId !== v.id) { res.status(410).json({ error: 'acabou' }); return; }
+    const sinal = limparSinal((req.body as any)?.sinal);
+    if (!sinal) { res.status(400).json({ error: 'sinal' }); return; }
+    emitirPara(v.de === userId ? v.para : v.de, 'casa.cabine.vivo.sinal', { cabineId: c.id, vivoId: v.id, sinal });
+    res.json({ ok: true });
   });
 
   const tentarEntrar = (c: Cabine, idReal: string) => {
