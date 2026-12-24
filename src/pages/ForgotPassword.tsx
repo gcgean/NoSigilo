@@ -133,7 +133,10 @@ export default function ForgotPassword() {
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <Input
                     id="email"
+                    name="email"
                     type="email"
+                    autoComplete="username"
+                    autoCapitalize="none"
                     placeholder="seu@email.com"
                     value={email}
                     onChange={(e) => {
@@ -153,6 +156,8 @@ export default function ForgotPassword() {
             </form>
           ) : (
             <form onSubmit={handleConfirmReset} className="space-y-6">
+              {/* Diz ao cofre de senhas do aparelho de qual conta é a senha nova. */}
+              <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
               <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4 text-sm text-muted-foreground space-y-2">
                 <div className="flex items-center gap-2 text-foreground font-medium">
                   <ShieldCheck className="w-4 h-4 text-primary" />
@@ -171,6 +176,7 @@ export default function ForgotPassword() {
                   <Input
                     id="code"
                     type="text"
+                    autoComplete="one-time-code"
                     inputMode="numeric"
                     placeholder="123456"
                     value={code}
@@ -187,6 +193,8 @@ export default function ForgotPassword() {
                   <LockKeyhole className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <Input
                     id="newPassword"
+                    name="new-password"
+                    autoComplete="new-password"
                     type="password"
                     placeholder="Nova senha"
                     value={newPassword}
@@ -203,6 +211,7 @@ export default function ForgotPassword() {
                   <LockKeyhole className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <Input
                     id="confirmPassword"
+                    autoComplete="new-password"
                     type="password"
                     placeholder="Repita a nova senha"
                     value={confirmPassword}

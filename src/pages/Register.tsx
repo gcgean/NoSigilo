@@ -5,6 +5,7 @@ import { lePrimeiroToque } from '@/utils/primeiroToque';
 import { consumirDestinoPosCadastro, vaiParaACasa } from '@/utils/destinoPosCadastro';
 import apiClient from '@/utils/apiClient';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { guardarUltimoAcesso, oferecerSalvarSenha } from '@/utils/ultimoAcesso';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import { Button } from '@/components/ui/button';
@@ -552,6 +553,8 @@ export default function Register() {
       }
 
       sessionStorage.setItem('nosigilo_login_email', formData.email);
+      guardarUltimoAcesso({ metodo: 'senha', email: formData.email.trim().toLowerCase() });
+      void oferecerSalvarSenha(formData.email.trim().toLowerCase(), formData.password);
       if (createdUser?.user?.id) {
         marcarNovoCadastro(createdUser.user.id);
         localStorage.setItem(

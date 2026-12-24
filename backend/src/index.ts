@@ -5,7 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { env } from './env.js';
 import { initDb, type DbHandle } from './db.js';
 import { runShowcaseRotation, seedInterestForNewUsers, runShowcaseFeedLikes, runShowcaseStoryEngagement, backfillOrphanShowcaseDMs, runShowcaseProfileLikes } from './showcase.js';
-import { createApp, premiarTopDoDia, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler, startFalhasDePagamentoScheduler } from './app.js';
+import { contaDaSessao, createApp, premiarTopDoDia, seedDemo, startWeekendEngagementScheduler, startNovosNaRegiaoScheduler, startAdminDailySummaryScheduler, startRenewalReminderScheduler, startAvisosDeStoriesScheduler, startRespondeRapidoScheduler, startFalhasDePagamentoScheduler } from './app.js';
 import { seedBrazilianCities, seedPortugalCities } from './seedCities.js';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
@@ -594,20 +594,26 @@ async function main() {
       return total;
     },
   });
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = (socket.handshake.auth as any)?.token;
     if (!token || typeof token !== 'string') {
       next(new Error('unauthorized'));
       return;
     }
+    let d: any;
     try {
       // Só token de sessão: link de e-mail (purpose) não abre o tempo real.
-      const d: any = jwt.verify(token, env.JWT_SECRET);
+      d = jwt.verify(token, env.JWT_SECRET);
       if (!d?.sub || d.purpose !== undefined) throw new Error('not_session');
-      next();
     } catch {
       next(new Error('unauthorized'));
+      return;
     }
+    // Conta banida, excluída ou com a senha trocada não abre o tempo real. Se o
+    // banco falhar, vale o token: recusar aqui faz o cliente desistir de vez.
+    const vale = await contaDaSessao(db, d).then((conta) => !!conta, () => true);
+    if (vale) next();
+    else next(new Error('unauthorized'));
   });
   io.on('connection', (socket) => {
     const token = (socket.handshake.auth as any)?.token;

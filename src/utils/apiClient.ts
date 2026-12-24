@@ -93,7 +93,12 @@ apiClient.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401) {
+    // Só encerra a sessão quando o servidor diz que ELA não vale mais. Antes
+    // qualquer 401 deslogava: senha errada ao desligar as duas etapas expulsava a
+    // pessoa. E a resposta atrasada de um token antigo não derruba o atual.
+    const tokenEnviado = String(error.config?.headers?.Authorization || '').replace(/^Bearer /, '');
+    const sessaoAtual = localStorage.getItem('token') || '';
+    if (error.response?.status === 401 && error.response?.data?.error === 'unauthorized' && tokenEnviado === sessaoAtual) {
       localStorage.removeItem('nosigilo_user');
       localStorage.removeItem('token');
       if (!isHandlingUnauthorized) {

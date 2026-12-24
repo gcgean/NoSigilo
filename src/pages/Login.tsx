@@ -11,10 +11,14 @@ import { useToast } from '@/hooks/use-toast';
 import { getApiErrorInfo } from '@/utils/apiError';
 import BrandLogo from '@/components/BrandLogo';
 import { getLastAuthRoute } from '@/utils/sessionNavigation';
+import { esquecerUltimoAcesso, guardarUltimoAcesso, lerUltimoAcesso, oferecerSalvarSenha } from '@/utils/ultimoAcesso';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function Login() {
-  const [email, setEmail] = useState('');
+  // Como entrou da última vez neste aparelho: o e-mail já vem preenchido.
+  const [ultimoAcesso] = useState(lerUltimoAcesso);
+  const [lembrarEmail, setLembrarEmail] = useState(true);
+  const [email, setEmail] = useState(ultimoAcesso?.email ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -82,6 +86,9 @@ export default function Login() {
   }
 
   const concluirEntrada = (loggedUser: { id: string; avatar?: string | null }) => {
+    if (lembrarEmail) guardarUltimoAcesso({ metodo: 'senha', email: email.trim().toLowerCase() });
+    else { esquecerUltimoAcesso(); sessionStorage.removeItem('nosigilo_login_email'); }
+    void oferecerSalvarSenha(email.trim().toLowerCase(), password);
     const pendingReadyEmail = sessionStorage.getItem('nosigilo_first_access_ready');
     if (pendingReadyEmail && pendingReadyEmail === email) {
       localStorage.setItem(
@@ -220,7 +227,10 @@ export default function Login() {
 
           {/* Google Sign-In */}
           <div className="mb-6 space-y-4">
-            <GoogleSignInButton label="Entrar com Google" />
+            <GoogleSignInButton label="Entrar com Google" className={ultimoAcesso?.metodo === 'google' ? 'border-primary ring-1 ring-primary/50' : ''} />
+            {ultimoAcesso?.metodo === 'google' && (
+              <p className="text-center text-xs text-muted-foreground">Da última vez você entrou com o Google neste aparelho.</p>
+            )}
             <div className="flex items-center gap-3">
               <div className="h-px flex-1 bg-border" />
               <span className="text-xs text-muted-foreground">ou entre com e-mail</span>
@@ -369,7 +379,10 @@ export default function Login() {
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <Input
                   id="email"
+                  name="email"
                   type="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
                   placeholder="seu@email.com"
                   value={email}
                   onChange={(e) => {
@@ -389,6 +402,8 @@ export default function Login() {
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <Input
                   id="password"
+                  name="password"
+                  autoComplete="current-password"
                   type={showPassword ? 'text' : 'password'}
                   placeholder="••••••••"
                   value={password}
@@ -406,7 +421,11 @@ export default function Login() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <label className="flex min-h-8 cursor-pointer items-center gap-2 text-muted-foreground">
+                <input type="checkbox" checked={lembrarEmail} onChange={(e) => setLembrarEmail(e.target.checked)} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+                Lembrar meu e-mail
+              </label>
               <Link
                 to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`}
                 className="text-primary hover:underline"

@@ -3,6 +3,7 @@ import request from 'supertest';
 import path from 'node:path';
 import { unlinkSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
 import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
@@ -3366,6 +3367,52 @@ describe('nosigilo backend', () => {
     await request(ctx.app).post('/api/auth/2fa/disable').set(auth).send({ password: 'errada' }).expect(401);
     await request(ctx.app).post('/api/auth/2fa/disable').set(auth).send({ password: 'senha123' }).expect(200);
     expect((await entrar()).body.token).toBeTruthy();
+  });
+
+  it('sessao longa: renova com o uso e cai na hora com banimento ou senha nova', async () => {
+    const criar = async (email: string) => (await request(ctx.app).post('/api/auth/register')
+      .send({ name: email.split('@')[0].replace(/-/g, ''), email, password: 'senha123', gender: 'Homem', birthDate: '1990-01-01', city: 'Fortaleza', state: 'CE' })).body;
+    const me = (token: string) => request(ctx.app).get('/api/auth/me').set({ Authorization: `Bearer ${token}` });
+    const dias = (token: string) => {
+      const d = jwt.decode(token) as any;
+      return Math.round((d.exp - d.iat) / 86400);
+    };
+
+    const ana = await criar('sessao-longa@example.com');
+    expect(dias(ana.token)).toBe(180);
+    const nova = await request(ctx.app).post('/api/auth/refresh').set({ Authorization: `Bearer ${ana.token}` }).expect(200);
+    expect(dias(nova.body.token)).toBe(180);
+    await me(nova.body.token).expect(200);
+
+    // Banco fora por um instante: 503, nunca 401 (401 apagava o login no aparelho).
+    const original = ctx.db.queryOne;
+    (ctx.db as any).queryOne = async () => { throw new Error('banco fora'); };
+    try { await me(ana.token).expect(503); } finally { (ctx.db as any).queryOne = original; }
+    await me(ana.token).expect(200);
+
+    // Admin não renova.
+    await run(ctx.db, 'UPDATE users SET is_admin = 1 WHERE id = ?', [ana.user.id]);
+    expect((await request(ctx.app).post('/api/auth/refresh').set({ Authorization: `Bearer ${ana.token}` })).body.token).toBeNull();
+    await run(ctx.db, 'UPDATE users SET is_admin = 0 WHERE id = ?', [ana.user.id]);
+
+    // Pausou a própria conta: continua valendo. Desativada pelo admin ou banida: cai.
+    await run(ctx.db, 'UPDATE users SET is_deactivated = 1 WHERE id = ?', [ana.user.id]);
+    await me(ana.token).expect(200);
+    await run(ctx.db, 'UPDATE users SET deactivated_by_admin = 1 WHERE id = ?', [ana.user.id]);
+    await me(ana.token).expect(401);
+    await run(ctx.db, 'UPDATE users SET is_deactivated = 0, deactivated_by_admin = 0, is_banned = 1 WHERE id = ?', [ana.user.id]);
+    await me(ana.token).expect(401);
+    await run(ctx.db, 'UPDATE users SET is_banned = 0 WHERE id = ?', [ana.user.id]);
+
+    // Senha trocada derruba o que estava aberto; o login novo entra.
+    const antigo = jwt.sign({ sub: ana.user.id, admin: false, iat: Math.floor(Date.now() / 1000) - 60 }, 'test-secret', { expiresIn: '180d' });
+    await me(antigo).expect(200);
+    const pedido = await request(ctx.app).post('/api/auth/forgot-password/request').send({ email: 'sessao-longa@example.com' });
+    await request(ctx.app).post('/api/auth/forgot-password/confirm')
+      .send({ email: 'sessao-longa@example.com', code: pedido.body.previewCode, newPassword: 'outra1234' }).expect(200);
+    await me(antigo).expect(401);
+    const entrou = await request(ctx.app).post('/api/auth/login').send({ email: 'sessao-longa@example.com', password: 'outra1234' });
+    await me(entrou.body.token).expect(200);
   });
 
   it('verificacao em duas etapas: cinco erros matam o codigo', async () => {

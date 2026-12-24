@@ -3082,8 +3082,12 @@ async function getInvitesWithEntriesByInviter(db: DbHandle, inviterUserId: strin
   }));
 }
 
+// O app renova a sessão a cada dia de uso (/api/auth/refresh), então só cai quem
+// fica 180 dias sem abrir. Eram 7 dias sem renovação: todo mundo era deslogado
+// uma vez por semana e quem não lembrava a senha não voltava. Admin continua em
+// 7 dias, sem renovar, para o autenticador ser pedido de novo.
 function issueToken(env: Env, user: { id: string; isAdmin: boolean }) {
-  return jwt.sign({ sub: user.id, admin: user.isAdmin }, env.JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign({ sub: user.id, admin: user.isAdmin }, env.JWT_SECRET, { expiresIn: user.isAdmin ? '7d' : '180d' });
 }
 
 /**
@@ -3095,6 +3099,27 @@ function ehTokenDeSessao(decoded: any): boolean {
   return !!decoded && typeof decoded.sub === 'string' && decoded.sub !== '' && decoded.purpose === undefined;
 }
 
+/**
+ * O token (já conferido) ainda vale para esta conta? Com sessão longa, banir,
+ * excluir ou trocar a senha precisa derrubar o acesso na hora, e não só quando
+ * o token vencer.
+ */
+export async function contaDaSessao(db: DbHandle, decoded: any): Promise<any | null> {
+  if (!ehTokenDeSessao(decoded)) return null;
+  const linha = (await queryOne(
+    db,
+    'SELECT id, is_admin, totp_ativado_em, tokens_validos_desde, is_banned, deleted_at, is_deactivated, deactivated_by_admin FROM users WHERE id = ?',
+    [String(decoded.sub)]
+  )) as any;
+  if (!linha || Number(linha.is_banned || 0) === 1 || linha.deleted_at) return null;
+  if (Number(linha.is_deactivated || 0) === 1 && Number(linha.deactivated_by_admin || 0) === 1) return null;
+  // Logins emitidos antes de tokens_validos_desde (ativou o autenticador ou
+  // trocou a senha) não valem mais.
+  const desde = linha.tokens_validos_desde ? Date.parse(String(linha.tokens_validos_desde)) : NaN;
+  if (Number.isFinite(desde) && Number(decoded.iat || 0) < Math.floor(desde / 1000)) return null;
+  return linha;
+}
+
 function requireAuth(env: Env, db: DbHandle): express.RequestHandler {
   return async (req, res, next) => {
     const header = req.headers.authorization;
@@ -3103,25 +3128,20 @@ function requireAuth(env: Env, db: DbHandle): express.RequestHandler {
       return;
     }
     const token = header.slice('Bearer '.length);
+    let decoded: any;
     try {
-      const decoded = jwt.verify(token, env.JWT_SECRET) as any;
-      if (!ehTokenDeSessao(decoded)) {
-        res.status(401).json({ error: 'unauthorized' });
-        return;
-      }
-      const userId = String(decoded.sub || '');
-      const userRow = (await queryOne(db, 'SELECT id, is_admin, totp_ativado_em, tokens_validos_desde FROM users WHERE id = ?', [userId])) as any;
+      decoded = jwt.verify(token, env.JWT_SECRET);
+    } catch {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+    try {
+      const userRow = await contaDaSessao(db, decoded);
       if (!userRow) {
         res.status(401).json({ error: 'unauthorized' });
         return;
       }
-      // Logins emitidos antes de tokens_validos_desde (ativou o autenticador,
-      // por exemplo) não valem mais.
-      const desde = userRow.tokens_validos_desde ? Date.parse(String(userRow.tokens_validos_desde)) : NaN;
-      if (Number.isFinite(desde) && Number(decoded.iat || 0) < Math.floor(desde / 1000)) {
-        res.status(401).json({ error: 'unauthorized' });
-        return;
-      }
+      const userId = String(userRow.id);
       // Admin só com o aplicativo autenticador ativado. Ativar derruba todos os
       // logins anteriores (tokens_validos_desde) e, dali em diante, o login de
       // admin sempre pede o código (o do Google é recusado). Então todo token
@@ -3129,10 +3149,14 @@ function requireAuth(env: Env, db: DbHandle): express.RequestHandler {
       // a conta funciona como uma conta comum.
       const comAutenticador = !!userRow.totp_ativado_em;
       req.auth = { userId, isAdmin: !!userRow.is_admin && comAutenticador, adminSemAutenticador: !!userRow.is_admin && !comAutenticador };
-      next();
-    } catch {
-      res.status(401).json({ error: 'unauthorized' });
+    } catch (err) {
+      // Banco fora por um instante não é sessão inválida: com 401 o app apagava
+      // o login de quem estivesse usando naquela hora.
+      console.error('[auth] falha ao conferir a sessão:', err);
+      res.status(503).json({ error: 'temporarily_unavailable' });
+      return;
     }
+    next();
   };
 }
 
@@ -5174,7 +5198,9 @@ export function createApp(options: { db: DbHandle; env: Env }) {
 
     const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
     const consumedAt = nowIso();
-    await run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, String(resetRow.user_id)]);
+    // Trocar a senha encerra as sessões abertas: é o que a pessoa espera quando
+    // perde o celular ou desconfia de alguém.
+    await run(db, 'UPDATE users SET password_hash = ?, tokens_validos_desde = ? WHERE id = ?', [passwordHash, consumedAt, String(resetRow.user_id)]);
     await run(db, 'UPDATE password_reset_codes SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL', [consumedAt, String(resetRow.user_id)]);
     await persist();
     res.json({ ok: true });
@@ -7724,7 +7750,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
 
   app.post('/api/auth/refresh', requireAuth(env, db), async (req, res) => {
     const row = (await queryOne(db, 'SELECT id, is_admin FROM users WHERE id = ?', [req.auth!.userId])) as any;
-    res.json({ token: issueToken(env, { id: String(row.id), isAdmin: !!row.is_admin }) });
+    // Admin não renova: entra de novo com o autenticador a cada 7 dias.
+    res.json({ token: row.is_admin ? null : issueToken(env, { id: String(row.id), isAdmin: false }) });
   });
 
   // ── Google OAuth helpers ────────────────────────────────────────────────────

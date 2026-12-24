@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import BrandLogo from '@/components/BrandLogo';
 import { consumirDestinoPosCadastro } from '@/utils/destinoPosCadastro';
 import { authService } from '@/services/api';
+import { guardarUltimoAcesso } from '@/utils/ultimoAcesso';
 
 export default function AuthCallback() {
   const [searchParams] = useSearchParams();
@@ -38,6 +39,7 @@ export default function AuthCallback() {
 
     // Store token then load user via getMe to populate localStorage
     localStorage.setItem('token', token);
+    guardarUltimoAcesso({ metodo: 'google' });
 
     authService.getMe().then((user) => {
       if (user) {

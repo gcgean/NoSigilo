@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { appService, authService, profileService, subscriptionsService } from '@/services/api';
 import { hasPremiumAccess } from '@/utils/premium';
+import { protegerDadosDoApp, renovarSessao } from '@/utils/sessao';
 import { guardarTokenDoAparelho, lerTokenDoAparelho } from '@/lib/aparelhoConfiavel';
 
 export interface User {
@@ -309,13 +310,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(mergedUser);
         })
         .catch(() => {
-          localStorage.removeItem('token');
+          // Token recusado já foi apagado pelo apiClient. Aqui sobra falha de
+          // rede: apagar deslogava quem abriu o app sem sinal.
         })
         .finally(() => setIsLoading(false));
       return;
     }
     setIsLoading(false);
   }, [USE_MOCKS]);
+
+  // Renova a sessão ao abrir e sempre que o app volta para a frente.
+  const logado = !!user;
+  useEffect(() => {
+    if (USE_MOCKS || !logado) return;
+    protegerDadosDoApp();
+    const renovar = () => { if (document.visibilityState === 'visible') void renovarSessao(); };
+    renovar();
+    document.addEventListener('visibilitychange', renovar);
+    return () => document.removeEventListener('visibilitychange', renovar);
+  }, [logado]);
 
   const login = async (email: string, password: string) => {
     if (USE_MOCKS) {
