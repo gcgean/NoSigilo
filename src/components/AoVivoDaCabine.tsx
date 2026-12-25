@@ -354,10 +354,10 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
               <>
                 <p className="text-lg font-black">🎥 Antes de ligar a câmera</p>
                 <ul className="space-y-2.5 text-sm leading-snug">
-                  <li>🙈 <b>Não mostre o rosto</b>, tatuagens, documentos, a fachada nem nada que identifique vocês.</li>
-                  <li>📵 O NoSigilo não grava o ao vivo. Mas <b>ninguém consegue impedir</b> que a outra pessoa filme a tela.</li>
-                  <li>🛑 Você encerra quando quiser, sem explicar. Se algo passar do limite, toque em Denunciar.</li>
-                  <li>🔞 Só maiores de 18 anos, e só quem topou aparecer.</li>
+                  <li>🙈 <b>Não mostre o rosto</b> nem nada que identifique vocês.</li>
+                  <li>📵 Não gravamos, mas <b>a outra pessoa pode filmar a tela</b>.</li>
+                  <li>🛑 Encerre ou denuncie quando quiser.</li>
+                  <li>🔞 Só maiores de 18, e só quem topou aparecer.</li>
                 </ul>
                 <button type="button" disabled={abrindo} onClick={() => void irParaPrevia()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{abrindo ? 'Abrindo a câmera…' : 'Entendi'}</button>
                 <button type="button" onClick={desistir} className="min-h-11 text-sm text-white/70">Agora não</button>
@@ -369,7 +369,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
                   <video ref={mostrarMinha} autoPlay muted playsInline className={cn('max-h-[45dvh] w-full object-contain', frente && '-scale-x-100')} />
                   <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60"><RefreshCw className="h-5 w-5" /></button>
                 </div>
-                <p className="text-sm text-white/80">Só você está vendo. O rosto ficou de fora? O microfone começa <b>desligado</b>.</p>
+                <p className="text-sm text-white/80">Só você está vendo. O microfone começa <b>desligado</b>.</p>
                 <button type="button" disabled={enviando} onClick={() => void confirmar()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{recebi ? 'Entrar ao vivo 🔥' : 'Chamar para o ao vivo 🔥'}</button>
                 <button type="button" onClick={desistir} className="min-h-11 text-sm text-white/70">Desistir</button>
               </>

@@ -11,7 +11,7 @@ type Duvida = { padrao: RegExp; resposta: string };
 const DUVIDAS: Duvida[] = [
   {
     padrao: /\b(o que|oq|que) (e|eh|seria) (essa |a |uma )?cabine|como (funciona|vai|entra|chama|faz)( (a|na|pra|para))? cabine|cabine (e|eh) o que/,
-    resposta: 'Cabine é um cantinho só de vocês 🚪 Toque na foto da pessoa lá em cima e escolha "Chamar pra cabine". Se ela aceitar, vocês saem do chat geral. Porta fechada = só vocês; porta aberta = outros podem espiar. Dica: pagar um drink 🍸 antes de chamar ajuda a pessoa topar 😉',
+    resposta: 'Cabine é um cantinho de vocês 🚪 Toque na foto da pessoa lá em cima e escolha "Chamar pra cabine". A porta fica aberta e a sala pode espiar 👀, mas só entra quem vocês aprovarem. Se quiserem ficar a sós, dá para fechar. Dica: um drink 🍸 antes ajuda 😉',
   },
   {
     padrao: /quem (convida|chama|puxa)|como (eu )?(convido|chamo|chamar|convidar) (alguem|o casal|um casal|ela|eles|voces)/,
@@ -31,7 +31,7 @@ const DUVIDAS: Duvida[] = [
   },
   {
     padrao: /como (a gente |nos |eu )?(brinca|brincar|participa|participar|interag)/,
-    resposta: 'Toque em "Quero brincar" lá em cima: eu te chamo para as brincadeiras da noite (eu nunca, verdade ou desafio, duelos) 🔥 Votar também vale pontos no ranking da noite. E pode pagar um drink pra quem te chamou atenção tocando na foto dela.',
+    resposta: 'É só estar de pulseira 🟢, 🟡 ou 🟣 (com o "🔥 Brincando" ligado lá em cima): eu te chamo para as brincadeiras da noite (eu nunca, verdade ou desafio, duelos) 🔥 Votar também vale pontos no ranking da noite. E pode pagar um drink pra quem te chamou atenção tocando na foto dela.',
   },
   {
     padrao: /perdid[oa]|nao sei .{0,10}funciona|nao (entendi|entendo|to entendendo|estou entendendo|sei como (funciona|usa|mexe)|sei (o que|oq) fazer|sei responder)|como (funciona|que funciona|usa|mexe)( isso| aqui| esse trem| a casa)?\b|tentando entender|igual cego|que nem cego|mais perdid|aprendendo a mexer|quem me (explica|apresenta)/,

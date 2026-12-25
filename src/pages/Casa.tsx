@@ -144,9 +144,8 @@ const FRASES_DA_PRIMEIRA: Record<Categoria, string[]> = {
 // convida?", "o que é cabine?", "erramos a pulseira"). Cada passo responde uma delas.
 const CHAVE_TOUR = 'nosigilo:casa-tour-v2';
 const TOUR = [
-  { emoji: '👆', titulo: 'Toque na foto de alguém', texto: 'Lá em cima ficam as fotos de quem está na sala. Toque numa para ver o perfil, pagar um drink 🍸, mandar um olhar 👀 ou chamar pra cabine 🚪. Qualquer um pode chamar: não precisa esperar convite.' },
-  { emoji: '🚪', titulo: 'Cabine: fechada ou aberta', texto: 'Se a pessoa aceitar, vocês vão para a cabine, um cantinho só de vocês. Porta fechada: ninguém vê. Porta aberta: quem está na Casa pode espiar, só se todos lá dentro toparem. A faixa 🚪 mostra as cabines rolando.' },
-  { emoji: '🟢', titulo: 'Pulseira e brincadeiras', texto: 'A cor diz o que você topa hoje: 🟢 aberto(a) a tudo, 🟡 só soft, 🟣 single é bem-vindo, 🔴 só olhando (troca no ⚪ lá em cima). Toque em "Quero brincar" para entrar nas brincadeiras. Ficou com dúvida? Escreva no chat que a Lola responde 😉' },
+  { emoji: '👆', titulo: 'Toque na foto de alguém', texto: 'Mande um olhar 👀, pague um drink 🍸 ou chame pra cabine 🚪.' },
+  { emoji: '👀', titulo: 'Espie as cabines', texto: 'De porta aberta, você olha e pede para entrar. Na sua, você escolhe quem entra.' },
 ];
 
 const ROTULO_CAT: Record<Categoria, string> = { casal: 'Casal', mulher: 'Mulher', homem: 'Homem', outros: 'Perfil' };
@@ -372,7 +371,6 @@ export default function Casa() {
   // Fila de animações (27/11/2026): quem deu e quem recebeu veem grande; o resto da sala, pequeno.
   const filaDeEfeitos = useFilaDeEfeitos();
   const adicionarEfeito = filaDeEfeitos.adicionar;
-  const [perguntaBrincar, setPerguntaBrincar] = useState<string | null>(null);
   const [reagindoEm, setReagindoEm] = useState<string | null>(null);
   const [convite, setConvite] = useState<Convite | null>(null);
   const [enviandoMidia, setEnviandoMidia] = useState<number | null>(null);
@@ -536,12 +534,6 @@ export default function Casa() {
     try {
       const { data } = await apiClient.post(`/casa/${salaId}/entrar`);
       setEstado(data);
-      // Logo ao entrar, a Lola pergunta se a pessoa quer participar das brincadeiras.
-      // Uma vez por noite (antes era por sala, e a Lola perguntava de novo em cada quarto).
-      const chavePergunta = `nosigilo:casa-brincar:${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)}`;
-      let jaPerguntou = false;
-      try { jaPerguntou = localStorage.getItem(chavePergunta) === '1'; localStorage.setItem(chavePergunta, '1'); } catch { /* modo restrito */ }
-      if (!silencioso && !jaPerguntou && data?.eu?.podeFalar && !data?.eu?.querBrincar) setPerguntaBrincar(salaId);
     } catch (e) {
       const dados = (e as any)?.response?.data;
       if (String(dados?.error).startsWith('suruba_') && dados?.titulo) {
@@ -1082,7 +1074,11 @@ export default function Casa() {
     // Quem nunca marcou o que gosta escolhe agora (quem está só olhando não é chamado).
     if (cor !== 'vermelha' && estado?.eu.opcoesVontades?.length && !estado.eu.vontades?.length) setMarcandoVontades([]);
     setEstado((e) => e ? { ...e, eu: { ...e.eu, pulseira: cor, querBrincar: cor === 'vermelha' ? false : e.eu.querBrincar } } : e);
-    try { await apiClient.post(`/casa/${salaAtual}/pulseira`, { cor }); } catch { /* volta no próximo estado */ }
+    try {
+      const { data } = await apiClient.post(`/casa/${salaAtual}/pulseira`, { cor });
+      // A pulseira também diz se a pessoa entra nas brincadeiras (25/12/2026: saiu a pergunta "olhar ou brincar").
+      setEstado((e) => e ? { ...e, eu: { ...e.eu, querBrincar: data?.querBrincar ?? e.eu.querBrincar } } : e);
+    } catch { /* volta no próximo estado */ }
   };
   const salvarVontades = async () => {
     const vontades = marcandoVontades ?? [];
@@ -1227,6 +1223,27 @@ export default function Casa() {
     setMinhasCabines((l) => l.filter((x) => x !== id));
     setNaoLidasCabine((n) => { const { [id]: _, ...resto } = n; return resto; });
   }, []);
+  // Espiando: dá para pular de cabine em cabine na mesma sala. A que fechou (ou não deixa ver)
+  // sai da volta até a pessoa parar de espiar.
+  const naoDaParaEspiar = useRef(new Set<string>());
+  if (!cabineAberta) naoDaParaEspiar.current.clear();
+  const espiaveis = cabinesAbertas.filter((c) => c.aberta !== false && !c.souMembro && !naoDaParaEspiar.current.has(c.id));
+  const espiaveisRef = useRef(espiaveis);
+  espiaveisRef.current = espiaveis;
+  const temOutrasNaCasa = (info?.salas ?? []).some((s) => s.id !== estado?.sala.id && !s.trancada && !s.bloqueadaParaMim && (s.cabines ?? []).some((c) => c.aberta));
+  const sairDaCabineAberta = useCallback(() => {
+    const atual = cabineAbertaRef.current;
+    if (!atual) return;
+    if (atual.modo === 'espiar') {
+      naoDaParaEspiar.current.add(atual.id);
+      const lista = espiaveisRef.current;
+      const proxima = lista[(lista.findIndex((c) => c.id === atual.id) + 1) % Math.max(1, lista.length)];
+      setCabineAberta(proxima && proxima.id !== atual.id ? { id: proxima.id, modo: 'espiar' } : null);
+      return;
+    }
+    tirarCabine(atual.id);
+    setCabineAberta(null);
+  }, [tirarCabine]);
   const guardarCabine = useCallback((c: any) => {
     setDadosCabines((d) => ({ ...d, [c.id]: { id: c.id, eu: c.eu ?? null, salaId: c.salaId ?? null, aberta: !!c.aberta, espectadores: c.espectadores ?? 0, membros: c.membros ?? [] } }));
   }, []);
@@ -1383,11 +1400,12 @@ export default function Casa() {
         {estado?.eu.podeFalar && (
           <>
             <button type="button" onClick={() => setReagindoEm(reagindoEm === m.id ? null : m.id)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white" aria-label="Reagir">😈+</button>
-            {!promotor && <button type="button" onClick={() => setRespondendo(m)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white">
-              ↩️ {m.tipo === 'lola' ? 'Responder a Lola' : m.tipo === 'anfitriao' ? 'Responder ao casal' : 'Responder'}
+            {!promotor && <button type="button" onClick={() => setRespondendo(m)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white"
+              aria-label={m.tipo === 'lola' ? 'Responder a Lola' : m.tipo === 'anfitriao' ? 'Responder ao casal' : 'Responder'}>
+              ↩️
             </button>}
             {(m.tipo === 'pessoa' || m.tipo === 'midia') && m.autor?.id === meuId && (
-              <button type="button" onClick={() => void apagarMinha(m)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-rose-300">🗑️ Apagar</button>
+              <button type="button" onClick={() => void apagarMinha(m)} aria-label="Apagar" className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-rose-300">🗑️</button>
             )}
           </>
         )}
@@ -1442,14 +1460,6 @@ export default function Casa() {
   // abrir/fechar o teclado rolava a página de trás e o ranking surgia embaixo do
   // chat (15/11/2026). Também para o mapa 3D de desenhar escondido.
   const dentroDaSala = !!estado;
-  // Uma vez só: conta que existe a sala em 3D atrás do chat (o botão 🎬 passava batido).
-  useEffect(() => {
-    if (!dentroDaSala || fundo3D) return;
-    const chave = 'nosigilo:casa-dica-fundo3d';
-    try { if (localStorage.getItem(chave)) return; localStorage.setItem(chave, '1'); } catch { return; }
-    const t = window.setTimeout(() => toast({ title: '🎬 Veja a sala em 3D', description: 'Toque em "🎬 3D" no topo para ver a sala e as pessoas em 3D atrás do chat.' }), 4000);
-    return () => window.clearTimeout(t);
-  }, [dentroDaSala, fundo3D, toast]);
   useEffect(() => {
     if (!dentroDaSala) return;
     const html = document.documentElement, body = document.body;
@@ -1854,29 +1864,10 @@ export default function Casa() {
           <span className="tabular-nums">{Math.floor(segundosRevelacao / 60)}:{String(segundosRevelacao % 60).padStart(2, '0')}</span>
         </button>
       )}
-      {estado.eu.podeFalar && perguntaBrincar === estado.sala.id && !estado.eu.querBrincar && tourPasso === null && !escolhendoPulseira && !marcandoVontades && (() => {
-        const eu = estado.presentes.find((x) => x.id === estado.eu.idPublico);
-        const voces = eu?.cat === 'casal';
-        return (
-          <div className="mx-3 mb-1 rounded-2xl rounded-bl-sm bg-gradient-to-br from-fuchsia-700 to-rose-700 px-3 py-2 shadow">
-            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-100">💋 Lola · anfitriã IA</p>
-            <p className="text-sm leading-snug">{eu?.nome ? `${eu.nome}, ` : ''}{voces ? 'vocês vieram' : 'você veio'} mais pra olhar ou pra brincar? 😈</p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setPerguntaBrincar(null)} className="rounded-xl bg-black/25 px-3 py-1.5 text-xs font-semibold">👀 Só olhar</button>
-              <button type="button" onClick={() => {
-                const salaId = perguntaBrincar;
-                setPerguntaBrincar(null);
-                setEstado((e) => e ? { ...e, eu: { ...e.eu, querBrincar: true } } : e);
-                if (salaId) void apiClient.post(`/casa/${salaId}/brincar`, { quer: true }).catch(() => {});
-              }} className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-rose-700">🔥 Brincar</button>
-            </div>
-          </div>
-        );
-      })()}
       {(() => {
         const jaFalei = estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico);
         if (!estado.eu.podeFalar || !estado.eu.primeiraNoite || dicaPrimeiraFechada || jaFalei || texto || respondendo) return null;
-        if (tourPasso !== null || escolhendoPulseira || marcandoVontades || perguntaBrincar === estado.sala.id) return null;
+        if (tourPasso !== null || escolhendoPulseira || marcandoVontades) return null;
         const eu = estado.presentes.find((x) => x.id === estado.eu.idPublico);
         const cat: Categoria = eu?.cat ?? 'outros';
         const voces = cat === 'casal';
@@ -2015,7 +2006,7 @@ export default function Casa() {
         </div>
       )}
 
-      <Dialog open={convitePremium && !recebidoAgora && !escolhendoPulseira && !marcandoVontades && !perguntaBrincar} onOpenChange={setConvitePremium}>
+      <Dialog open={convitePremium && !recebidoAgora && !escolhendoPulseira && !marcandoVontades} onOpenChange={setConvitePremium}>
         <DialogContent className="z-[9995] max-w-sm overflow-hidden border-rose-500/50 bg-gradient-to-br from-zinc-950 via-fuchsia-950 to-rose-900 text-white">
           <div className="space-y-3 text-center">
             <p className="text-4xl">👀🔥</p>
@@ -2035,7 +2026,7 @@ export default function Casa() {
       <Dialog open={escolhendoPulseira && tourPasso === null && !cabineAberta && !recebidoAgora} onOpenChange={(v) => { if (!v) { setEscolhendoPulseira(false); setPulseiraDispensada(true); } }}>
         <DialogContent className="z-[9995] max-w-sm">
           <DialogHeader><DialogTitle>Escolha sua pulseira da noite</DialogTitle></DialogHeader>
-          <p className="-mt-2 text-xs text-muted-foreground">Como numa casa de verdade: todo mundo vê a sua cor e sabe o que você topa hoje. Dá para trocar quando quiser.</p>
+          <p className="-mt-2 text-xs text-muted-foreground">Todo mundo vê a sua cor. Menos na 🔴, a Lola pode te chamar pras brincadeiras.</p>
           <div className="grid gap-2">
             {PULSEIRAS.map((p) => (
               <button
@@ -2256,7 +2247,12 @@ export default function Casa() {
           onVerPerfil={(id) => setPerfilAberto(id)}
           onChamarParaOutra={(p) => void convidar(p)}
           onVoltar={() => setCabineAberta(null)}
-          onSaiu={() => { tirarCabine(cabineAberta.id); setCabineAberta(null); }}
+          onSaiu={sairDaCabineAberta}
+          {...(cabineAberta.modo === 'espiar' ? {
+            paraEspiar: espiaveis.map((c) => c.id),
+            onPular: (id: string) => setCabineAberta({ id, modo: 'espiar' }),
+            onVerOutras: temOutrasNaCasa ? () => { setCabineAberta(null); setCabinesDaCasaAberto(true); } : undefined,
+          } : {})}
         />
       )}
 

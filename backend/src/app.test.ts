@@ -5603,6 +5603,9 @@ describe('nosigilo backend', () => {
     const doTerceiro = (await request(ctx.app).post(`/api/casa/cabine/${cab.cabineId}/estado`).set(auth(homens[1].token)).expect(200)).body.cabine;
     expect(doTerceiro.decido).toBe(false);
     await request(ctx.app).post(`/api/casa/cabine/${cab.cabineId}/entrada/qualquer`).set(auth(homens[1].token)).send({ aprovar: true }).expect(403);
+    // Era espião e foi aprovado: "parei de espiar" não tira da cabine.
+    await request(ctx.app).post(`/api/casa/cabine/${cab.cabineId}/sair`).set(auth(homens[1].token)).send({ soEspiar: true }).expect(200);
+    expect((await request(ctx.app).post(`/api/casa/cabine/${cab.cabineId}/estado`).set(auth(casal.token)).expect(200)).body.cabine.membros.length).toBe(3);
     await request(ctx.app).post(`/api/casa/cabine/${cab.cabineId}/sair`).set(auth(homens[1].token)).expect(200);
     // O convite vai por socket; aqui pegamos o id pelo mapa interno respondendo com um id inválido primeiro.
     await request(ctx.app).post('/api/casa/convite/inexistente/responder').set(auth(homens[0].token)).send({ aceitar: true }).expect(410);

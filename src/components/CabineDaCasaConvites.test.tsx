@@ -75,3 +75,46 @@ describe('Convites da Lola dentro da cabine', () => {
     expect(screen.queryByText(/quer esquentar\. Topa\?/)).toBeNull();
   });
 });
+
+describe('Cabine com pouco texto e porta aberta', () => {
+  it('entra direto na conversa, sem tutorial, com a porta aberta à vista', async () => {
+    localStorage.clear();
+    await abrir(cabine({ aberta: true, espectadores: 2 }));
+    expect(await screen.findByText('👀 Porta aberta · 2 espiando')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Fechar porta/ }));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/casa/cabine/c1/porta', { abrir: false }));
+  });
+
+  const espiar = async (paraEspiar: string[], onPular = vi.fn(), onVerOutras?: () => void) => {
+    const cab = cabine({ aberta: true, souMembro: false, souEspectador: true, espectadores: 1 });
+    vi.mocked(apiClient.post).mockImplementation(async () => ({ data: { cabine: cab } }) as any);
+    const tela = render(<MemoryRouter><CabineDaCasa cabineId="c1" modo="espiar" meuIdPublico="eu" convidaveis={[]} onVoltar={() => {}} onSaiu={() => {}} paraEspiar={paraEspiar} onPular={onPular} onVerOutras={onVerOutras} /></MemoryRouter>);
+    await screen.findByRole('button', { name: /Quero entrar/ });
+    return { ...tela, onPular };
+  };
+
+  it('quem espia pula de cabine nas setas ou arrastando, e sai da lista ao trocar', async () => {
+    const { onPular, container, unmount } = await espiar(['c0', 'c1', 'c2']);
+    expect(screen.getByText('👀 Você está espiando · 2 de 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima cabine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cabine anterior' }));
+    const arrastar = (x: number, y = 0) => {
+      fireEvent.touchStart(container.firstElementChild!, { touches: [{ clientX: 200, clientY: 200 }] });
+      fireEvent.touchEnd(container.firstElementChild!, { changedTouches: [{ clientX: 200 + x, clientY: 200 + y }] });
+    };
+    arrastar(-120); arrastar(120);
+    arrastar(-90, 300); // rolando a conversa: não troca
+    expect(onPular.mock.calls.map((c) => c[0])).toEqual(['c2', 'c0', 'c2', 'c0']);
+    unmount();
+    expect(apiClient.post).toHaveBeenCalledWith('/casa/cabine/c1/sair', { soEspiar: true });
+  });
+
+  it('só uma na sala: sem setas, e oferece as outras da Casa', async () => {
+    const verOutras = vi.fn();
+    await espiar(['c1'], vi.fn(), verOutras);
+    expect(screen.queryByRole('button', { name: 'Próxima cabine' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Outras/ }));
+    expect(verOutras).toHaveBeenCalled();
+  });
+});

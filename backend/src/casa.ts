@@ -997,7 +997,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       return;
     }
     const texto = c.lembretesFrios >= 3
-      ? '😈 Quando quiserem apimentar de verdade, abram o 🔥 aqui embaixo: eu libero as brincadeiras e guio vocês. Só esquenta se todos toparem.'
+      ? '😈 Querem apimentar? Toquem no 🔥 aqui embaixo. Só esquenta se todos toparem.'
       : calados ? sortear(QUEBRA_GELO_CABINE) : sortear(APIMENTA_CABINE);
     msgCabine(c, { tipo: 'lola', texto });
   };
@@ -1024,7 +1024,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       semPedidos: false, pedidosEm: new Map(), fundo: null, vivo: null, vivoEspera: new Map(),
     };
     cabines.set(c.id, c);
-    msgCabine(c, { tipo: 'lola', texto: `🚪 Cabine de ${a.nome} e ${b.nome}. A porta está aberta 👀: quem está na sala pode espiar, mas só entra quem vocês aprovarem. Querem privacidade? Fechem a porta 🔒` });
+    msgCabine(c, { tipo: 'lola', texto: `🚪 Cabine de ${a.nome} e ${b.nome}. Porta aberta: a sala pode espiar 👀 Só entra quem vocês aprovarem 😈` });
     registrarEvento(sala.id, 'cabine', a.id, b.id);
     emitirPara(a.id, 'casa.cabine', { cabineId: c.id, com: b.nome });
     emitirPara(b.id, 'casa.cabine', { cabineId: c.id, com: a.nome });
@@ -4079,6 +4079,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const p = sala?.presentes.get(userDe(req));
     if (!sala || !p) { res.status(404).json({ error: 'fora_da_sala' }); return; }
     p.querBrincar = !!(req.body as any)?.quer;
+    if (p.querBrincar) naoQuerBrincar.delete(`${chaveDaNoite}:${p.id}`); else naoQuerBrincar.add(`${chaveDaNoite}:${p.id}`);
     avisarPresentes(sala);
     res.json({ ok: true, querBrincar: p.querBrincar });
   });
@@ -4744,7 +4745,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!PULSEIRAS[cor]) { res.status(400).json({ error: 'cor' }); return; }
     const antes = p.pulseira;
     p.pulseira = cor;
+    // 25/12/2026: a pulseira já diz se a pessoa brinca (antes a Lola perguntava de novo). Quem
+    // desligou o "Brincando" na mão continua fora dos sorteios a noite toda, em qualquer sala.
     if (cor === 'vermelha') p.querBrincar = false;
+    else if (antes !== cor && !naoQuerBrincar.has(`${chaveDaNoite}:${p.id}`)) p.querBrincar = true;
     // Anuncia só quando a cor muda na noite (trocar de sala ou recarregar não repete o aviso).
     const chavePulseira = `${chaveDaNoite}:${sala.id}:${p.id}`;
     if (antes !== cor && pulseiraAnunciada.get(chavePulseira) !== cor) {
@@ -4752,7 +4756,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       emitirParaSala(sala, 'casa.faixa', { sala: sala.id, tipo: 'pulseira', nome: p.nome, texto: `${p.nome} colocou a pulseira ${PULSEIRAS[cor]}` });
     }
     avisarPresentes(sala);
-    res.json({ ok: true, pulseira: cor });
+    res.json({ ok: true, pulseira: cor, querBrincar: p.querBrincar });
   });
 
   // Votação do Destaque da Semana: candidatos são quem está na Casa agora.
@@ -4992,6 +4996,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   const recebidosNaNoite = new Set<string>();
   const ultimaChegada = new Map<string, number>();
   const pulseiraAnunciada = new Map<string, string>();
+  const naoQuerBrincar = new Set<string>();
 
   // ─── Lola mais provocadora: memória da noite ────────────────────────────────
   const ultimaRecepcao = new Map<string, number>();
@@ -5875,7 +5880,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (todos && !c.quente) {
       c.quente = true;
       c.quenteDesde = Date.now();
-      msgCabine(c, { tipo: 'lola', texto: '🔥 Todos toparam: a cabine esquentou! Conforme a conversa esquentar, eu vou liberando mais coisa no 🔥. Querem um empurrãozinho? 😈', convite: 'jogos' });
+      msgCabine(c, { tipo: 'lola', texto: '🔥 Todos toparam! Quanto mais esquenta, mais eu libero no 🔥 😈', convite: 'jogos' });
       provocar(c);
     } else if (!todos) {
       const n = [...c.membros.keys()].filter((id) => c.topamEsquentar.has(id)).length;
@@ -6191,6 +6196,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const userId = userDe(req);
     if (!c) { res.json({ ok: true }); return; }
     if (c.espectadores.delete(userId)) { avisarCabine(c); res.json({ ok: true }); return; }
+    // Parou de espiar, mas já tinha virado membro (foi aprovado): continua dentro.
+    if ((req.body as any)?.soEspiar) { res.json({ ok: true }); return; }
     const m = c.membros.get(userId);
     if (!m) { res.json({ ok: true }); return; }
     tirarDaCabine(c, userId, `${m.nome} saiu da cabine`);

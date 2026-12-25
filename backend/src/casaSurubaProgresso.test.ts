@@ -127,6 +127,23 @@ describe('A Casa: solteiro que conversou entra na Suruba, com vagas; um toque d�
     expect((await post(homens[0], 'glory', 'entrar')).body.error).toBe('suruba_vagas');
   }, 90_000);
 
+  it('a pulseira já coloca nas brincadeiras, menos a vermelha e quem desligou na mão', async () => {
+    const u = await criar('Pul', 'Mulher');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-23T15:00:00-03:00'));
+    await run(db, "UPDATE system_settings SET value = ? WHERE key = 'casa_aberta_ate'", ['2026-12-23T18:00:00-03:00']);
+    await casa().tick();
+    expect((await post(u, 'salao', 'entrar')).body.eu.querBrincar).toBe(false);
+    expect((await post(u, 'salao', 'pulseira', { cor: 'vermelha' })).body.querBrincar).toBe(false);
+    expect((await post(u, 'salao', 'pulseira', { cor: 'verde' })).body.querBrincar).toBe(true);
+    await post(u, 'salao', 'brincar', { quer: false });
+    expect((await post(u, 'salao', 'pulseira', { cor: 'amarela' })).body.querBrincar).toBe(false);
+    expect((await post(u, 'cuckold', 'entrar')).status).toBe(200);
+    expect((await post(u, 'cuckold', 'pulseira', { cor: 'amarela' })).body.querBrincar).toBe(false);
+    await post(u, 'cuckold', 'brincar', { quer: true });
+    expect((await post(u, 'cuckold', 'pulseira', { cor: 'verde' })).body.querBrincar).toBe(true);
+  }, 60_000);
+
   it('votar dá 2 pontos uma vez por brincadeira e o duelo de um toque não pede foto', async () => {
     const ela = await criar('Ela', 'Mulher');
     const c1 = await criar('Um', 'Casal (Ele/Ela)');

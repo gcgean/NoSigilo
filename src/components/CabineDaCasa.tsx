@@ -1,7 +1,7 @@
 import { useDigitando } from '@/utils/useDigitando';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Camera, ImagePlus, LogOut, Send, X } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronLeft, ChevronRight, ImagePlus, LogOut, Send, X } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { useSocket } from '@/contexts/SocketContext';
@@ -18,7 +18,6 @@ import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
 import { ArrastaParaResponder, BotoesDeNovas, Citacao, LinhaNaoLidas, SugestoesDeMencao, TextoComMencoes } from '@/components/ChatDaCasaUi';
 import { useRolagemDoChat } from '@/hooks/useRolagemDoChat';
-import TutorialDaCabine, { tutorialDaCabineVisto } from '@/components/TutorialDaCabine';
 
 /**
  * Cabine d'A Casa (backend: rotas /api/casa/cabine/*).
@@ -26,6 +25,10 @@ import TutorialDaCabine, { tutorialDaCabineVisto } from '@/components/TutorialDa
  * aberta, quem está na sala espia (lê e vê as mídias, sem falar) e pode pedir
  * para entrar — todos de dentro precisam aprovar. Mídia de visualização única ou aberta, quem envia escolhe.
  */
+/** 24/12/2026: no lugar do tutorial de 3 telas, o 🔥 só pisca até a pessoa tocar nele uma vez. */
+const CHAVE_FOGO = 'nosigilo:tutorial-cabine-v1';
+const jaTocouNoFogo = () => { try { return localStorage.getItem(CHAVE_FOGO) === '1'; } catch { return true; } };
+
 type Pessoa = { id: string; nome: string; avatar: string | null; cat: string; naCasa?: boolean };
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'acao'; autor?: Pessoa; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; livre?: boolean }; efeito?: string;
   resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; legenda?: string;
@@ -138,6 +141,7 @@ function Foto({ p, tamanho = 'h-8 w-8' }: { p: Pessoa; tamanho?: string }) {
 
 export default function CabineDaCasa({
   cabineId, modo, meuIdPublico: meuIdDaSala, convidaveis, onVoltar, onSaiu, outrasCabines = [], onTrocar, onVerPerfil, onChamarParaOutra,
+  paraEspiar = [], onPular, onVerOutras,
 }: {
   /** Outras cabines em que estou (para alternar). */
   outrasCabines?: { id: string; nomes: string; novas?: number }[];
@@ -152,6 +156,11 @@ export default function CabineDaCasa({
   convidaveis: Pessoa[];
   onVoltar: () => void;
   onSaiu: () => void;
+  /** Espiando: as cabines de porta aberta da sala (com esta), para pular de uma para outra. */
+  paraEspiar?: string[];
+  onPular?: (id: string) => void;
+  /** Só há esta na sala, mas tem outras na Casa. */
+  onVerOutras?: () => void;
 }) {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -189,13 +198,11 @@ export default function CabineDaCasa({
   // Mídia "para todos": a miniatura aparece direto na conversa.
   const [urlsLivres, setUrlsLivres] = useState<Record<string, { url: string; mime: string | null }>>({});
   const [acoesAbertas, setAcoesAbertas] = useState(false);
-  // Tutorial guiado: só na primeira vez que a pessoa entra numa cabine como membro.
-  const [tutorial, setTutorial] = useState(() => !tutorialDaCabineVisto());
   // Alguém de dentro quer liberar: pergunta na hora para quem ainda não topou.
   const [pedidoEsquentar, setPedidoEsquentar] = useState<string | null>(null);
   // Aba do painel de ações; quando a Lola libera um nível novo, a aba pula para ele.
   const [aba, setAba] = useState(0);
-  const [fogoPiscando, setFogoPiscando] = useState(false);
+  const [fogoPiscando, setFogoPiscando] = useState(() => !jaTocouNoFogo());
   const nivelLiberado = cab?.nivelLiberado ?? 0;
   useEffect(() => { setAba(nivelLiberado); }, [nivelLiberado]);
   const [espiaoAberto, setEspiaoAberto] = useState<Pessoa | null>(null);
@@ -210,6 +217,7 @@ export default function CabineDaCasa({
   const camera = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
   const fim = useRef<HTMLDivElement>(null);
+  const toque = useRef<{ x: number; y: number } | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -222,6 +230,11 @@ export default function CabineDaCasa({
     }
   }, [cabineId, modo, toast, onSaiu]);
   useEffect(() => { void carregar(); }, [carregar]);
+  // Parou de espiar (voltou ou pulou de cabine): sai da lista de quem olha na hora, sem esperar 75 s.
+  useEffect(() => {
+    if (modo !== 'espiar') return;
+    return () => { void apiClient.post(`/casa/cabine/${cabineId}/sair`, { soEspiar: true })?.catch?.(() => {}); };
+  }, [cabineId, modo]);
   // Quem espia avisa que continua olhando (senão sai sozinho em ~75s).
   useEffect(() => {
     const t = setInterval(() => { void apiClient.post(`/casa/cabine/${cabineId}/estado`).then((r) => setCab(r.data.cabine)).catch(() => {}); }, 25_000);
@@ -325,13 +338,13 @@ export default function CabineDaCasa({
         {cab?.souMembro && (
           <>
             <button type="button" onClick={() => setReagindoEm(reagindoEm === m.id ? null : m.id)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white" aria-label="Reagir">😈+</button>
-            <button type="button" onClick={() => setRespondendo(m)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white">↩️ Responder</button>
+            <button type="button" onClick={() => setRespondendo(m)} className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-white" aria-label="Responder">↩️</button>
             {m.autor?.id === meuIdPublico && (m.tipo === 'pessoa' || m.tipo === 'midia') && (
-              <button type="button" className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-rose-300"
+              <button type="button" aria-label="Apagar" className="rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] text-white/60 hover:text-rose-300"
                 onClick={() => {
                   if (!window.confirm('Apagar para todos da cabine?')) return;
                   void post(`mensagem/${m.id}/apagar`).then((r) => { if (r) setCab((c) => c ? { ...c, mensagens: c.mensagens.filter((x) => x.id !== m.id) } : c); });
-                }}>🗑️ Apagar</button>
+                }}>🗑️</button>
             )}
           </>
         )}
@@ -424,21 +437,38 @@ export default function CabineDaCasa({
     if (r?.conversationId) navigate(`/chat/${r.conversationId}`);
   };
 
+  // Pular de cabine: setas ou arrastar para o lado, como nos stories.
+  const posicao = paraEspiar.indexOf(cabineId);
+  const pular = (passo: 1 | -1) => {
+    if (paraEspiar.length < 2 || !onPular) return;
+    onPular(paraEspiar[(Math.max(0, posicao) + passo + paraEspiar.length) % paraEspiar.length]);
+  };
+  const podePular = modo === 'espiar' && !cab?.souMembro && paraEspiar.length > 1 && !!onPular;
+
   if (!cab) {
     return <div className="fixed inset-0 z-[9993] flex items-center justify-center bg-zinc-950 text-white/70">Abrindo a cabine…</div>;
   }
   const idsDentro = new Set(cab.membros.map((m) => m.id));
   return (
     <div className="fixed inset-0 z-[9993] flex flex-col bg-gradient-to-b from-[#2a0010] via-[#160008] to-black text-white"
-      style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      onTouchStart={(e) => { toque.current = podePular && !vendo && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
+      onTouchEnd={(e) => {
+        const de = toque.current; toque.current = null;
+        if (!de) return;
+        const x = e.changedTouches[0].clientX - de.x;
+        if (Math.abs(x) > 70 && Math.abs(x) > 2 * Math.abs(e.changedTouches[0].clientY - de.y)) pular(x < 0 ? 1 : -1);
+      }}>
       {cab.fundo && <CenaDaSala salaId="quarto" foto={cab.fundo} />}
       {/* Luz vermelha de cabine: deixa claro que aqui não é a sala. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_at_top,rgba(225,29,72,0.35),transparent_70%)]" />
       {filaDeEfeitos.atual && <EfeitoDaCasa key={filaDeEfeitos.atual.id} efeito={filaDeEfeitos.atual.efeito} onFim={filaDeEfeitos.terminar} />}
-      <div className="relative bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 py-1 text-center text-[11px] font-black uppercase tracking-[0.3em] shadow-[0_0_20px_rgba(225,29,72,0.6)]">
-        {cab.aberta ? '👀 Cabine · porta aberta, a sala pode espiar' : '🔒 Cabine privada · só vocês'}
+      <div className="relative bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 py-1 text-center text-[11px] font-black uppercase tracking-[0.15em] shadow-[0_0_20px_rgba(225,29,72,0.6)]">
+        {cab.souEspectador && !cab.souMembro
+          ? `👀 Você está espiando${podePular && posicao >= 0 ? ` · ${posicao + 1} de ${paraEspiar.length}` : ''}`
+          : cab.aberta ? `👀 Porta aberta${cab.espectadores ? ` · ${cab.espectadores} espiando` : ''}` : '🔒 Só vocês'}
       </div>
-      <div data-tour="sair" className="relative flex items-center gap-2 border-b border-rose-500/30 px-3 py-2">
+      <div className="relative flex items-center gap-2 border-b border-rose-500/30 px-3 py-2">
         <button type="button" onClick={onVoltar} className="rounded-full p-2 hover:bg-white/10" aria-label="Voltar à sala"><ArrowLeft className="h-5 w-5" /></button>
         <div className="flex -space-x-2">
           {cab.membros.slice(0, 4).map((m) => (
@@ -450,7 +480,7 @@ export default function CabineDaCasa({
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">
-            🚪 {cab.membros.map((m, i) => (
+            {(cab.souMembro && cab.membros.length > 1 ? cab.membros.filter((m) => m.id !== meuIdPublico) : cab.membros).map((m, i) => (
               <span key={m.id} className={cn(m.naCasa === false && 'text-white/45')}>
                 {i > 0 && ', '}
                 {!cab.anonima && onVerPerfil && m.id !== meuIdPublico
@@ -463,10 +493,6 @@ export default function CabineDaCasa({
           {cab.membros.some((m) => m.naCasa === false && m.id !== meuIdPublico) && (
             <p className="text-[11px] font-semibold text-amber-300">📴 {cab.membros.filter((m) => m.naCasa === false && m.id !== meuIdPublico).map((m) => m.nome).join(', ')} saiu da Casa por enquanto</p>
           )}
-          <p className="text-[11px] text-white/60">
-            {cab.aberta ? `👀 Porta aberta · ${cab.espectadores} espiando` : '🔒 Porta fechada'}
-            {cab.souEspectador ? ' · você está espiando' : ''}
-          </p>
         </div>
         <BotaoSomDaCasa />
         <BotaoEfeitosDaCasa />
@@ -493,7 +519,6 @@ export default function CabineDaCasa({
       )}
       {cab.souMembro && (cab.espiandoLista?.length ?? 0) > 0 && (
         <div className="relative flex items-center gap-1.5 overflow-x-auto border-b border-rose-500/20 bg-black/20 px-3 py-1.5">
-          <span className="shrink-0 text-[11px] text-white/60">👀 Espiando:</span>
           {cab.espiandoLista!.map((p) => (
             <button key={p.id} type="button" onClick={() => setEspiaoAberto(p)} className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 py-0.5 pl-0.5 pr-2 text-[11px] hover:bg-white/20">
               <Foto p={p} tamanho="h-5 w-5" /> {p.nome}
@@ -510,11 +535,13 @@ export default function CabineDaCasa({
               <button type="button" onClick={() => setPedindoVivo(true)} title="Só vocês dois, com a porta fechada. Os dois precisam topar."
                 className="shrink-0 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-2.5 py-1 text-[11px] font-bold">🎥 Ao vivo</button>
             )}
-            <button type="button" data-tour="porta" title="A porta só abre quando todos aqui dentro querem. Qualquer um pode fechar."
-              onClick={() => void post('porta', { abrir: !cab.voteiPorta })}
-              className={cn('shrink-0 rounded-full border px-2.5 py-1 text-[11px]', cab.voteiPorta ? 'border-amber-400 text-amber-200' : 'border-white/20')}>
-              {cab.aberta ? '🔒 Fechar porta' : cab.voteiPorta ? `👀 Porta ✓ ${cab.votosPorta}/${cab.membros.length}` : `👀 Abrir porta ${cab.votosPorta}/${cab.membros.length}`}
-            </button>
+            {!cab.aberta && (
+              <button type="button" title="A porta só abre quando todos aqui dentro querem."
+                onClick={() => void post('porta', { abrir: !cab.voteiPorta })}
+                className={cn('shrink-0 rounded-full border border-amber-400 px-2.5 py-1 text-[11px] font-bold text-amber-200', cab.voteiPorta && 'bg-amber-500/20')}>
+                {cab.voteiPorta ? `👀 Esperando ${cab.votosPorta}/${cab.membros.length}` : '👀 Abrir porta'}
+              </button>
+            )}
             {!cab.aberta && (
               <button type="button" title="Com a porta fechada, quem está na entrada da Casa vê que tem cabine rolando (sem nomes) e pode pedir para entrar."
                 onClick={() => void post('pedidos', { aceitar: !!cab.semPedidos })}
@@ -534,7 +561,11 @@ export default function CabineDaCasa({
             ))}
             <button type="button" onClick={() => setConvidando((v) => !v)} className="shrink-0 rounded-full border border-white/20 px-2.5 py-1 text-[11px]">➕ Convidar</button>
             {cab.membros.length === 2 && (
-              <button type="button" onClick={() => void continuarNoChat()} className="shrink-0 rounded-full border border-white/20 px-2.5 py-1 text-[11px]">💬 Ir pro chat</button>
+              <button type="button" onClick={() => void continuarNoChat()} className="shrink-0 rounded-full border border-white/20 px-2.5 py-1 text-[11px]">💬 Chat</button>
+            )}
+            {cab.aberta && (
+              <button type="button" onClick={() => void post('porta', { abrir: false })}
+                className="shrink-0 rounded-full px-2 py-1 text-[11px] text-white/60">🔒 Fechar porta</button>
             )}
           </div>
           {convidando && (
@@ -676,7 +707,7 @@ export default function CabineDaCasa({
         const outros = cab.membros.filter((m) => m.id !== meuIdPublico);
         return (
           <div className="relative max-h-[38vh] space-y-2 overflow-y-auto border-t border-rose-500/30 bg-black/50 px-3 py-2">
-            <div data-tour="tesao" className="flex items-center gap-2 text-[11px]">
+            <div className="flex items-center gap-2 text-[11px]">
               <span className="font-bold text-rose-200">Tesão</span>
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-gradient-to-r from-amber-400 via-rose-500 to-red-600 transition-all" style={{ width: `${calor}%` }} />
@@ -724,7 +755,7 @@ export default function CabineDaCasa({
               ))}
               {nivelLiberado < 2 && (
                 <span className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-white/20 px-2 text-center text-[10px] text-white/45">
-                  🔒 a Lola libera o próximo quando esquentar
+                  🔒 libera quando esquentar
                 </span>
               )}
             </div>
@@ -786,8 +817,8 @@ export default function CabineDaCasa({
         </div>
       )}
       {cab.souMembro ? (
-        <form data-tour="conversa" className="relative flex items-center gap-2 border-t border-rose-500/30 px-3 py-2" onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
-          <button type="button" data-tour="fogo" onClick={() => { setAcoesAbertas((v) => !v); setFogoPiscando(false); }}
+        <form className="relative flex items-center gap-2 border-t border-rose-500/30 px-3 py-2" onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
+          <button type="button" onClick={() => { setAcoesAbertas((v) => !v); setFogoPiscando(false); try { localStorage.setItem(CHAVE_FOGO, '1'); } catch { /* modo restrito */ } }}
             className={cn('flex h-10 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold', acoesAbertas ? 'bg-rose-600' : 'bg-gradient-to-r from-rose-700 to-red-700', fogoPiscando && !acoesAbertas && 'animate-pulse ring-2 ring-amber-300')}
             aria-label={acoesAbertas ? 'Fechar as ações' : 'Abrir as ações na cabine'}>{acoesAbertas ? <X className="h-5 w-5" /> : '🔥'}</button>
           <input ref={camera} type="file" accept="image/*,video/*" capture="user" className="hidden" onChange={(e) => void enviarMidia(e.target.files?.[0])} />
@@ -845,11 +876,13 @@ export default function CabineDaCasa({
           </button>
         </form>
       ) : (
-        <div className="border-t border-white/10 px-3 py-3">
-          <Button className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600" disabled={cab.pedi} onClick={() => void post('pedir')}>
-            {cab.pedi ? 'Pedido enviado… esperando quem está dentro aprovar' : '🙋 Pedir para participar'}
+        <div className="flex items-center gap-2 border-t border-white/10 px-3 py-3">
+          {podePular && <button type="button" onClick={() => pular(-1)} aria-label="Cabine anterior" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10 active:scale-95"><ChevronLeft className="h-6 w-6" /></button>}
+          <Button className="h-12 min-w-0 flex-1 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 font-bold" disabled={cab.pedi} onClick={() => void post('pedir')}>
+            {cab.pedi ? '⏳ Pedido enviado' : '🙋 Quero entrar'}
           </Button>
-          <p className="mt-1 text-center text-[11px] text-white/50">Você está espiando: só lê e vê. Para entrar, todos de dentro precisam aprovar.</p>
+          {podePular && <button type="button" onClick={() => pular(1)} aria-label="Próxima cabine" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10 active:scale-95"><ChevronRight className="h-6 w-6" /></button>}
+          {!podePular && onVerOutras && <button type="button" onClick={onVerOutras} className="flex h-12 shrink-0 items-center rounded-full bg-white/10 px-4 text-sm font-semibold active:scale-95">🚪 Outras</button>}
         </div>
       )}
 
@@ -942,12 +975,6 @@ export default function CabineDaCasa({
             {!vendo.msg.midia?.livre && <p className="text-center text-[11px] text-white/60">Visualização única: ao fechar, não abre de novo.</p>}
           </div>
         </div>
-      )}
-      {tutorial && cab.souMembro && (
-        <TutorialDaCabine
-          onPasso={(p) => { if (p.precisaAcoes) setAcoesAbertas(true); }}
-          onFim={() => { setTutorial(false); setAcoesAbertas(false); }}
-        />
       )}
     </div>
   );
