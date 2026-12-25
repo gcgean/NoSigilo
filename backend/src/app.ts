@@ -46,6 +46,7 @@ import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
 import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDoPerfil } from './planosFds.js';
 import { avisosDosEncontros, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
+import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
   createHubCheckout,
@@ -21460,8 +21461,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const target = Array.isArray(p?.notificationSettings?.targetGender) ? (p.notificationSettings.targetGender as string[]) : ['all'];
       if (!target.includes('all') && (!myAudience || !target.includes(myAudience))) continue;
       const locNorm = normalizeRadarText(String(p.location || ''));
-      const cityMatch = !!myCityNorm && locNorm.includes(myCityNorm);
-      const stateMatch = !!myStateNorm && locNorm.includes(myStateNorm);
+      const cityMatch = localCitaTermo(locNorm, myCityNorm);
+      const stateMatch = localCitaTermo(locNorm, myStateNorm);
       if (!cityMatch && !stateMatch) continue;
       events.push({
         id: String(er.id),
