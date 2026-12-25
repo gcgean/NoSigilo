@@ -14,7 +14,7 @@ export default function SeloVerificado({ genero, className, compacto = false }: 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full bg-sky-500 px-2.5 py-0.5 text-xs font-bold text-white shadow-[0_0_12px_rgba(14,165,233,0.45)]',
+        'inline-flex items-center gap-1 rounded-full bg-sky-500 px-2.5 py-0.5 text-xs font-bold text-white',
         className
       )}
       title="Perfil confirmado pela equipe do NoSigilo"

@@ -244,7 +244,7 @@ export default function Subscriptions() {
         preCheckoutLicenseRef.current = newLicenseEnd;
         registrarFunil('pagou', 'pagina');
         setCheckoutResult((prev) => prev ? { ...prev, status: 'paid' } : prev);
-        if (!silent) toast({ title: 'Pagamento confirmado! 🎉', description: 'Sua assinatura foi ativada com sucesso.' });
+        if (!silent) toast({ title: 'Pagamento confirmado!', description: 'Sua assinatura foi ativada com sucesso.' });
       } else if (!silent) {
         toast({ title: 'Pagamento ainda pendente', description: 'Ainda não recebemos a confirmação. Tente novamente.' });
       }
@@ -354,7 +354,7 @@ export default function Subscriptions() {
   const copyPix = async () => {
     registrarFunil('pix_copiou', 'pagina');
     await navigator.clipboard.writeText(pixCodeValue);
-    toast({ title: '✅ PIX copiado!', description: 'Cole o código no app do seu banco para pagar.' });
+    toast({ title: 'PIX copiado!', description: 'Cole o código no app do seu banco para pagar.' });
   };
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId);
@@ -410,7 +410,7 @@ export default function Subscriptions() {
     return (
       <div className="mx-auto w-full max-w-md space-y-4 pb-10 pt-6 text-center">
         <Badge className="bg-gradient-primary gap-1"><Crown className="h-3 w-3" /> Premium liberado</Badge>
-        <h1 className="text-2xl font-bold">Para você, é grátis 💖</h1>
+        <h1 className="text-2xl font-bold">Para você, é grátis</h1>
         <p className="text-muted-foreground">
           No NoSigilo, mulher verificada tem todo o acesso Premium liberado, sem assinatura e sem prazo:
           mensagens, radar, vídeos, eventos e grupos.
@@ -432,12 +432,12 @@ export default function Subscriptions() {
         <h1 className="text-2xl font-bold">
           {isPremiumActive ? 'Renove seu NoSigilo Premium' : 'Assine o NoSigilo Premium'}
         </h1>
-        <p className="text-sm text-muted-foreground">Desbloqueie radar, vídeos, eventos e muito mais</p>
+        <p className="text-sm text-muted-foreground">Converse, veja os vídeos e use o Radar</p>
       </div>
 
       {/* Destaque de preço — "custa somente R$ 9,90" */}
       {!isLoading && subscriptionsEnabled === true && (
-        <button type="button" onClick={pagarPeloPreco} className="block w-full rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-5 py-4 text-center transition-transform active:scale-[0.98]">
+        <button type="button" onClick={pagarPeloPreco} className="block w-full rounded-2xl border-2 border-gold/40 bg-card px-5 py-4 text-center transition-transform active:scale-[0.98]">
           {ehLancamento ? (
             <span className="mb-1.5 inline-block rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
               Desconto de {economiaPercent}%
@@ -469,7 +469,7 @@ export default function Subscriptions() {
           <span className="block mt-1 text-sm font-medium text-brand-pink">
             Dá R$ {porDiaLabel} por dia — cancele quando quiser, sem fidelidade.
           </span>
-          <span className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-rose-500 via-primary to-violet-500 px-6 text-sm font-bold text-white">
+          <span className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-bold text-white">
             {isPremiumActive ? 'Renovar agora' : 'Assinar agora'}
           </span>
         </button>
@@ -600,7 +600,7 @@ export default function Subscriptions() {
                   <div className="flex flex-col items-center gap-3 py-4 text-center">
                     <CheckCircle2 className="w-16 h-16 text-emerald-500" />
                     <div>
-                      <h2 className="text-xl font-bold text-emerald-700">Pagamento confirmado! 🎉</h2>
+                      <h2 className="text-xl font-bold text-emerald-700">Pagamento confirmado!</h2>
                       <p className="text-sm text-muted-foreground mt-1">Sua assinatura está sendo ativada. Atualize a página em instantes.</p>
                     </div>
                     <Button onClick={() => void refreshPaymentStatus()} disabled={isRefreshingStatus} className="gap-2 bg-emerald-600 hover:bg-emerald-700">
@@ -630,7 +630,7 @@ export default function Subscriptions() {
                         {useHostedCheckout && (
                           <Button
                             onClick={() => { window.location.href = hostedCheckoutUrl; }}
-                            className="w-full gap-2 h-12 text-base font-bold bg-gradient-to-r from-emerald-500 to-green-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                            className="w-full gap-2 h-12 text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
                           >
                             <ExternalLink className="w-5 h-5" /> {hostedCheckoutLabel}
                           </Button>
@@ -640,7 +640,7 @@ export default function Subscriptions() {
                             href={boletoDirectUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-gradient-to-r from-emerald-500 to-green-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                            className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
                           >
                             <FileText className="w-5 h-5" /> Abrir boleto
                           </a>
@@ -709,11 +709,11 @@ export default function Subscriptions() {
                 </p>
               )}
               <p className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-medium">
-                🎁 Ganhe <strong>{TOKENS_ASSINATURA} tokens</strong> a cada pagamento: agora e em toda renovação.
+                Ganhe <strong>{TOKENS_ASSINATURA} tokens</strong> a cada pagamento: agora e em toda renovação.
               </p>
               {billingMethod === 'CREDIT_CARD' ? (
                 <p className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-xs text-violet-300">
-                  🎁 Pagando no cartão você ganha <strong>{TOKENS_CARTAO} tokens</strong> no primeiro pagamento — e nunca mais precisa lembrar de renovar.
+                  Pagando no cartão você ganha <strong>{TOKENS_CARTAO} tokens</strong> no primeiro pagamento — e nunca mais precisa lembrar de renovar.
                 </p>
               ) : billingMethod === 'PIX' ? (
                 <button
@@ -721,7 +721,7 @@ export default function Subscriptions() {
                   onClick={() => escolherMetodo('CREDIT_CARD')}
                   className="w-full rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-left text-xs text-violet-300"
                 >
-                  💳 O Pix não renova sozinho: todo mês você precisa pagar de novo. No cartão renova automático e você ganha <strong>{TOKENS_CARTAO} tokens</strong>. <span className="underline">Trocar para cartão</span>
+                  O Pix não renova sozinho: todo mês você precisa pagar de novo. No cartão renova automático e você ganha <strong>{TOKENS_CARTAO} tokens</strong>. <span className="underline">Trocar para cartão</span>
                 </button>
               ) : null}
 
@@ -742,7 +742,7 @@ export default function Subscriptions() {
                         )}
                       >
                         {isRec && (
-                          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-rose-500 to-primary px-2.5 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
+                          <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-bold text-white whitespace-nowrap">
                             Melhor valor
                           </span>
                         )}
@@ -807,7 +807,7 @@ export default function Subscriptions() {
               {/* Só depois de escolher: confirma o plano, os dados que faltam ou tenta de novo. */}
               {billingMethod && (
               <Button
-                className="w-full py-6 text-base font-bold bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 shadow-glow gap-2"
+                className="w-full py-6 text-base font-bold bg-primary hover:opacity-90 shadow-glow gap-2"
                 disabled={
                   isCheckingOut ||
                   !selectedPlanId ||
@@ -861,12 +861,12 @@ export default function Subscriptions() {
 
           {/* Referral alternative */}
           {referralValidated !== null && (
-            <div className="rounded-2xl border border-emerald-400/30 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 p-4 flex items-center gap-4">
+            <div className="rounded-2xl border border-emerald-400/30 bg-card p-4 flex items-center gap-4">
               <Gift className="w-8 h-8 text-emerald-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-sm">Prefere de graça? Convide 3 amigos</p>
                 <p className="text-xs text-muted-foreground">
-                  {referralValidated >= 3 ? '🎉 Meta atingida! Resgate seu prêmio.' : `${referralValidated}/3 validados — faltam ${3 - referralValidated}`}
+                  {referralValidated >= 3 ? 'Meta atingida! Resgate seu prêmio.' : `${referralValidated}/3 validados — faltam ${3 - referralValidated}`}
                 </p>
               </div>
               <Button variant="outline" size="sm" className="shrink-0 border-emerald-400/40 text-emerald-600 hover:bg-emerald-500/10" onClick={() => navigate('/invites')}>

@@ -50,7 +50,7 @@ export default function AvisoLocalizacao({ aoAtivar, compacto = false }: { aoAti
       ]);
       const r = await locationService.updateLocation(pos.coords.latitude, pos.coords.longitude);
       updateUser({ localizacaoGps: true, ...(r?.city ? { city: r.city } : {}), ...(r?.state ? { state: r.state } : {}) } as any);
-      toast({ title: '📍 Localização ativada', description: 'Agora você vê a que distância cada pessoa está.' });
+      toast({ title: 'Localização ativada', description: 'Agora você vê a que distância cada pessoa está.' });
       aoAtivar?.();
     } catch (e: any) {
       // 1 = a pessoa (ou o navegador) negou: explica como liberar.

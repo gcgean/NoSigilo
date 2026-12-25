@@ -590,18 +590,18 @@ export default function SearchPage() {
           )}
           {isAvailableMonth && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-violet-500/90 px-2 text-[10px] font-semibold text-white">
-              📅 Este mês
+              Este mês
             </Badge>
           )}
           {isOnlineOnly && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-sky-500/90 px-2 text-[10px] font-semibold text-white">
-              💬 Online
+              Online
             </Badge>
           )}
           {/* Só aparece em quem responde de verdade (metade das 1ªs mensagens em até 2h). */}
           {Array.isArray((profile as any).badges) && (profile as any).badges.includes('quick_reply') && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-violet-500/90 px-2 text-[10px] font-semibold text-white">
-              💬 Responde rápido
+              Responde rápido
             </Badge>
           )}
           {isNotLooking && (
@@ -732,7 +732,7 @@ export default function SearchPage() {
             {/* Progress bar */}
             <div className="h-1 bg-muted">
               <div
-                className="h-full bg-gradient-to-r from-primary to-violet-500 transition-all duration-300"
+                className="h-full bg-primary transition-all duration-300"
                 style={{ width: `${(wizardStep / 3) * 100}%` }}
               />
             </div>
@@ -876,14 +876,14 @@ export default function SearchPage() {
                 )}
                 {wizardStep < 3 ? (
                   <Button
-                    className="flex-1 bg-gradient-to-r from-primary to-violet-500"
+                    className="flex-1 bg-primary"
                     onClick={() => setWizardStep((s) => (s + 1) as 2 | 3)}
                   >
                     Próximo <ChevronRight className="h-4 w-4" />
                   </Button>
                 ) : (
                   <Button
-                    className="flex-1 bg-gradient-to-r from-primary to-violet-500"
+                    className="flex-1 bg-primary"
                     onClick={() => void handleSaveWizard()}
                   >
                     Salvar preferências
@@ -1009,7 +1009,7 @@ export default function SearchPage() {
                 aria-expanded={idadeAberta}
                 className={cn(chip, faixaAtiva(faixaIdade) ? chipOn : chipOff)}
               >
-                🎂 {faixaAtiva(faixaIdade) ? rotuloFaixa(faixaIdade) : 'Idade'}
+                {faixaAtiva(faixaIdade) ? rotuloFaixa(faixaIdade) : 'Idade'}
                 <ChevronDown className={cn('h-3 w-3 transition-transform', idadeAberta && 'rotate-180')} />
               </button>
               <Select value={radar} onValueChange={setRadar}>

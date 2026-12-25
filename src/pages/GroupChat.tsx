@@ -323,7 +323,7 @@ export default function GroupChat() {
     try {
       await groupsService.silenciarNotificacoes(groupId, silenciar);
       setGroup((g) => (g ? { ...g, notificacoesSilenciadas: silenciar } : g));
-      toast({ title: silenciar ? 'Grupo silenciado 🔕' : 'Notificações do grupo ligadas 🔔', description: silenciar ? 'Você não recebe mais avisos das mensagens deste grupo.' : undefined });
+      toast({ title: silenciar ? 'Grupo silenciado' : 'Notificações do grupo ligadas', description: silenciar ? 'Você não recebe mais avisos das mensagens deste grupo.' : undefined });
     } catch {
       toast({ title: 'Não foi possível mudar agora', variant: 'destructive' });
     } finally {
@@ -451,7 +451,7 @@ export default function GroupChat() {
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-3">
         {messages.length === 0 && (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            Nenhuma mensagem ainda. Diga oi para o grupo! 👋
+            Nenhuma mensagem ainda. Diga oi para o grupo!
           </p>
         )}
         {messages.map((m) => {
@@ -604,7 +604,7 @@ export default function GroupChat() {
         )}
         {group.encerrado ? (
           <p className="mb-1 rounded-xl border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
-            🏁 O evento já aconteceu: o grupo agora é só para leitura
+            O evento já aconteceu: o grupo agora é só para leitura
             {group.apagaEm ? ` e será apagado em ${new Date(group.apagaEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}.
           </p>
         ) : premiumAccess && estouSilenciado ? (

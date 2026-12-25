@@ -251,7 +251,7 @@ export default function Notifications() {
                     key={notification.id}
                     id={`notification-${notification.id}`}
                     className={cn(
-                      'glass flex items-center gap-3 rounded-xl p-3 transition-colors',
+                      'flex items-center gap-3 border-b border-border/60 px-1 py-3 transition-colors sm:rounded-xl sm:border sm:bg-card sm:p-3',
                       !hasInlineActions && 'cursor-pointer hover:bg-secondary/50 active:scale-[0.99]',
                       !notification.isRead && 'border-primary/25 bg-primary/5',
                       isReferralReward && 'border-emerald-400/40 bg-emerald-500/5 hover:bg-emerald-500/10',

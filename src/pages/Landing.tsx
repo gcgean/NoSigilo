@@ -440,7 +440,7 @@ export default function Landing() {
                   onClick={() => { marcarPassoCadastro('espiar_abriu'); setEspiarAberto(true); }}
                   className="landing-quick-register-peek"
                 >
-                  👀 Espiar quem está na minha região
+                  Espiar quem está na minha região
                 </button>
               )}
 
@@ -476,7 +476,7 @@ export default function Landing() {
             <div className="landing-desire-copy">
               <h2>O desejo começa <em>no olhar.</em></h2>
               <span aria-hidden="true" />
-              <p className="landing-desire-statement">Máscaras escondem rostos. A química revela intenções.</p>
+              <p className="landing-desire-statement">Você mostra o rosto só para quem quiser.</p>
               <p className="landing-desire-support">Casais e singles. Swing, ménage e exibicionismo no seu tempo.</p>
             </div>
 
@@ -616,7 +616,7 @@ export default function Landing() {
           <div className="landing-shell landing-final-content">
             <div>
               <h2>Talvez o próximo capítulo comece <em>aqui.</em></h2>
-              <p>Entre com calma. Revele no seu tempo. Descubra quem está na mesma sintonia.</p>
+              <p>Crie a conta, veja quem está perto e converse quando quiser.</p>
             </div>
             <div className="landing-final-actions">
               <EntrarNaComunidade secao="final" />

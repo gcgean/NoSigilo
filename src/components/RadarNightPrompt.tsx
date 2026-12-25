@@ -59,7 +59,7 @@ export default function RadarNightPrompt() {
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
           <Radio className="h-7 w-7 text-primary" />
         </div>
-        <h3 className="text-lg font-bold">Noite boa pra se conectar 🔥</h3>
+        <h3 className="text-lg font-bold">Noite boa pra se conectar</h3>
         <p className="mt-1.5 text-sm text-muted-foreground">
           É {isFriday ? 'sexta' : 'sábado'} à noite! Quer ativar o Radar de Disponibilidade para encontrar pessoas próximas agora?
         </p>

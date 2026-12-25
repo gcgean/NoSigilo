@@ -42,7 +42,7 @@ export function ComunidadeCrescendo({ className = '' }: { className?: string }) 
             {c.altaPaisPct ? <>, <b className="text-foreground">{c.altaPaisPct}% a mais</b> que no mês anterior</> : null}.
           </>
         )}{' '}
-        Toda semana chega mais gente perto de você, e logo a sua região vai estar ainda mais movimentada. Fica com a gente! 💜
+        Toda semana chega mais gente perto de você, e logo a sua região vai estar ainda mais movimentada. Fica com a gente!
       </p>
     </div>
   );

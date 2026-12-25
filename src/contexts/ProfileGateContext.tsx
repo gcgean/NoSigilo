@@ -181,8 +181,8 @@ function PhotoStep({ onDone }: { onDone: () => void }) {
   if (done) return (
     <div className="flex flex-col items-center gap-4 py-2">
       {preview && <img src={preview} alt="Foto" className="h-20 w-20 rounded-full object-cover ring-4 ring-emerald-400/50" />}
-      <p className="font-semibold text-emerald-600">Foto enviada! 🎉</p>
-      <Button className="w-full bg-gradient-to-r from-primary to-violet-600" onClick={onDone}>
+      <p className="font-semibold text-emerald-600">Foto enviada!</p>
+      <Button className="w-full bg-primary" onClick={onDone}>
         Continuar <ChevronRight className="h-4 w-4 ml-1" />
       </Button>
     </div>
@@ -208,7 +208,7 @@ function PhotoStep({ onDone }: { onDone: () => void }) {
         {error && <p className="text-xs text-destructive">{error}</p>}
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); e.target.value = ''; }} />
-      <Button className="w-full bg-gradient-to-r from-primary to-violet-600" onClick={() => fileRef.current?.click()} disabled={uploading}>
+      <Button className="w-full bg-primary" onClick={() => fileRef.current?.click()} disabled={uploading}>
         <Camera className="h-4 w-4 mr-2" />{uploading ? 'Enviando...' : 'Selecionar foto'}
       </Button>
     </div>
@@ -234,7 +234,7 @@ function BirthDateStep({ onDone }: { onDone: () => void }) {
   return (
     <div className="space-y-4">
       <BirthDatePicker value={birthDate} onChange={setBirthDate} />
-      <Button className="w-full bg-gradient-to-r from-primary to-violet-600" onClick={handleSave} disabled={!birthDate || saving}>
+      <Button className="w-full bg-primary" onClick={handleSave} disabled={!birthDate || saving}>
         {saving ? 'Salvando...' : <>Confirmar <ChevronRight className="h-4 w-4 ml-1" /></>}
       </Button>
     </div>
@@ -318,7 +318,7 @@ function InterestsStep({ onDone }: { onDone: () => void }) {
       {tab === 'fetiches' && fetiches.length === 0 && (
         <p className="text-center text-xs text-muted-foreground">Selecione ao menos um fetiche</p>
       )}
-      <Button className="w-full bg-gradient-to-r from-primary to-violet-600" onClick={handleSave} disabled={lookingFor.length === 0 || fetiches.length === 0 || saving}>
+      <Button className="w-full bg-primary" onClick={handleSave} disabled={lookingFor.length === 0 || fetiches.length === 0 || saving}>
         {saving ? 'Salvando...' : <>Confirmar <ChevronRight className="h-4 w-4 ml-1" /></>}
       </Button>
     </div>
@@ -345,7 +345,7 @@ function CityStep({ onDone, onSkip }: { onDone: () => void; onSkip: () => void }
   return (
     <div className="space-y-3">
       <CitySearch value={city} onChange={setCity} onSelect={(c, s) => { setCity(c); setState(s); }} placeholder="Digite sua cidade..." showLocate />
-      <Button className="w-full bg-gradient-to-r from-primary to-violet-600" onClick={handleSave} disabled={!city.trim() || saving}>
+      <Button className="w-full bg-primary" onClick={handleSave} disabled={!city.trim() || saving}>
         {saving ? 'Salvando...' : <><MapPin className="h-4 w-4 mr-2" />Confirmar cidade</>}
       </Button>
       <button type="button" onClick={onSkip} className="w-full text-center text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
@@ -415,7 +415,7 @@ function ProfileGateModal({ missingFields, onComplete, onDismiss }: GateModalPro
       <DialogContent overlayClassName="z-[80]" className="z-[80] max-h-[calc(100dvh-1.5rem)] max-w-sm w-full overflow-y-auto overscroll-contain p-0 rounded-2xl border-0">
         <DialogTitle className="sr-only">Complete seu perfil</DialogTitle>
         {/* Header */}
-        <div className="relative bg-gradient-to-br from-violet-600 via-primary to-rose-500 px-6 pt-7 pb-9 text-white">
+        <div className="relative bg-primary px-6 pt-7 pb-9 text-white">
           <button onClick={onDismiss} className="absolute top-3 right-3 rounded-full bg-white/20 p-1.5 text-white/80 hover:bg-white/30 transition-colors">
             <X className="w-4 h-4" />
           </button>

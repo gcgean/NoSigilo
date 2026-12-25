@@ -20,12 +20,12 @@ export default function PromoterPerformance({ stats, history, hoje, faixa, desaf
   const remaining = Math.max(0, stats.minPayoutCents - stats.approvedCents);
   return <section className="space-y-5" aria-label="Meu desempenho">
     <div className="rounded-2xl border-2 border-primary/40 bg-primary/10 p-5 space-y-2">
-      <h2 className="font-bold">✨ Novidades para promotores</h2>
+      <h2 className="font-bold">Novidades para promotores</h2>
       <ul className="text-sm space-y-1.5 list-none">
-        <li>✅ <strong>Comissão aprovada na hora:</strong> assim que o seu indicado paga, ela já entra como aprovada.</li>
-        <li>📅 <strong>Pix todo dia 01:</strong> o pagamento sai no dia 01 do mês seguinte, quando o seu saldo chega a R$ 10.</li>
-        <li>📈 <strong>25% a partir da 11ª venda</strong> no mês (antes, 20% sempre).</li>
-        <li>🏆 <strong>Desafio da semana:</strong> quem trouxer mais cadastros até domingo ganha R$ 30.</li>
+        <li><strong>Comissão aprovada na hora:</strong> assim que o seu indicado paga, ela já entra como aprovada.</li>
+        <li><strong>Pix todo dia 01:</strong> o pagamento sai no dia 01 do mês seguinte, quando o seu saldo chega a R$ 10.</li>
+        <li><strong>25% a partir da 11ª venda</strong> no mês (antes, 20% sempre).</li>
+        <li><strong>Desafio da semana:</strong> quem trouxer mais cadastros até domingo ganha R$ 30.</li>
       </ul>
     </div>
     {hoje && <div className="glass rounded-2xl p-5 space-y-3">
@@ -43,19 +43,19 @@ export default function PromoterPerformance({ stats, history, hoje, faixa, desaf
       </div>
       <p className="text-xs text-muted-foreground">Visitas: pessoas diferentes que abriram o seu link no dia. Os números atualizam ao abrir o painel.</p>
     </div>}
-    {desafio && <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/15 to-background p-5 space-y-3">
+    {desafio && <div className="rounded-2xl border border-amber-500/40 bg-card p-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">🏆 Desafio da semana: {money(desafio.premioCents)}</h2>
+        <h2 className="font-semibold">Desafio da semana: {money(desafio.premioCents)}</h2>
         <span className="text-xs text-muted-foreground">{diasParaAcabar(desafio.terminaEm)}</span>
       </div>
       <p className="text-sm">Quem trouxer mais cadastros pelo link de segunda a domingo ganha {money(desafio.premioCents)}, pago no Pix do dia 01, e fica em destaque aqui.</p>
       {desafio.posicao
-        ? <p className="text-lg font-bold">Você está em {desafio.posicao}º lugar, com {desafio.cadastros} {desafio.cadastros === 1 ? 'cadastro' : 'cadastros'}.{desafio.posicao > 1 ? ` Faltam ${desafio.faltamParaSubir} para subir.` : ' Segure a liderança! 🔥'}</p>
+        ? <p className="text-lg font-bold">Você está em {desafio.posicao}º lugar, com {desafio.cadastros} {desafio.cadastros === 1 ? 'cadastro' : 'cadastros'}.{desafio.posicao > 1 ? ` Faltam ${desafio.faltamParaSubir} para subir.` : ' Segure a liderança!'}</p>
         : <p className="text-lg font-bold">Você ainda não pontuou esta semana. {desafio.top[0] ? `O 1º lugar tem ${desafio.top[0].cadastros} ${desafio.top[0].cadastros === 1 ? 'cadastro' : 'cadastros'}.` : 'Ninguém pontuou ainda: o primeiro cadastro já te põe na frente!'}</p>}
       {desafio.top.length > 0 && <ol className="flex flex-wrap gap-2 text-xs" aria-label="Pontuação do pódio">
         {desafio.top.map((t, i) => <li key={i} className={`rounded-full border px-3 py-1 ${t.voce ? 'border-amber-500 bg-amber-500/15 font-semibold' : ''}`}>{i + 1}º {t.voce ? '(você) ' : ''}· {t.cadastros} {t.cadastros === 1 ? 'cadastro' : 'cadastros'}</li>)}
       </ol>}
-      {desafio.ultimoCampeao && <p className="text-sm">Campeão da semana passada: <strong>{desafio.ultimoCampeao.nome}</strong>, com {desafio.ultimoCampeao.cadastros} cadastros 👏</p>}
+      {desafio.ultimoCampeao && <p className="text-sm">Campeão da semana passada: <strong>{desafio.ultimoCampeao.nome}</strong>, com {desafio.ultimoCampeao.cadastros} cadastros</p>}
       <p className="text-[11px] text-muted-foreground">Contam cadastros de contas ativas; vários cadastros do mesmo aparelho/rede contam como um.</p>
     </div>}
     {faixa && <div className="glass rounded-2xl p-5 space-y-2">
@@ -66,7 +66,7 @@ export default function PromoterPerformance({ stats, history, hoje, faixa, desaf
       <progress aria-label="Vendas do mês até a faixa de 25%" className="w-full h-3 accent-emerald-500" value={Math.min(faixa.vendasMes, faixa.vendasParaFaixaAlta)} max={faixa.vendasParaFaixaAlta} />
       <p className="text-xs text-muted-foreground">A contagem recomeça todo mês.</p>
     </div>}
-    <div className="rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 to-background p-5 sm:p-6 space-y-4">
+    <div className="rounded-2xl border border-emerald-500/40 bg-card p-5 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold">Meu desempenho</h2>
         <select aria-label="Mês do desempenho" className="rounded-xl border bg-background p-3 text-sm" value={selected?.month || ''} onChange={(e) => setPeriod(e.target.value)}>

@@ -958,7 +958,7 @@ export default function UserProfile() {
         setProfileIsFriend(true);
         const convId = res.conversationId as string | undefined;
         toast({
-          title: '💞 É um match!',
+          title: 'É um match!',
           description: `Você e ${profile?.name ?? 'esse usuário'} se curtiram mutuamente. Agora vocês são amigos!`,
           action: (
             <ToastAction
@@ -973,7 +973,7 @@ export default function UserProfile() {
           ),
         });
       } else {
-        toast({ title: '💜 Curtida enviada!', description: `${profile?.name ?? 'Esse usuário'} foi notificado(a).` });
+        toast({ title: 'Curtida enviada!', description: `${profile?.name ?? 'Esse usuário'} foi notificado(a).` });
       }
     } catch (err: any) {
       if (err?.response?.status === 403) {
@@ -1056,7 +1056,7 @@ export default function UserProfile() {
       setTestimonialDraft('');
       setTestimonialPhotos([]);
       setTestimonialPhotoPreview([]);
-      toast({ title: 'Recomendação enviada ⭐', description: 'Avisamos o perfil. Ela aparece publicamente assim que ele aceitar.' });
+      toast({ title: 'Recomendação enviada', description: 'Avisamos o perfil. Ela aparece publicamente assim que ele aceitar.' });
     } catch {
       toast({ title: 'Não foi possível enviar a recomendação', description: 'Tente novamente.', variant: 'destructive' });
     } finally {
@@ -1384,7 +1384,7 @@ export default function UserProfile() {
         {/* Teste A/B: o primeiro perfil sai de graça para o homem novo. */}
         {!isSelf && !premiumAccess && amostra?.liberado && (
           <div className="-mx-6 -mt-6 mb-6 flex flex-col gap-2 rounded-t-2xl bg-gradient-primary px-5 py-3 text-white sm:flex-row sm:items-center sm:justify-between" data-testid="perfil-gratis">
-            <p className="text-sm font-medium">🎁 Este perfil é por nossa conta: veja tudo. Para conversar e ver os outros, assine.</p>
+            <p className="text-sm font-medium">Este perfil é por nossa conta: veja tudo. Para conversar e ver os outros, assine.</p>
             <Button size="sm" variant="secondary" className="shrink-0" onClick={() => { registrarFunil('bloqueio_ver_planos', 'perfil_gratis'); navigate('/subscriptions'); }}>
               Assinar
             </Button>
@@ -1422,7 +1422,7 @@ export default function UserProfile() {
                 <Badge className="gap-1 border border-orange-500/40 bg-orange-500/15 text-orange-500">🔥 Disponível hoje</Badge>
               )}
               {(profile as any)?.casaDestaque && (
-                <Badge className="gap-1 border border-amber-400/50 bg-gradient-to-r from-amber-400/25 to-rose-500/20 text-amber-500" data-testid="destaque-da-casa">
+                <Badge className="gap-1 border border-amber-400/50 bg-card text-amber-500" data-testid="destaque-da-casa">
                   👑 {({ casal: 'Casal', mulher: 'Mulher', homem: 'Homem' } as Record<string, string>)[(profile as any).casaDestaque.categoria] ?? 'Destaque'} da Semana n'A Casa
                 </Badge>
               )}
@@ -1437,7 +1437,7 @@ export default function UserProfile() {
                 </Badge>
               )}
               {profile?.officialAmbassador && (
-                <Badge className="gap-1 border border-amber-400/50 bg-gradient-to-r from-amber-400/25 to-rose-500/20 font-semibold text-amber-600 dark:text-amber-400">
+                <Badge className="gap-1 border border-amber-400/50 bg-card font-semibold text-amber-600 dark:text-amber-400">
                   👑 Embaixador Oficial
                 </Badge>
               )}

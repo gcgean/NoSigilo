@@ -50,7 +50,7 @@ export default function GiftTokensModal({
       // Atualiza o saldo no header (TokenBadge) em outras partes do app
       window.dispatchEvent(new Event('nosigilo:tokens-updated'));
       toast({
-        title: '🎁 Presente enviado!',
+        title: 'Presente enviado!',
         description: `Você presenteou ${recipientName || 'o perfil'} com ${amountNum} token${amountNum > 1 ? 's' : ''}.`,
       });
       onClose();

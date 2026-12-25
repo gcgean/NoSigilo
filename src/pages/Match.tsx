@@ -367,7 +367,7 @@ export default function Match() {
     try {
       await matchService.like(currentProfile.id, { superCurtida });
       if (superCurtida) {
-        toast({ title: '⭐ Super Curtida enviada!', description: `${currentProfile.name} vai ser avisado(a) e te ver em destaque.` });
+        toast({ title: 'Super Curtida enviada!', description: `${currentProfile.name} vai ser avisado(a) e te ver em destaque.` });
       }
       addFavorite({
         id: currentProfile.id,
@@ -719,12 +719,12 @@ export default function Match() {
               )}
               {currentProfile.availabilityStatus === 'month' && (
                 <Badge className="h-5 w-fit gap-0.5 rounded-full bg-violet-500/90 px-2 text-[10px] font-semibold text-white">
-                  📅 Este mês
+                  Este mês
                 </Badge>
               )}
               {currentProfile.availabilityStatus === 'online_only' && (
                 <Badge className="h-5 w-fit gap-0.5 rounded-full bg-sky-500/90 px-2 text-[10px] font-semibold text-white">
-                  💬 Online
+                  Online
                 </Badge>
               )}
             </div>

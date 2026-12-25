@@ -16678,12 +16678,12 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         {
           userId: String(candidate.id),
           type: 'radar.received',
-          title: 'Esse perfil ativou o radar para voce',
-          description: `${String(parsed.data.isAnonymous ? 'Um perfil discreto' : me.name || 'Alguem')} ativou o radar e esta buscando alguem com o seu perfil para uma brincadeira na sua regiao.`,
+          title: 'Esse perfil ativou o radar para você',
+          description: `${String(parsed.data.isAnonymous ? 'Um perfil discreto' : me.name || 'Alguém')} ativou o radar e quer conhecer alguém com o seu perfil na sua região.`,
           dataJson: {
             broadcastId: id,
             senderId: req.auth!.userId,
-            senderName: parsed.data.isAnonymous ? 'Perfil discreto' : String(me.name || 'Alguem'),
+            senderName: parsed.data.isAnonymous ? 'Perfil discreto' : String(me.name || 'Alguém'),
             city: radarCity,
             state: radarState,
             conversationId: String(conversation.id),

@@ -81,7 +81,7 @@ export default function DailyMissions({ embutido = false }: { embutido?: boolean
       'overflow-hidden',
       embutido
         ? '-mx-3 -mb-2.5 mt-2 border-t border-white/8'
-        : 'rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/8 via-background to-rose-500/5 glass'
+        : 'rounded-2xl border border-primary/15 bg-card glass'
     )}>
       {/* Header — always visible */}
       <button
@@ -116,7 +116,7 @@ export default function DailyMissions({ embutido = false }: { embutido?: boolean
             <div
               className={cn(
                 'h-full rounded-full transition-all duration-700',
-                allDone ? 'bg-emerald-400' : 'bg-gradient-to-r from-primary to-rose-500'
+                allDone ? 'bg-emerald-400' : 'bg-primary'
               )}
               style={{ width: `${pct}%` }}
             />
@@ -170,7 +170,7 @@ export default function DailyMissions({ embutido = false }: { embutido?: boolean
                       <div className="mt-2 flex items-center gap-2">
                         <div className="flex-1 h-1 rounded-full bg-white/10">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-primary to-rose-500 transition-all duration-500"
+                            className="h-full rounded-full bg-primary transition-all duration-500"
                             style={{ width: `${barPct}%` }}
                           />
                         </div>
@@ -200,7 +200,7 @@ export default function DailyMissions({ embutido = false }: { embutido?: boolean
             <div className="mt-1 flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-3">
               <Trophy className="h-4 w-4 text-emerald-400" />
               <span className="text-sm font-semibold text-emerald-400">
-                Todas as missões concluídas! 🎉
+                Todas as missões concluídas!
               </span>
             </div>
           )}

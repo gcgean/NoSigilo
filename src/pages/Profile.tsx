@@ -1224,7 +1224,7 @@ export default function Profile() {
                 </Badge>
               )}
               {user?.officialAmbassadorSince && (
-                <Badge className="gap-1 border border-amber-400/50 bg-gradient-to-r from-amber-400/25 to-rose-500/20 font-semibold text-amber-600 dark:text-amber-400">
+                <Badge className="gap-1 border border-amber-400/50 bg-card font-semibold text-amber-600 dark:text-amber-400">
                   👑 Embaixador Oficial{user.officialAmbassadorHidden ? ' (selo escondido)' : ''}
                 </Badge>
               )}
@@ -1484,7 +1484,7 @@ export default function Profile() {
                 onClick={() => navigate('/settings?tab=interesses')}
                 className="glass flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left text-sm"
               >
-                <span><b>🔥 Conte seus fetiches</b> <span className="text-muted-foreground">(opcional)</span></span>
+                <span><b>Conte seus fetiches</b> <span className="text-muted-foreground">(opcional)</span></span>
                 <span className="shrink-0 font-semibold text-primary">Escolher</span>
               </button>
             )}
@@ -1626,7 +1626,7 @@ export default function Profile() {
             </div>
             {profileVisits.length > 0 ? (
               <div className="mb-4 space-y-3">
-                <div className="rounded-2xl border border-primary/15 bg-gradient-to-r from-primary/8 via-rose-500/6 to-orange-400/8 p-4 sm:p-5">
+                <div className="rounded-2xl border border-primary/15 bg-card p-4 sm:p-5">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-4">
                     <div>
                       <div className="text-sm font-semibold uppercase tracking-[0.16em] text-brand-pink">Últimos visitantes</div>
@@ -1641,7 +1641,7 @@ export default function Profile() {
                     {profileVisits.slice(0, 3).map((visit, index) => (
                       <div
                         key={visit.id}
-                        className="rounded-2xl border border-white/60 bg-background/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.04)]"
+                        className="rounded-2xl border border-white/60 bg-background/90 p-4"
                       >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex items-center gap-3 min-w-0">
@@ -2314,7 +2314,7 @@ export default function Profile() {
 
       {/* Premium Upsell */}
       {!profileData.premium && subscriptionsEnabled && (
-        <div className="mt-6 p-6 rounded-2xl bg-gradient-to-r from-gold/20 to-primary/20 border border-gold/30">
+        <div className="mt-6 p-6 rounded-2xl bg-card border border-gold/30">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
             <div className="w-14 h-14 rounded-xl bg-gold flex items-center justify-center">
               <Sparkles className="w-7 h-7 text-black" />
@@ -2322,7 +2322,7 @@ export default function Profile() {
             <div className="flex-1 min-w-0">
               <h3 className="font-semibold mb-1">Seja Premium</h3>
               <p className="text-sm text-muted-foreground">
-                Desbloqueie recursos exclusivos e destaque seu perfil
+                Converse com quem você curtir
               </p>
             </div>
             <Button className="w-full sm:w-auto bg-gold text-black hover:bg-gold/90" onClick={() => setPaywallOpen(true)}>

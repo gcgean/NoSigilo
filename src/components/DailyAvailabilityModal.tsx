@@ -161,7 +161,6 @@ export default function DailyAvailabilityModal() {
         aria-labelledby="titulo-disponibilidade"
         className="relative flex max-h-full w-full max-w-sm flex-col rounded-3xl border border-primary/20 bg-background shadow-2xl overflow-hidden"
       >
-        <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-primary via-violet-500 to-rose-500" />
 
         <button
           ref={fecharRef}

@@ -69,7 +69,7 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
           window.clearInterval(t);
           setCompra(null);
           if (params.get('compra')) { params.delete('compra'); setParams(params, { replace: true }); }
-          toast({ title: `+${r.tokens} tokens na sua conta 🪙`, description: 'Pagamento confirmado.' });
+          toast({ title: `+${r.tokens} tokens na sua conta`, description: 'Pagamento confirmado.' });
           aoCreditar?.();
         }
       } catch { /* tenta de novo */ }
@@ -104,11 +104,11 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
   if (!disponivel || pacotes.length === 0) return null;
 
   return (
-    <Card ref={ancora} className="space-y-4 border-amber-400/30 bg-gradient-to-br from-amber-500/10 via-background to-primary/10 p-5">
+    <Card ref={ancora} className="space-y-4 border-amber-400/30 bg-card p-5">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-bold"><Coins className="h-5 w-5 text-amber-400" /> Comprar tokens</h2>
         <SaibaMais resumo="Para destaques e presentes. Não viram dias grátis.">
-          ⭐ Super Curtida no Match (5) · 🔥 Disponível hoje (10) · 📌 story em destaque (15) · 💌 destacar pedido de contato (20) · ⚡ destacar seu perfil (30) · 🎉 destacar evento (30) · 🎁 presentes no chat.
+          Super Curtida no Match (5), Disponível hoje (10), story em destaque (15), destacar pedido de contato (20), destacar seu perfil (30), destacar evento (30) e presentes no chat.
         </SaibaMais>
       </div>
 

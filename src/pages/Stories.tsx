@@ -745,7 +745,7 @@ function StoryViewer({
   const fimDaFila = useCallback(() => {
     onClose();
     if (modoAmostra) {
-      toast({ title: 'Curtiu? 🔥', description: 'Esses foram os stories mais curtidos de agora. Assine para ver todos, sem limite.' });
+      toast({ title: 'Curtiu?', description: 'Esses foram os stories mais curtidos de agora. Assine para ver todos, sem limite.' });
       navigate('/subscriptions');
     }
   }, [onClose, modoAmostra, navigate, toast]);
@@ -777,7 +777,7 @@ function StoryViewer({
       setSeguidosAqui((s) => new Set(s).add(autor.id));
       setRecemSeguido(autor.id);
       window.setTimeout(() => setRecemSeguido((x) => (x === autor.id ? null : x)), 2000);
-      if (r?.mutual) toast({ title: '💞 É um match!', description: `Você e ${autor.name} se curtiram.` });
+      if (r?.mutual) toast({ title: 'É um match!', description: `Você e ${autor.name} se curtiram.` });
     } catch {
       toast({ title: 'Não foi possível seguir', description: 'Tente novamente.', variant: 'destructive' });
     } finally {
@@ -934,7 +934,7 @@ function StoryViewer({
         setSaldoTokens(res.tokensRestantes);
         if (res.tokensRestantes === 0) {
           toast({
-            title: 'Esse foi seu último token 😉',
+            title: 'Esse foi seu último token',
             description: 'Ganhe mais de graça curtindo, comentando e postando, ou compre para agilizar.',
             action: <Button size="sm" variant="outline" onClick={() => navigate('/tokens')}>Ganhar mais</Button>,
           });
@@ -1063,7 +1063,7 @@ function StoryViewer({
             ) : null)}
           </div>
           <p className="text-xs text-white/60">
-            {modoAmostra ? '🔥 Em alta agora · ' : ''}{story.author.pinnedByMe ? 'Fixado · ' : ''}{timeLeft(story.expiresAt)}
+            {modoAmostra ? 'Em alta agora · ' : ''}{story.author.pinnedByMe ? 'Fixado · ' : ''}{timeLeft(story.expiresAt)}
           </p>
         </div>
         {/* Fixar: a partir daqui os stories deste perfil vêm no topo da fileira. */}
@@ -1203,7 +1203,7 @@ function StoryViewer({
             {trecho.bloqueado && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setSomMusica(true); trecho.destravar(); }}
                 className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-black">
-                🔇 Toque para ouvir a música
+                Toque para ouvir a música
               </button>
             )}
           </div>
@@ -1243,13 +1243,13 @@ function StoryViewer({
             return (
               <button type="button" className={classe} onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => { e.stopPropagation(); navigate(`${destino.pathname}${destino.search}${destino.hash}`); }}>
-                🔗 <span className="truncate">{dominioDoLink(link.href)}{destino.pathname !== '/' ? destino.pathname : ''}</span>
+                <span className="truncate">{dominioDoLink(link.href)}{destino.pathname !== '/' ? destino.pathname : ''}</span>
               </button>
             );
           }
           return (
             <LinkExterno href={link.href} className={classe} onAvisoAberto={setPaused}>
-              🔗 <span className="truncate">{dominioDoLink(link.href)}</span>
+              <span className="truncate">{dominioDoLink(link.href)}</span>
             </LinkExterno>
           );
         })()}
@@ -1438,12 +1438,12 @@ function StoryViewer({
             {myReaction !== 'heart' ? (
               <Button type="button" className="mt-4 w-full bg-gradient-primary text-white hover:opacity-90"
                 onClick={() => { setSemTokens(false); void handleReact('heart'); }}>
-                ❤️ Mandar uma curtida normal (grátis)
+                Mandar uma curtida normal (grátis)
               </Button>
             ) : null}
 
             <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">🎁 Ganhe tokens de graça</p>
+              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Ganhe tokens de graça</p>
               <p className="mt-0.5 text-xs text-muted-foreground">É só usar o NoSigilo: cada ação vale tokens.</p>
               <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
                 {GANHAR_TOKENS.filter((g) => !g.conteudo || ganhaPorConteudo(espectador?.gender)).map((g) => (
@@ -1567,7 +1567,7 @@ function StatsModal({
                 >
                   {t === 'viewers' ? `👁️ ${viewers.length}`
                     : t === 'comments' ? `💬 ${comments.length}`
-                    : `📌 ${fans.length} fãs`}
+                    : `${fans.length} fãs`}
                 </button>
               ))}
             </div>
@@ -1630,7 +1630,7 @@ function StatsModal({
                           {v.comment ? (
                             <p className="truncate text-xs text-foreground/80">💬 "{v.comment}"</p>
                           ) : isHot ? (
-                            <p className="text-xs font-medium text-amber-600">Mandou um Coração Quente 🔥</p>
+                            <p className="text-xs font-medium text-amber-600">Mandou um Coração Quente</p>
                           ) : v.reaction ? (
                             <p className="text-xs text-brand-pink">Curtiu seu story</p>
                           ) : (
@@ -1915,7 +1915,7 @@ export default function Stories() {
         s.author.id === autorId ? { ...s, author: { ...s.author, pinnedByMe: pinned } } : s
       )));
       toast({
-        title: pinned ? '📌 Perfil fixado' : 'Perfil desfixado',
+        title: pinned ? 'Perfil fixado' : 'Perfil desfixado',
         description: pinned ? 'Os stories dele passam a aparecer primeiro para você.' : undefined,
       });
     } catch (err) {
@@ -2061,7 +2061,7 @@ export default function Stories() {
         musica: !editorIsVideo && musicaEscolhida ? { id: musicaEscolhida.id, inicio: musicaEscolhida.inicio } : null,
       });
       toast({
-        title: '✨ Story publicado!',
+        title: 'Story publicado!',
         description: aud === 'favorites'
           ? `Só os seus ${favCount} favoritos veem. Expira em 24 horas.`
           : aud === 'compatible'
@@ -2115,7 +2115,7 @@ export default function Stories() {
     try {
       await storiesService.createText(text, storyBg, { audience: aud, musica: musicaEscolhida ? { id: musicaEscolhida.id, inicio: musicaEscolhida.inicio } : null });
       toast({
-        title: '✨ Story publicado!',
+        title: 'Story publicado!',
         description: aud === 'favorites'
           ? `Só os seus ${favCount} favoritos veem. Expira em 24 horas.`
           : aud === 'compatible'
@@ -2143,7 +2143,7 @@ export default function Stories() {
     try {
       const r = await usosTokensService.destacarStory(storyId);
       setMyStories((prev) => prev.map((x: any) => (x.id === storyId ? { ...x, destaqueAte: r.destaqueAte } : x)));
-      toast({ title: '📌 Story em destaque!', description: 'Ele aparece primeiro para quem é da sua região pelas próximas 24h.' });
+      toast({ title: 'Story em destaque!', description: 'Ele aparece primeiro para quem é da sua região pelas próximas 24h.' });
     } catch (e: any) {
       if (e?.response?.status === 402) setSemTokensDestaque(true);
       else toast({ title: 'Não foi possível destacar', description: e?.response?.data?.message || 'Tente de novo.', variant: 'destructive' });
@@ -2278,11 +2278,11 @@ export default function Stories() {
                   </div>
                 </button>
                 {(s as any).destaqueAte ? (
-                  <p className="mt-1 text-center text-[11px] font-semibold text-amber-500">📌 Em destaque</p>
+                  <p className="mt-1 text-center text-[11px] font-semibold text-amber-500">Em destaque</p>
                 ) : (
                   <button type="button" disabled={destacando === s.id} onClick={() => void destacarStory(s.id)}
                     className="mt-1 w-full rounded-lg border border-amber-400/40 bg-amber-400/10 py-1 text-[11px] font-semibold text-amber-600 hover:bg-amber-400/20 disabled:opacity-50 dark:text-amber-400">
-                    {destacando === s.id ? '...' : '📌 Destacar · 15'}
+                    {destacando === s.id ? '...' : 'Destacar · 15'}
                   </button>
                 )}
                 {/* Ações: stats + apagar */}
@@ -2314,14 +2314,14 @@ export default function Stories() {
           /* Criar story */
           /* Celular: compacto (título + 4 botões numa linha), para os stories
              dos outros aparecerem sem rolar. Do sm para cima, o quadro grande. */
-          <div className="relative overflow-hidden rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-violet-600/15 p-3 text-center space-y-3 shadow-[0_8px_32px_rgba(168,85,247,0.18)] sm:p-6 sm:space-y-4">
+          <div className="relative overflow-hidden rounded-2xl border border-primary/30 bg-card p-3 text-center space-y-3 sm:p-6 sm:space-y-4">
             <div className="hidden justify-center sm:flex">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-violet-600 shadow-lg">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary shadow-lg">
                 <Sparkles className="h-8 w-8 text-white" />
               </div>
             </div>
             <div>
-              <p className="text-base font-bold sm:text-lg">Poste um momento quente 🔥</p>
+              <p className="text-base font-bold sm:text-lg">Poste um momento quente</p>
               <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
                 Foto, vídeo de até 60s ou só texto · fica 24h no ar · aparece para quem combina com você
               </p>
@@ -2336,7 +2336,7 @@ export default function Stories() {
               <Button size="sm" variant="outline" className="h-11 flex-col gap-0.5 px-1 text-xs sm:h-9 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" disabled={uploading} onClick={() => videoRef.current?.click()}>
                 <Camera className="h-4 w-4" /> Vídeo
               </Button>
-              <Button size="sm" className="h-11 flex-col gap-0.5 bg-gradient-to-r from-primary to-violet-600 px-1 text-xs sm:h-9 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" disabled={uploading} onClick={() => setTextOpen(true)}>
+              <Button size="sm" className="h-11 flex-col gap-0.5 bg-primary px-1 text-xs sm:h-9 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm" disabled={uploading} onClick={() => setTextOpen(true)}>
                 {uploading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <span className="font-bold">Aa</span>}
                 {uploading ? 'Enviando...' : 'Texto'}
               </Button>
@@ -2424,7 +2424,7 @@ export default function Stories() {
                     // Sem assinatura o conteúdo nem chega: a capa é a foto do perfil.
                     <img src={resolveServerUrl(story.author.avatar)} alt="" loading="lazy" className="h-full w-full object-cover" />
                   ) : (
-                    <div className="h-full w-full bg-gradient-to-br from-primary/40 to-violet-700/50" />
+                    <div className="h-full w-full bg-card" />
                   )}
                 </div>
 
@@ -2567,7 +2567,7 @@ export default function Stories() {
                   <SeloDaMusica musica={s.musica} />
                   {trechoRevisado.bloqueado && (
                     <button type="button" onClick={trechoRevisado.destravar} className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-black">
-                      🔇 Toque para ouvir a música
+                      Toque para ouvir a música
                     </button>
                   )}
                 </div>

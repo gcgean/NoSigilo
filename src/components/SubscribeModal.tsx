@@ -196,7 +196,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
         preCheckoutLicenseRef.current = newLicenseEnd;
         registrarFunil('pagou', 'modal');
         setCheckout((prev) => prev ? { ...prev, status: 'paid' } : prev);
-        if (!silent) toast({ title: '🎉 Pagamento confirmado!', description: 'Sua assinatura foi ativada.' });
+        if (!silent) toast({ title: 'Pagamento confirmado!', description: 'Sua assinatura foi ativada.' });
       } else if (!silent) {
         toast({ title: 'Pagamento ainda pendente', description: 'Aguardando confirmação do banco.' });
       }
@@ -300,7 +300,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
   const copyPix = async () => {
     registrarFunil('pix_copiou', 'modal');
     await navigator.clipboard.writeText(pixCode);
-    toast({ title: '✅ PIX copiado!', description: 'Cole no app do seu banco para pagar.' });
+    toast({ title: 'PIX copiado!', description: 'Cole no app do seu banco para pagar.' });
   };
 
   const handlePremiumActivated = () => {
@@ -319,7 +319,6 @@ export default function SubscribeModal({ open, onClose }: Props) {
       {/* Modal */}
       <div className="relative z-10 w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-background shadow-2xl overflow-hidden">
         {/* Gradient strip */}
-        <div className="h-1 w-full shrink-0 bg-gradient-to-r from-rose-500 via-primary to-violet-500" />
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 shrink-0 border-b border-border/50">
@@ -361,7 +360,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                     <div className="flex flex-col items-center gap-3 py-6 text-center">
                       <CheckCircle2 className="w-16 h-16 text-emerald-500" />
                       <div>
-                        <h2 className="text-xl font-bold text-emerald-700">Pagamento confirmado! 🎉</h2>
+                        <h2 className="text-xl font-bold text-emerald-700">Pagamento confirmado!</h2>
                         <p className="text-sm text-muted-foreground mt-1">Sua assinatura está sendo ativada.</p>
                       </div>
                       <Button onClick={handlePremiumActivated} className="gap-2 bg-emerald-600 hover:bg-emerald-700 w-full">
@@ -398,7 +397,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                         {useHostedCheckout && (
                           <Button
                             onClick={() => { window.location.href = checkoutUrl; }}
-                            className="w-full gap-2 h-12 text-base font-bold bg-gradient-to-r from-emerald-500 to-green-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                            className="w-full gap-2 h-12 text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
                           >
                             {checkoutBillingType === 'CREDIT_CARD' ? <CreditCard className="w-5 h-5" /> : <QrCode className="w-5 h-5" />} {checkoutBillingType === 'CREDIT_CARD' ? 'Digitar dados do cartão' : hostedCheckoutLabel}
                           </Button>
@@ -408,13 +407,13 @@ export default function SubscribeModal({ open, onClose }: Props) {
                             href={boletoDirectUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-gradient-to-r from-emerald-500 to-green-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                            className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
                           >
                             <FileText className="w-5 h-5" /> Abrir boleto
                           </a>
                         )}
                         {pixCode && (
-                          <Button onClick={copyPix} className="w-full gap-2 bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 font-bold">
+                          <Button onClick={copyPix} className="w-full gap-2 bg-primary hover:opacity-90 font-bold">
                             <Copy className="w-4 h-4" /> Copiar código PIX
                           </Button>
                         )}
@@ -459,7 +458,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
               {!checkout && (
                 <>
                   {/* Destaque de preço — "custa somente R$ 9,90" */}
-                  <button type="button" onClick={() => document.getElementById('sb-formas')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="block w-full rounded-2xl border-2 border-gold/40 bg-gradient-to-r from-gold/15 via-primary/5 to-violet-500/10 px-4 py-3 text-center transition-transform active:scale-[0.98]">
+                  <button type="button" onClick={() => document.getElementById('sb-formas')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="block w-full rounded-2xl border-2 border-gold/40 bg-card px-4 py-3 text-center transition-transform active:scale-[0.98]">
                     <span className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Acesso completo por apenas
                     </span>
@@ -489,7 +488,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                             )}
                           >
                             {isRec && (
-                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-rose-500 to-primary px-2 py-0.5 text-[9px] font-bold text-white whitespace-nowrap">
+                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold text-white whitespace-nowrap">
                                 Melhor valor
                               </span>
                             )}
@@ -583,7 +582,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
                   {/* Só depois de escolher: confirma o plano, os dados que faltam ou tenta de novo. */}
                   {billingMethod && (<>
                   <Button
-                    className="w-full py-6 text-base font-bold bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 gap-2"
+                    className="w-full py-6 text-base font-bold bg-primary hover:opacity-90 gap-2"
                     disabled={
                       isCheckingOut ||
                       !selectedPlanId ||

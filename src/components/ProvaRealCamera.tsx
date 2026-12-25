@@ -106,7 +106,7 @@ export default function ProvaRealCamera({
     <div className="fixed inset-0 z-[80] flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label="Tirar foto agora">
       <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          <p className="text-sm font-semibold">📸 Foto agora para {nomeDeQuemPediu}</p>
+          <p className="text-sm font-semibold">Foto agora para {nomeDeQuemPediu}</p>
           <p className="text-xs text-white/70">Tirada pela câmera, chega como visualização única.</p>
         </div>
         <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 rounded-full text-white hover:bg-white/10" onClick={onFechar} aria-label="Fechar câmera">

@@ -49,12 +49,12 @@ export default function SemTokensDialog({
     <Dialog open={open} onOpenChange={(v) => { if (!v) setMostrarCompra(false); onOpenChange(v); }}>
       <DialogContent overlayClassName="z-[80]" className="z-[80] max-h-[90dvh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Faltam tokens 🪙</DialogTitle>
+          <DialogTitle>Faltam tokens</DialogTitle>
           <DialogDescription>{recurso} custa {custo} tokens.</DialogDescription>
         </DialogHeader>
 
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-          <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">🎁 Ganhe tokens de graça</p>
+          <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Ganhe tokens de graça</p>
           <p className="mt-0.5 text-xs text-muted-foreground">É só usar o NoSigilo: cada ação vale tokens.</p>
           <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
             {itens.map((g) => (

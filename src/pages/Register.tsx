@@ -95,8 +95,8 @@ const BENEFICIOS = [
 ];
 
 const SOCIAL_PROOFS = [
-  { icon: '🔒', text: 'Seu perfil é 100% privado por padrão' },
-  { icon: '🔥', text: 'Conexões reais, sem julgamentos' },
+  { icon: '🔒', text: 'Seu e-mail nunca aparece para ninguém' },
+  { icon: '🔥', text: 'Ninguém aqui vai te julgar' },
 ];
 
 // ─── Steps ────────────────────────────────────────────────────────────────────
@@ -570,7 +570,7 @@ export default function Register() {
       confirmAge(); // user accepted 18+ terms during registration
       limparRascunho(); // cadastro concluído: nada mais a restaurar
       marcarPassoCadastro('criou_conta');
-      toast({ title: 'Conta criada! Bem-vindo(a) 🎉' });
+      toast({ title: 'Conta criada! Bem-vindo(a)' });
       // Todo cadastro novo cai no Feed, independente do tipo de perfil
       // (exceto quem veio pela página d'A Casa: vai direto para ela).
       navigate(consumirDestinoPosCadastro('/feed'));
@@ -961,7 +961,7 @@ export default function Register() {
             {currentStep === 3 && (
               <div className="space-y-5 animate-fade-in">
                 <div>
-                  <h2 className="text-lg font-semibold">Tudo pronto! 🎉</h2>
+                  <h2 className="text-lg font-semibold">Tudo pronto!</h2>
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     Leia e confirme abaixo para liberar seu acesso.
                   </p>

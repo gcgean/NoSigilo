@@ -340,7 +340,7 @@ export default function Promoter() {
         <div className="max-w-2xl mx-auto w-full space-y-6">
           {/* Hero */}
           <div className="glass rounded-2xl overflow-hidden">
-            <div className="bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 px-6 pt-8 pb-10 text-white">
+            <div className="bg-emerald-600 px-6 pt-8 pb-10 text-white">
               <div className="flex items-center gap-2 mb-3">
                 <BadgeDollarSign className="w-5 h-5 text-yellow-300" />
                 <span className="text-sm font-semibold uppercase tracking-wide text-white/80">Programa de Indicação</span>
@@ -386,7 +386,7 @@ export default function Promoter() {
                     <strong className="text-emerald-600">R$ {(10 * COMMISSION_PER_PLAN).toFixed(2).replace('.', ',')} por mês</strong>
                   </p>
                   <p className="text-xs text-muted-foreground mt-2 pt-2 border-t border-emerald-500/15">
-                    💰 A comissão é aprovada assim que o seu indicado paga, e o Pix sai todo <strong className="text-emerald-600">dia 01</strong> do mês seguinte, quando o saldo chega a <strong className="text-emerald-600">R$10,00</strong> (acumula entre meses). A partir da 11ª venda no mês, a comissão sobe para <strong className="text-emerald-600">25%</strong>.
+                    A comissão é aprovada assim que o seu indicado paga, e o Pix sai todo <strong className="text-emerald-600">dia 01</strong> do mês seguinte, quando o saldo chega a <strong className="text-emerald-600">R$10,00</strong> (acumula entre meses). A partir da 11ª venda no mês, a comissão sobe para <strong className="text-emerald-600">25%</strong>.
                   </p>
                 </div>
               </div>
@@ -525,7 +525,7 @@ export default function Promoter() {
                           setTrocandoPix(false);
                           setNovaChave('');
                           setSenhaPix('');
-                          toast({ title: 'Chave Pix alterada ✅', description: 'As próximas comissões vão para a nova chave.' });
+                          toast({ title: 'Chave Pix alterada', description: 'As próximas comissões vão para a nova chave.' });
                         } catch (e: any) {
                           toast({ title: 'Não foi possível trocar', description: e?.response?.data?.message || 'Tente novamente.', variant: 'destructive' });
                         } finally {
@@ -653,7 +653,7 @@ export default function Promoter() {
 
         {/* Posição no ranking do mês e título de Embaixador Oficial */}
         {(posicaoRanking?.posicao || user?.officialAmbassadorSince) && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-400/15 to-rose-500/10 p-4">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-400/40 bg-card p-4">
             <span className="text-3xl" aria-hidden>{user?.officialAmbassadorSince ? '👑' : '🏆'}</span>
             <div className="min-w-0 flex-1">
               {user?.officialAmbassadorSince && <p className="font-bold text-amber-600 dark:text-amber-400">Você é Embaixador Oficial do NoSigilo</p>}
@@ -906,7 +906,7 @@ export default function Promoter() {
           {/* Atendente humano: some quando a conversa já está com a equipe. */}
           <div className="flex items-center justify-between gap-2 px-1 pb-2 text-xs text-muted-foreground">
             {suporteComEquipe ? (
-              <span>👤 Um atendente foi chamado e responde por aqui.</span>
+              <span>Um atendente foi chamado e responde por aqui.</span>
             ) : (
               <>
                 <span>Não resolveu?</span>

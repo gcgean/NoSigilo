@@ -93,11 +93,11 @@ export function CartaoCombinou({ dados, texto, podeMarcar, minha, onMarcar }: { 
   if (!dados.dias.length) return <p className="text-[15px]">{texto}</p>;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[16px] font-bold">💞 Vocês toparam!</p>
+      <p className="text-[16px] font-bold">Vocês toparam!</p>
       <p className="text-[14px] leading-5">
-        📅 {juntar(dados.dias.map((d, i) => `${i ? nomeDoDia(d).toLowerCase() : nomeDoDia(d)} ${diaMes(dados.datas[d])}`.trim()))}<br />
+        {juntar(dados.dias.map((d, i) => `${i ? nomeDoDia(d).toLowerCase() : nomeDoDia(d)} ${diaMes(dados.datas[d])}`.trim()))}<br />
         {juntar(dados.oQue.map((o) => O_QUE.find((x) => x.id === o)!).map((x, i) => `${x.emoji} ${i ? x.curto.toLowerCase() : x.curto}`))}
-        {dados.cidade && <><br />📍 {dados.cidade}</>}
+        {dados.cidade && <><br />{dados.cidade}</>}
       </p>
       {podeMarcar && <button type="button" onClick={onMarcar} className={cn(principal(minha), 'self-start')}>Marcar dia e hora</button>}
     </div>

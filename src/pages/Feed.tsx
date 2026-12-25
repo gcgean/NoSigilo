@@ -616,7 +616,7 @@ export default function Feed() {
       items.push({
         type: 'section',
         id: 'feed-section-exploration',
-        title: '✨ Novidades na sua região',
+        title: 'Novidades na sua região',
         description: 'Perfis que você ainda não viu — pode ser alguém especial por perto.',
       });
       items.push(...exploration.map((post) => ({ type: 'post' as const, id: `post-${post.id}`, post })));
@@ -626,7 +626,7 @@ export default function Feed() {
       items.push({
         type: 'section',
         id: 'feed-section-continue',
-        title: '🔥 Em alta agora',
+        title: 'Em alta agora',
         description: 'Mais publicações de pessoas ativas — atualize o feed para ver as mais recentes.',
       });
       items.push(...remaining.map((post) => ({ type: 'post' as const, id: `post-${post.id}`, post })));
@@ -1350,7 +1350,7 @@ export default function Feed() {
         // Vídeo processando no servidor: o post entra no feed sozinho quando
         // terminar, e a pessoa recebe notificação. Não precisa esperar aqui.
         toast({
-          title: 'Recebemos seu vídeo! 🎬',
+          title: 'Recebemos seu vídeo!',
           description: 'Estamos preparando o vídeo. Ele entra no feed sozinho e você recebe um aviso quando estiver no ar — pode continuar usando o app.',
         });
       } else if (completedFirstPostStep) {
@@ -1448,7 +1448,7 @@ export default function Feed() {
       await reloadExperiences();
       if (criado?.status === 'em_revisao') {
         toast({
-          title: audios.length ? 'Conto em áudio enviado 🎧' : 'Conto enviado para revisão',
+          title: audios.length ? 'Conto em áudio enviado' : 'Conto enviado para revisão',
           description: audios.length
             ? 'A equipe confere o áudio antes de ele aparecer para todo mundo. Enquanto isso, só você vê.'
             : 'Ele passa pela equipe antes de aparecer. Conteúdo com menores de idade, animais ou incesto não é permitido.',
@@ -1989,7 +1989,7 @@ export default function Feed() {
   };
 
   return (
-    <div className="w-full min-w-0 overflow-x-hidden pb-24 md:pb-0 bg-background">
+    <div className="-mx-3 min-w-0 overflow-x-hidden bg-background px-3 pb-24 sm:mx-0 sm:px-0 md:pb-0">
       {hasNewPosts ? (
         <div className="mb-4">
           <Card className="p-3 glass flex items-center justify-between">
@@ -2011,7 +2011,7 @@ export default function Feed() {
 
       {firstAccessPostMode && showFirstAccessPostHint ? (
         <div className="mb-4">
-          <Card className="overflow-hidden border-primary/20 bg-gradient-to-r from-primary/12 via-rose-500/10 to-orange-400/10 p-4">
+          <Card className="overflow-hidden border-primary/20 bg-card p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <p className="text-sm font-semibold text-brand-pink">Segundo passo do seu primeiro acesso</p>
@@ -2039,7 +2039,7 @@ export default function Feed() {
         priority={20}
         eligible={Boolean(user) && !firstAccessPostMode && !notifBannerDismissed && !pushEnabled && pushSupported}
       >
-        <Card className="relative mb-3 flex items-center gap-2.5 overflow-hidden border-primary/20 bg-gradient-to-r from-primary/10 to-rose-500/5 px-3 py-2.5 sm:mb-4">
+        <Card className="relative mb-3 flex items-center gap-2.5 overflow-hidden border-primary/20 bg-card px-3 py-2.5 sm:mb-4">
           <Bell className="h-4 w-4 shrink-0 text-primary" />
           <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
             Ative as notificações para não perder matches, radares e mensagens.
@@ -2053,7 +2053,7 @@ export default function Feed() {
                 await enablePushNotifications();
                 const s = await getPushActivationState();
                 setPushEnabled(s.enabled);
-                toast({ title: '🔔 Notificações ativadas!' });
+                toast({ title: 'Notificações ativadas!' });
               } catch {
                 toast({ title: 'Não foi possível ativar', variant: 'destructive' });
               } finally {
@@ -2095,19 +2095,19 @@ export default function Feed() {
       {/* Composer */}
       {feedFilter === 'experiences' && !escrevendoConto ? (
         // Fechado: um botão em destaque, com o tema da semana, e a tela fica para ler.
-        <Card ref={expFormRef} className="mb-4 overflow-hidden border-primary/30 bg-gradient-to-r from-primary/15 via-fuchsia-500/10 to-transparent p-3 glass sm:mb-6 sm:p-4">
+        <Card ref={expFormRef} className="mb-4 overflow-hidden p-3 glass sm:mb-6 sm:p-4">
           <p className="text-xs text-muted-foreground">
-            <span className="font-semibold text-brand-pink">{WEEKLY_THEME.emoji} Tema da semana:</span> {WEEKLY_THEME.theme}. Os 3 contos mais curtidos ganham destaque.
+            <span className="font-semibold text-brand-pink">Tema da semana:</span> {WEEKLY_THEME.theme}. Os 3 contos mais curtidos ganham destaque.
           </p>
           <Button
             type="button"
-            className="mt-2.5 h-12 w-full gap-2 text-base font-bold shadow-[0_0_18px_rgba(236,72,153,0.25)]"
+            className="mt-2.5 h-12 w-full gap-2 text-base font-bold"
             onClick={() => {
               setEscrevendoConto(true);
               window.setTimeout(() => expFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
             }}
           >
-            ✍️ Publicar meu conto ou experiência
+            Publicar meu conto ou experiência
           </Button>
         </Card>
       ) : feedFilter === 'experiences' ? (
@@ -2115,7 +2115,7 @@ export default function Feed() {
           <div className="space-y-3">
             {/* Header */}
             <div className="flex items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-sm font-semibold text-foreground">Compartilhe sua história 😈</p>
+              <p className="min-w-0 truncate text-sm font-semibold text-foreground">Compartilhe sua história</p>
               <div className="flex shrink-0 items-center gap-1.5">
                 {/* Fechar guarda o rascunho: o texto continua aí ao abrir de novo. */}
                 <button
@@ -2275,20 +2275,20 @@ export default function Feed() {
           </div>
         </Card>
       ) : (
-      <Card className="mb-4 glass border-2 border-primary/40 p-3 shadow-[0_0_18px_rgba(236,72,153,0.18)] sm:mb-6 sm:p-4">
+      <Card className="glass mb-3 p-3 shadow-none sm:mb-6 sm:p-4">
         {/* Incentivo a postar: quem posta aparece primeiro para quem está perto
             (mulher e casal ainda ganham tokens por foto, story e post). */}
         <p className="mb-2 truncate text-xs font-medium text-brand-pink sm:whitespace-normal">
           {/* Celular: uma linha só, para o primeiro post subir na tela. */}
           <span className="sm:hidden">
             {/^(mulher|casal)/i.test(String(user?.gender || ''))
-              ? '🔥 Poste e apareça para quem está perto (+10 tokens)'
-              : '🔥 Poste e apareça para quem está perto'}
+              ? 'Poste e apareça para quem está perto (+10 tokens)'
+              : 'Poste e apareça para quem está perto'}
           </span>
           <span className="hidden sm:inline">
             {/^(mulher|casal)/i.test(String(user?.gender || ''))
-              ? '🔥 Poste uma foto ou vídeo: você aparece para quem está perto e ganha até +10 tokens'
-              : '🔥 Poste uma foto ou vídeo: quem posta aparece para quem está perto de você'}
+              ? 'Poste uma foto ou vídeo: você aparece para quem está perto e ganha até +10 tokens'
+              : 'Poste uma foto ou vídeo: quem posta aparece para quem está perto de você'}
           </span>
         </p>
         <div className="flex min-w-0 gap-3 sm:gap-4">
@@ -2316,7 +2316,7 @@ export default function Feed() {
                 // barra de rolagem; o curto cabe, e o completo aparece ao tocar.
                 placeholder={composerEmUso
                   ? 'Compartilhe aqui prazer com fotos, vídeos e textos picantes! Use @ para marcar alguém.'
-                  : 'Poste algo picante 🔥'}
+                  : 'Poste algo picante'}
                 value={postContent}
                 onChange={(e) => setPostContent(e.target.value)}
                 onPaste={handlePasteOnComposer}
@@ -2346,7 +2346,7 @@ export default function Feed() {
                     type="button"
                     aria-label="Publicar vídeo"
                     onClick={() => { setComposerAtivo(true); openPicker('video/*'); }}
-                    className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-gradient-primary text-white shadow-[0_2px_10px_rgba(236,72,153,0.35)]"
+                    className="flex h-12 w-12 flex-col items-center justify-center rounded-xl bg-gradient-primary text-white"
                   >
                     <Video className="h-5 w-5" />
                     <span className="text-[10px] font-semibold leading-tight">Vídeo</span>
@@ -2516,14 +2516,14 @@ export default function Feed() {
                   {uploadProgress !== null && uploadProgress < 100 ? (
                     // Determinada: cresce conforme o upload, com brilho passando por cima
                     <div
-                      className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-rose-500 via-primary to-violet-500 transition-[width] duration-300 ease-out"
+                      className="relative h-full overflow-hidden rounded-full bg-primary transition-[width] duration-300 ease-out"
                       style={{ width: `${uploadProgress}%` }}
                     >
                       <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/40 to-transparent" />
                     </div>
                   ) : (
                     // Indeterminada: servidor finalizando/processando o vídeo
-                    <div className="absolute top-0 h-full animate-progress-indeterminate rounded-full bg-gradient-to-r from-rose-500 via-primary to-violet-500" />
+                    <div className="absolute top-0 h-full animate-progress-indeterminate rounded-full bg-primary" />
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -2535,7 +2535,7 @@ export default function Feed() {
                     (trocar de app, bloquear a tela) e parecia travado em 1%. */}
                 {uploadProgress !== null && uploadProgress < 100 && (
                   <p className="mt-0.5 text-xs text-muted-foreground/80">
-                    📱 Deixe esta tela aberta até terminar: se trocar de app ou bloquear o celular, o envio pausa.
+                    Deixe esta tela aberta até terminar: se trocar de app ou bloquear o celular, o envio pausa.
                   </p>
                 )}
               </div>
@@ -2555,17 +2555,17 @@ export default function Feed() {
 
       <div className="grid min-w-0 gap-4 md:grid-cols-3 md:gap-6">
         {/* Posts Feed */}
-        <div className="min-w-0 space-y-4 md:col-span-2 md:space-y-6">
-          <Card className="overflow-hidden px-3 py-2.5 glass border-2 border-primary/30 ring-1 ring-primary/10 shadow-[0_2px_16px_rgba(139,92,246,0.18)]">
+        <div className="min-w-0 space-y-2 sm:space-y-4 md:col-span-2 md:space-y-6">
+          <Card className="overflow-hidden border-0 bg-transparent py-1 shadow-none">
             {/* Tab bar container */}
             <div className="flex min-w-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {/* Seletor de aba: só a ativa fica preenchida; as outras têm cara de
                   botão clicável, com "Trocar para" no title para não deixar dúvida. */}
-              <div className="flex shrink-0 items-center gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/8" role="tablist">
+              <div className="flex shrink-0 items-center gap-1 rounded-xl bg-muted p-1" role="tablist">
                 {([
                   { id: 'all', rotulo: 'Feed', icone: <Home className="h-3.5 w-3.5" /> },
                   { id: 'friends', rotulo: 'Curtidos', icone: <Users className="h-3.5 w-3.5" /> },
-                  { id: 'experiences', rotulo: 'Contos eróticos', icone: <span aria-hidden>✍️</span> },
+                  { id: 'experiences', rotulo: 'Contos eróticos', icone: null },
                 ] as const).map((aba) => {
                   const ativa = feedFilter === aba.id;
                   return (
@@ -2579,8 +2579,8 @@ export default function Feed() {
                       className={cn(
                         'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-2 py-1.5 text-sm transition-all duration-200 sm:gap-1.5 sm:px-3.5',
                         ativa
-                          ? 'bg-gradient-primary font-bold text-white shadow-[0_2px_12px_rgba(139,92,246,0.45)]'
-                          : 'border border-dashed border-white/20 font-medium text-muted-foreground hover:border-primary/40 hover:bg-white/5 hover:text-foreground'
+                          ? 'bg-gradient-primary font-bold text-white'
+                          : 'font-medium text-muted-foreground hover:text-foreground'
                       )}
                     >
                       {/* No celular o ✓ sai: o fundo preenchido já mostra a aba ativa e as três cabem. */}
@@ -2618,7 +2618,7 @@ export default function Feed() {
                   className={cn(
                     'flex shrink-0 items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-sm font-medium transition-all duration-200',
                     feedFilter === 'favorites'
-                      ? 'animate-liked-filter bg-gradient-to-r from-pink-600 to-rose-500 text-white shadow-[0_2px_12px_rgba(236,72,153,0.4)] motion-reduce:animate-none'
+                      ? 'animate-liked-filter bg-primary text-white motion-reduce:animate-none'
                       : 'text-pink-400 ring-1 ring-pink-500/25 hover:bg-pink-500/10 hover:ring-pink-500/40 disabled:pointer-events-none disabled:opacity-40'
                   )}
                 >
@@ -2642,7 +2642,7 @@ export default function Feed() {
                 <button
                   type="button"
                   onClick={() => setFeedFilter('all')}
-                  className="flex shrink-0 items-center gap-1.5 rounded-[10px] bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_2px_12px_rgba(16,185,129,0.45)] transition hover:bg-emerald-600"
+                  className="flex shrink-0 items-center gap-1.5 rounded-[10px] bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-emerald-600"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   Voltar ao feed
@@ -2684,7 +2684,7 @@ export default function Feed() {
                         : 'bg-muted text-muted-foreground hover:bg-emerald-100 hover:text-emerald-700 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400'
                     )}
                   >
-                    🌎 Minha região
+                    Minha região
                   </button>
                   {NEARBY_OPTIONS.map((km) => (
                     <button
@@ -2754,7 +2754,7 @@ export default function Feed() {
               ) : null}
               {!isLoadingExperiences && allExperiences.length === 0 ? (
                 <MobileState
-                  title={leituraContos === 'nao_lidos' ? 'Você já leu todos 🎉' : 'Nenhum conto por aqui'}
+                  title={leituraContos === 'nao_lidos' ? 'Você já leu todos' : 'Nenhum conto por aqui'}
                   description={
                     leituraContos === 'nao_lidos'
                       ? 'Não há contos novos neste filtro. Troque a categoria ou volte mais tarde.'
@@ -2766,7 +2766,7 @@ export default function Feed() {
               ) : null}
               {!isLoadingExperiences &&
                 allExperiences.map((experience) => (
-                  <Card key={experience.id} data-experience-card className="overflow-hidden glass">
+                  <Card key={experience.id} data-experience-card className="glass -mx-3 overflow-hidden rounded-none border-x-0 shadow-none sm:mx-0 sm:rounded-lg sm:border-x">
                     <div className="flex items-center justify-between gap-2 p-3 sm:p-4">
                       <Link
                         to={getUserProfileHref(experience.author.id, user?.id, '/feed')}
@@ -2824,7 +2824,7 @@ export default function Feed() {
                         {experience.description.trim().length > 0 && <span className="text-[11px] text-muted-foreground">⏱ {minutosDeLeitura(experience.description)} min de leitura</span>}
                         {(experience.audios?.length ?? 0) > 0 && (
                           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-brand-pink">
-                            🎧 {textoDuracao(experience.audios!.reduce((a, x) => a + x.duracaoSeg, 0))} de áudio
+                            {textoDuracao(experience.audios!.reduce((a, x) => a + x.duracaoSeg, 0))} de áudio
                           </span>
                         )}
                         {experience.emRevisao ? (
@@ -2842,9 +2842,9 @@ export default function Feed() {
                             aria-label="Classificar conto (admin)"
                             title="Classificar conto (só admin vê)"
                           >
-                            {!experience.categoria && <option value="">🛡️ Classificar…</option>}
+                            {!experience.categoria && <option value="">Classificar…</option>}
                             {contagemContos.categorias.filter((c) => c.slug !== 'sem').map((c) => (
-                              <option key={c.slug} value={c.slug}>🛡️ {c.nome}</option>
+                              <option key={c.slug} value={c.slug}>{c.nome}</option>
                             ))}
                           </select>
                         )}
@@ -2896,7 +2896,7 @@ export default function Feed() {
                       );
                     })()}
                     {/* Experience Actions */}
-                    <div className="flex items-center justify-between border-t p-3 sm:p-4">
+                    <div className="flex items-center justify-between p-3 sm:p-4">
                       <div className="flex items-center gap-4">
                         {/* Reaction picker */}
                         <div
@@ -3117,7 +3117,7 @@ export default function Feed() {
               <div key={item.id} className="space-y-4 md:hidden">
                 <SocialPulseCard enabled={!!user?.id} />
                 {feedInsightsSummary ? (
-                  <Card className="overflow-hidden border-primary/10 bg-gradient-to-r from-primary/6 via-background to-pink-500/5 p-4 glass">
+                  <Card className="overflow-hidden border-primary/10 bg-card p-4 glass">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-foreground">Mais chance de encontrar algo agora</p>
@@ -3131,13 +3131,9 @@ export default function Feed() {
                 ) : null}
               </div>
             ) : item.type === 'section' ? (
-              <div key={item.id} className="flex items-center gap-3 px-1 py-2 select-none">
-                <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
-                <div className="flex flex-col items-center gap-0.5 text-center">
-                  <span className="text-xs font-bold tracking-wide text-brand-pink uppercase">{item.title}</span>
-                  <span className="text-sm text-muted-foreground max-w-[240px] leading-tight">{item.description}</span>
-                </div>
-                <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary/30 to-transparent" />
+              <div key={item.id} className="select-none px-1 pb-1 pt-3">
+                <p className="text-base font-bold">{item.title}</p>
+                <p className="text-sm text-muted-foreground">{item.description}</p>
               </div>
             ) : (
             <Card
@@ -3145,7 +3141,8 @@ export default function Feed() {
               id={`post-${item.post.id}`}
               data-post-card
               data-post-id={item.post.id}
-              className="overflow-hidden glass"
+              // Celular: de ponta a ponta, sem caixa, como nos aplicativos de rede social.
+              className="glass -mx-3 overflow-hidden rounded-none border-x-0 shadow-none sm:mx-0 sm:rounded-lg sm:border-x"
               style={{
                 // O navegador pula layout/paint dos cards fora da tela. Os nós
                 // continuam no DOM (o observer de visualizações e a âncora
@@ -3188,19 +3185,19 @@ export default function Feed() {
                         const isVeryRecent = Date.now() - new Date(item.post.createdAt).getTime() < 2 * 60 * 60 * 1000;
                         return (
                           <>
-                            {badge && (
+                            {badge && !getIdentityLine(item.post.author) && (
                               <Badge variant="outline" className={cn('shrink-0 border text-[11px] font-semibold px-1.5 py-0 leading-5', badge.cls)}>
-                                {badge.emoji} {badge.label}
+                                {badge.label}
                               </Badge>
                             )}
                             {ctx?.label && ctx.label !== 'Novo agora' && (
                               <Badge variant="outline" className="shrink-0 max-w-[10rem] truncate border-primary/20 bg-primary/5 text-[11px] font-medium text-brand-pink">
-                                {ctx.reason === 'nearby' ? '📍' : ctx.reason === 'affinity' ? '💬' : ctx.reason === 'popular_local' ? '🔥' : ''} {ctx.label}
+                                {ctx.label}
                               </Badge>
                             )}
                             {isVeryRecent && (
-                              <Badge variant="outline" className="shrink-0 border-emerald-400/30 bg-emerald-500/10 text-[11px] font-bold text-emerald-600 px-1.5 py-0 leading-5 animate-pulse-slow">
-                                NOVO
+                              <Badge variant="outline" className="shrink-0 border-emerald-400/30 bg-emerald-500/10 text-[11px] font-bold text-emerald-600 px-1.5 py-0 leading-5">
+                                Novo
                               </Badge>
                             )}
                           </>
@@ -3308,7 +3305,7 @@ export default function Feed() {
 
               {/* Post Media */}
               {item.post.media?.length > 0 && (
-                <div className="relative px-3 pb-3 sm:px-4" onDoubleClick={() => handleMediaDoubleClick(item.post)}>
+                <div className="relative pb-1 sm:px-4 sm:pb-3 max-sm:[&>div]:rounded-none" onDoubleClick={() => handleMediaDoubleClick(item.post)}>
                   <PostMediaCarousel
                     media={item.post.media
                       .map((m) => ({ id: m.id, url: m.url ?? '', mimeType: m.mimeType ?? '', isLocked: m.isLocked }))}
@@ -3333,7 +3330,7 @@ export default function Feed() {
               )}
 
               {/* Post Actions */}
-              <div className="flex items-center justify-between border-t p-3 sm:p-4">
+              <div className="flex items-center justify-between p-3 sm:p-4">
                 <div className="flex items-center gap-4">
                   {/* Like button with long-press (touch) / hover (desktop) reaction picker */}
                   <div
@@ -3436,7 +3433,7 @@ export default function Feed() {
                     </div>
                     <span className="text-sm font-medium text-muted-foreground">
                       {item.post.likesCount >= 10 ? (
-                        <span className="text-brand-pink font-semibold">🔥 {item.post.likesCount}</span>
+                        <span className="font-semibold text-foreground">{item.post.likesCount} curtidas</span>
                       ) : item.post.likesCount}
                     </span>
                   </button>
@@ -3460,9 +3457,9 @@ export default function Feed() {
                       const name = item.post.author.name?.split(' ')[0] || 'esse perfil';
                       const d = item.post.distanceKm;
                       if (nearbyRadius !== null && d !== null && d !== undefined) {
-                        return `📍 ${textoDistancia(d, { cidade: item.post.author.city })} — toque para chamar ${name} para um encontro`;
+                        return `${textoDistancia(d, { cidade: item.post.author.city })} — toque para chamar ${name} para um encontro`;
                       }
-                      if (badge) return `${badge.emoji} Ver o perfil de ${name}`;
+                      if (badge) return `Ver o perfil de ${name}`;
                       return `Ver o perfil de ${name}`;
                     })()}
                   </span>
@@ -3650,7 +3647,7 @@ export default function Feed() {
 
           {/* Feed Insights */}
           {feedFilter === 'all' && nearbyRadius === null && !cityOnly && feedInsightsSummary ? (
-            <Card className="overflow-hidden border-primary/10 bg-gradient-to-r from-primary/6 via-background to-pink-500/5 p-4 glass">
+            <Card className="overflow-hidden border-primary/10 bg-card p-4 glass">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-foreground">Mais chance agora</p>
@@ -3665,7 +3662,7 @@ export default function Feed() {
 
           {/* Radar Highlights */}
           {feedFilter === 'all' && radarHighlights.length > 0 ? (
-            <Card className="overflow-hidden border-rose-200/50 bg-gradient-to-r from-rose-50/80 via-background to-orange-50/70 p-4 glass">
+            <Card className="overflow-hidden border-rose-200/50 bg-card p-4 glass">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -3710,7 +3707,7 @@ export default function Feed() {
 
           {/* Premium upgrade */}
           {!premiumAccess && (
-            <Card className="p-4 bg-gradient-to-br from-gold/20 to-primary/20 border-gold/30">
+            <Card className="p-4 bg-card border-gold/30">
               <Badge className="bg-gold text-black mb-3">Premium</Badge>
               <h3 className="font-semibold mb-2">Destaque seu perfil</h3>
               <p className="text-sm text-muted-foreground mb-4">
@@ -3727,7 +3724,7 @@ export default function Feed() {
             className="overflow-hidden border-0 cursor-pointer"
             onClick={() => navigate('/ganhe')}
           >
-            <div className="bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 p-4 text-white space-y-2">
+            <div className="bg-emerald-600 p-4 text-white space-y-2">
               <div className="flex items-center gap-2">
                 <span className="text-xl">💰</span>
                 <p className="text-sm font-bold leading-tight">Ganhe dinheiro<br />indicando a plataforma</p>
@@ -3971,7 +3968,7 @@ export default function Feed() {
                 if (!storyPromptMediaId) return;
                 try {
                   await storiesService.create(storyPromptMediaId);
-                  toast({ title: '✨ Story publicado!', description: 'Expira em 24 horas.' });
+                  toast({ title: 'Story publicado!', description: 'Expira em 24 horas.' });
                 } catch {
                   toast({ title: 'Erro ao publicar story', variant: 'destructive' });
                 } finally {

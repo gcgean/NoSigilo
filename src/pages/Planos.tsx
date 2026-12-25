@@ -198,7 +198,7 @@ export default function Planos() {
       {titulo}
       {deuPar && (
         <section role="status" className="rounded-2xl bg-gradient-primary p-5 text-center text-white">
-          <p className="text-2xl font-bold">💞 {deuPar.nome} também topou!</p>
+          <p className="text-2xl font-bold">{deuPar.nome} também topou!</p>
           <p className="mt-1 text-sm opacity-90">O chat já está aberto. Combinem o dia e a hora.</p>
           <Button type="button" variant="secondary" className="mt-4 h-12 w-full" onClick={() => navigate(`/chat?conversationId=${encodeURIComponent(deuPar.conversationId)}`)}>Combinar no chat</Button>
         </section>
@@ -214,7 +214,7 @@ export default function Planos() {
 
       {toparam.length > 0 && (
         <section>
-          <h2 className="mb-2 font-bold">💞 Toparam com você</h2>
+          <h2 className="mb-2 font-bold">Toparam com você</h2>
           <div className="grid gap-2">
             {toparam.map((x) => (
               <button key={x.id} type="button" onClick={() => navigate(`/chat?conversationId=${encodeURIComponent(x.conversationId!)}`)} className="flex min-h-16 items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-left">

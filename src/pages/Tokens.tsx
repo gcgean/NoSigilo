@@ -28,13 +28,13 @@ const ACTION_LABELS: Record<string, string> = {
   story: 'Story publicado',
   post: 'Post publicado',
   checkin: 'Presença diária',
-  convert_day: '🎉 1 dia grátis resgatado',
-  gift_received: '🎁 Presente recebido',
+  convert_day: '1 dia grátis resgatado',
+  gift_received: 'Presente recebido',
   gift_sent: 'Presente enviado',
-  top_dia_1: '🏆 Top do Dia — 1º lugar',
-  top_dia_2: '🏆 Top do Dia — 2º lugar',
-  top_dia_3: '🏆 Top do Dia — 3º lugar',
-  top_dia: '🏆 Top do Dia',
+  top_dia_1: 'Top do Dia — 1º lugar',
+  top_dia_2: 'Top do Dia — 2º lugar',
+  top_dia_3: 'Top do Dia — 3º lugar',
+  top_dia: 'Top do Dia',
   hot_heart: 'Coração Quente no story',
   boost: 'Destaque do perfil',
   pedido_destaque: 'Destaque de pedido de contato',
@@ -76,7 +76,7 @@ export default function Tokens() {
       reload();
       window.dispatchEvent(new Event('nosigilo:tokens-updated'));
       toast({
-        title: '⚡ Perfil em destaque!',
+        title: 'Perfil em destaque!',
         description: `Seu perfil vai aparecer primeiro na descoberta pelas próximas ${res.boostHours}h.`,
       });
     } catch (err: any) {
@@ -110,7 +110,7 @@ export default function Tokens() {
   return (
     <div className="container mx-auto max-w-3xl space-y-5 px-3 py-4 sm:px-4 sm:py-6">
       {/* Saldo */}
-      <Card className="relative overflow-hidden border-primary/20 bg-gradient-to-br from-primary/15 via-background to-amber-500/10 p-5">
+      <Card className="relative overflow-hidden border-primary/20 bg-card p-5">
         <div className="mb-1 flex items-center gap-2">
           <Coins className="h-5 w-5 text-amber-400" />
           <h1 className="text-lg font-bold">Seus Tokens</h1>
@@ -120,14 +120,14 @@ export default function Tokens() {
         </p>
         <div className="mt-3">
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-primary transition-all" style={{ width: `${pct}%` }} />
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
           </div>
           <p className="mt-1.5 text-sm">Faltam <strong>{perDay - progress}</strong> pontos para <strong>1 dia grátis</strong></p>
           <p className="mt-0.5 text-xs text-muted-foreground">Total: {summary?.total ?? 0} pontos · Dias já ganhos: {summary?.freeDays ?? 0}</p>
         </div>
         {!!summary?.freeDays && summary.freeUntil && (
           <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs">
-            ✅ Seu acesso grátis está valendo até <strong>{new Date(summary.freeUntil).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</strong>.
+            Seu acesso grátis está valendo até <strong>{new Date(summary.freeUntil).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</strong>.
           </p>
         )}
         {summary?.freeDaysUsed && (
@@ -181,7 +181,7 @@ export default function Tokens() {
           </div>
         </div>
         <Button
-          className="mt-3 w-full gap-2 bg-gradient-to-r from-amber-400 to-primary text-white hover:opacity-90"
+          className="mt-3 w-full gap-2 bg-primary text-white hover:opacity-90"
           disabled={boosting || (summary !== null && summary.points < (summary.boostCost ?? 30))}
           onClick={() => void handleBoost()}
         >
@@ -201,7 +201,7 @@ export default function Tokens() {
           <Trophy className="h-4 w-4 text-amber-400" />
           <h2 className="text-sm font-semibold uppercase tracking-wider">Ranking do mês</h2>
         </div>
-        <SaibaMais className="-mt-1 mb-3" resumo="🏆 Prêmio em dias Premium: 🥇 7 · 🥈 3 · 🥉 1.">
+        <SaibaMais className="-mt-1 mb-3" resumo="Prêmio em dias Premium: 🥇 7 · 🥈 3 · 🥉 1.">
           Os 3 primeiros de cada categoria ganham também um selo no perfil. Conta os pontos ganhos no mês e zera no dia 1º: seu saldo e seus dias grátis não mudam.
         </SaibaMais>
         <div className="mb-3 flex gap-2">
@@ -259,7 +259,7 @@ export default function Tokens() {
         ) : (
           <div className="space-y-1.5">
             {summary!.history.slice(0, historicoTodo ? undefined : 5).map((h, i) => (
-              <div key={i} className="flex items-center justify-between rounded-lg bg-secondary/30 px-3 py-2">
+              <div key={i} className="flex min-h-[48px] items-center justify-between border-t border-border/60 py-2 first:border-t-0">
                 <div className="min-w-0">
                   <p className="truncate text-sm">{ACTION_LABELS[h.action] ?? h.action}</p>
                   <p className="text-[11px] text-muted-foreground">{new Date(h.createdAt).toLocaleString('pt-BR')}</p>

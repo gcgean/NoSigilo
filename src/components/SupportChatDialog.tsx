@@ -226,7 +226,7 @@ export default function SupportChatDialog({ open, onClose, initialMessage }: Pro
           {/* Atendente humano: some quando a conversa já está com a equipe. */}
           <div className="flex items-center justify-between gap-2 px-1 pb-2 text-xs text-muted-foreground">
             {comEquipe ? (
-              <span>👤 Um atendente foi chamado e responde por aqui.</span>
+              <span>Um atendente foi chamado e responde por aqui.</span>
             ) : (
               <>
                 <span>Não resolveu?</span>

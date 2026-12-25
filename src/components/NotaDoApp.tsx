@@ -71,7 +71,7 @@ export default function NotaDoApp() {
       try { localStorage.setItem(CHAVE_ADIADO, new Date().toISOString()); } catch { /* ok */ }
       setAberto(false);
       toast({
-        title: pedidoDeMotivo ? 'Obrigado por contar! 💜' : 'Obrigado pela nota! 💜',
+        title: pedidoDeMotivo ? 'Obrigado por contar!' : 'Obrigado pela nota!',
         description: nota <= 6 ? 'Vamos olhar o que você contou com atenção.' : 'Sua opinião ajuda a melhorar a plataforma.',
       });
     } catch {

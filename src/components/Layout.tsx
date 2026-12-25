@@ -99,7 +99,7 @@ const mobileNavItems = [
 
 const extraNavItems = [
   { path: '/invites', icon: UserPlus, label: 'Gerar/Gerenciar convites', highlight: true },
-  { path: '/ganhe', icon: BadgeDollarSign, label: 'Ganhe dinheiro 💰', highlight: true },
+  { path: '/ganhe', icon: BadgeDollarSign, label: 'Ganhe dinheiro', highlight: true },
   { path: '/search', icon: Search, label: 'Buscar' },
   { path: '/reels', icon: Clapperboard, label: 'Vídeos' },
   { path: '/chat/groups', icon: UsersRound, label: 'Grupos', highlight: true },
@@ -507,7 +507,7 @@ export default function Layout() {
       tone: 'inactive' as const,
       message: licenseExpired
         ? 'Sua assinatura Premium venceu! Renove agora e continue aproveitando tudo.'
-        : 'Desbloqueie radar, vídeos, eventos e muito mais. Premium por apenas R$ 9,90/mês.',
+        : 'Converse, veja os vídeos e use o Radar. Premium por R$ 9,90/mês.',
       cta: licenseExpired ? 'RENOVAR R$ 9,90' : 'ASSINAR R$ 9,90',
     };
   }, [clockNow, subscriptionsEnabled, trialEnds, licenseEnds, user]);
@@ -744,7 +744,7 @@ export default function Layout() {
         try { localStorage.setItem(chave, '1'); } catch { /* ok */ }
         if (r?.recompensado) {
           toast({
-            title: `🎉 +${r.tokens} tokens por usar o app!`,
+            title: `+${r.tokens} tokens por usar o app!`,
             description: 'Continue usando pelo aplicativo: é mais rápido e você recebe os avisos na hora.',
           });
         }
@@ -816,7 +816,7 @@ export default function Layout() {
             <BrandLogo
               size="sm"
               className="gap-2"
-              markClassName="h-9 w-9 shadow-[0_0_18px_rgba(236,72,153,0.5)] sm:h-10 sm:w-10"
+              markClassName="h-9 w-9 sm:h-10 sm:w-10"
               textClassName="hidden sm:block truncate text-xl"
             />
           </NavLink>
@@ -889,7 +889,7 @@ export default function Layout() {
                 className={cn(
                   'rounded-full transition-all',
                   hasPremiumAccess(user)
-                    ? 'bg-gradient-to-br from-amber-200 via-yellow-400 to-amber-500 p-[3px] shadow-[0_0_0_1px_rgba(251,191,36,0.35),0_10px_24px_rgba(245,158,11,0.28)]'
+                    ? 'bg-gradient-to-br from-amber-200 via-yellow-400 to-amber-500 p-[3px]'
                     : ''
                 )}
               >
@@ -926,7 +926,7 @@ export default function Layout() {
                     className={cn(
                       'rounded-full transition-all',
                       hasPremiumAccess(user)
-                        ? 'bg-gradient-to-br from-amber-200 via-yellow-400 to-amber-500 p-[3px] shadow-[0_0_0_1px_rgba(251,191,36,0.35),0_10px_24px_rgba(245,158,11,0.28)]'
+                        ? 'bg-gradient-to-br from-amber-200 via-yellow-400 to-amber-500 p-[3px]'
                         : ''
                     )}
                   >
@@ -996,7 +996,7 @@ export default function Layout() {
                 {!user?.dePortugal && (
                   <DropdownMenuItem onClick={() => navigate(user?.isPromoter ? '/promoter' : '/ganhe')}>
                     <BadgeDollarSign className="mr-2 h-4 w-4 text-amber-500" />
-                    Ganhe dinheiro 💰
+                    Ganhe dinheiro
                   </DropdownMenuItem>
                 )}
                 {subscriptionsEnabled ? (
@@ -1198,7 +1198,7 @@ export default function Layout() {
               <div className="mb-4">
                 <div
                   className={cn(
-                    'relative flex w-full flex-col gap-3 rounded-2xl px-4 py-3 text-white shadow-[0_14px_40px_rgba(91,33,182,0.18)] sm:flex-row sm:items-center sm:justify-between',
+                    'relative flex w-full flex-col gap-3 rounded-2xl px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between',
                     accessBanner.tone === 'trial'
                       ? 'bg-[linear-gradient(90deg,hsl(273_51%_43%),hsl(267_48%_41%))]'
                       : 'bg-[linear-gradient(90deg,hsl(355_78%_56%),hsl(8_84%_58%))]'
@@ -1249,7 +1249,7 @@ export default function Layout() {
             <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={location.pathname === '/feed' && showPwaInstallPrompt}>
               <div className="mb-3 flex items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 py-0.5 pl-3">
                 <button type="button" onClick={() => setShowPwaInstallTutorial(true)} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left text-sm font-semibold">
-                  <span className="min-w-0 truncate">🎁 Instale o app: +20 tokens</span>
+                  <span className="min-w-0 truncate">Instale o app: +20 tokens</span>
                   <span className="shrink-0 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-bold text-white">Instalar</span>
                 </button>
                 <button type="button" aria-label="Agora não" onClick={dismissPwaInstallPrompt} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
@@ -1267,7 +1267,7 @@ export default function Layout() {
               <div className="mb-4">
                 {/* Tela baixa (iPhone SE, 667px): versão compacta, sem o texto do meio. Antes
                     o aviso empurrava os botões de curtir/passar do Match para baixo do menu. */}
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-pink-600 via-fuchsia-600 to-sky-600 p-4 text-white shadow-[0_8px_28px_rgba(219,39,119,0.35)] [@media(max-height:760px)]:p-3">
+                <div className="relative overflow-hidden rounded-2xl bg-primary p-4 text-white [@media(max-height:760px)]:p-3">
                   <button
                     type="button"
                     aria-label="Fechar aviso"
@@ -1279,7 +1279,7 @@ export default function Layout() {
                   >
                     <X className="h-4 w-4" />
                   </button>
-                  <p className="pr-8 text-base font-bold [@media(max-height:760px)]:text-sm">💖 Para mulheres, o NoSigilo é grátis para sempre</p>
+                  <p className="pr-8 text-base font-bold [@media(max-height:760px)]:text-sm">Para mulheres, o NoSigilo é grátis para sempre</p>
                   <p className="mt-0.5 pr-6 text-sm text-white/90 [@media(max-height:760px)]:hidden">
                     Verifique seu perfil com uma selfie e ganhe acesso vitalício e o selo de <strong>Verificada</strong> no seu perfil.
                   </p>
@@ -1381,7 +1381,7 @@ export default function Layout() {
             </BannerSlot>
             {false && !isMobileChatRoute && !promoterBannerDismissed && location.pathname !== '/ganhe' && location.pathname !== '/promoter' && location.pathname !== '/match' && (
               <div className="mb-4">
-                <div className="relative flex items-center justify-between gap-2 rounded-2xl px-4 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-[0_8px_24px_rgba(16,185,129,0.25)]">
+                <div className="relative flex items-center justify-between gap-2 rounded-2xl px-4 py-3 bg-emerald-600 text-white">
                   <button
                     type="button"
                     onClick={() => navigate(user?.isPromoter ? '/promoter' : '/ganhe')}
@@ -1410,7 +1410,7 @@ export default function Layout() {
             )}
             {!isMobileChatRoute && !isMobileReelsRoute && showFirstAccessReward ? (
               <div className="mb-4">
-                <div className="relative overflow-hidden rounded-2xl border border-emerald-300/40 bg-gradient-to-r from-emerald-500/12 via-lime-400/10 to-amber-400/12 p-4 shadow-[0_18px_48px_rgba(16,185,129,0.12)]">
+                <div className="relative overflow-hidden rounded-2xl border border-emerald-300/40 bg-card p-4">
                   <button
                     type="button"
                     onClick={() => {
@@ -1443,7 +1443,7 @@ export default function Layout() {
                 poluía a tela do usuário novo. Para reativar, remova o `false &&`. */}
             {false && !isMobileChatRoute && user?.id && firstAccessFlow && (firstAccessFlow.needsPhoto || firstAccessFlow.needsPost) ? (
               <div className="mb-4">
-                <div className="overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/12 via-rose-500/10 to-orange-400/10 p-4 shadow-[0_12px_40px_rgba(236,72,153,0.08)]">
+                <div className="overflow-hidden rounded-2xl border border-primary/20 bg-card p-4">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                       <p className="text-sm font-semibold text-primary">Jornada premium de primeiro acesso</p>
@@ -1458,7 +1458,7 @@ export default function Layout() {
                       <div className="mt-3 flex items-center gap-3">
                         <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/60 sm:max-w-xs">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-primary via-rose-500 to-orange-400 transition-all duration-500"
+                            className="h-full rounded-full bg-primary transition-all duration-500"
                             style={{ width: `${firstAccessChecklist.progress}%` }}
                           />
                         </div>
@@ -1652,7 +1652,7 @@ export default function Layout() {
             >
               <span className="relative text-base leading-none">🔥</span>
               <span className="max-w-full truncate text-[10.5px] leading-4 min-[400px]:text-xs">A Casa</span>
-              <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 animate-pulse whitespace-nowrap rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-1.5 text-[9px] font-black text-white shadow">⏳ {contagemCasa}</span>
+              <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 animate-pulse whitespace-nowrap rounded-full bg-primary px-1.5 text-[9px] font-black text-white shadow">⏳ {contagemCasa}</span>
             </NavLink>
           ) : user?.dePortugal ? (
             // Portugal: no lugar do "Ganhe $", A Casa.

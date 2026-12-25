@@ -56,7 +56,7 @@ export default function SugestoesPerfis() {
     setCurtidos((atual) => new Set(atual).add(s.id));
     try {
       const r = await matchService.like(s.id);
-      if (r?.mutual) toast({ title: '💞 Deu match!', description: `Você e ${s.name} se curtiram. A conversa já está liberada.` });
+      if (r?.mutual) toast({ title: 'Deu match!', description: `Você e ${s.name} se curtiram. A conversa já está liberada.` });
     } catch {
       setCurtidos((atual) => { const n = new Set(atual); n.delete(s.id); return n; });
     }

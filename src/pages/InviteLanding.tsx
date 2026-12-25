@@ -112,7 +112,7 @@ export default function InviteLanding() {
           <span className="text-gradient">{inviterName}</span>{inviterCity ? ` (${inviterCity})` : ''} te convidou para o NoSigilo
         </h1>
         <p className="text-muted-foreground text-sm mb-8">
-          Uma rede social discreta para conexões reais. Crie sua conta usando o convite e entre agora.
+          Rede de casais e solteiros liberais. Crie sua conta com este convite.
         </p>
 
         {/* CTA */}

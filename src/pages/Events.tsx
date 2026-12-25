@@ -12,7 +12,6 @@ import {
   Bell,
   Check,
   ChevronRight,
-  Eye,
   Lock,
   Globe,
   Camera,
@@ -293,7 +292,7 @@ export default function Events() {
       }
       if (!r.promotor && r.podeSerPromotor) {
         toast({
-          title: 'Ganhe com a divulgação 💰',
+          title: 'Ganhe com a divulgação',
           description: 'Ative o programa de promotores (menu Ganhe dinheiro): cada pessoa que se cadastrar pelo seu evento e assinar gera comissão para você.',
         });
       }
@@ -313,7 +312,7 @@ export default function Events() {
     try {
       await usosTokensService.destacarEvento(eventId);
       setEvents((prev) => prev.map((e) => (e.id === eventId ? { ...e, emDestaque: true } : e)));
-      toast({ title: '🎉 Evento em destaque!', description: 'Ele aparece no topo da lista de eventos até a data dele.' });
+      toast({ title: 'Evento em destaque!', description: 'Ele aparece no topo da lista de eventos até a data dele.' });
     } catch (e: any) {
       if (e?.response?.status === 402) setSemTokensEvento(true);
       else toast({ title: 'Não foi possível destacar', description: e?.response?.data?.message || 'Tente de novo.', variant: 'destructive' });
@@ -624,7 +623,7 @@ export default function Events() {
                         newEvent.perfisPermitidos.length === 0 ? 'border-primary bg-primary/15 font-medium text-foreground' : 'border-border text-muted-foreground'
                       }`}
                     >
-                      🌍 Todos
+                      Todos
                     </button>
                     {GRUPOS_DE_PERFIL.map((g) => {
                       const marcado = newEvent.perfisPermitidos.includes(g.value);
@@ -1016,12 +1015,6 @@ export default function Events() {
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2 text-sm">
-                      <div className="flex items-center gap-2">
-                        <Eye className="w-4 h-4 text-muted-foreground" />
-                        <span>
-                          Alcance estimado: <strong className="text-brand-pink">~{Math.floor(Math.random() * 500) + 100}</strong> pessoas
-                        </span>
-                      </div>
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <MapPin className="w-4 h-4" />
                         <span>
@@ -1145,7 +1138,7 @@ export default function Events() {
             <div className="p-4">
               <h3 className="font-semibold text-lg mb-2">{event.title}</h3>
               {event.emDestaque ? (
-                <span className="mb-2 inline-block rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold text-amber-500">🎉 Em destaque</span>
+                <span className="mb-2 inline-block rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold text-amber-500">Em destaque</span>
               ) : null}
               <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
                 {event.description}
@@ -1198,13 +1191,13 @@ export default function Events() {
               {event.souCriador && !event.encerrado && (
                 <Button type="button" variant="outline" disabled={divulgandoEvento === event.id} onClick={() => void divulgarEvento(event)}
                   className="mt-2 w-full border-fuchsia-400/50 text-fuchsia-600 hover:bg-fuchsia-400/10 dark:text-fuchsia-300">
-                  🔗 Divulgar fora do app (Instagram, WhatsApp)
+                  Divulgar fora do app (Instagram, WhatsApp)
                 </Button>
               )}
               {event.souCriador && !event.encerrado && !event.emDestaque && (
                 <Button type="button" variant="outline" disabled={destacandoEvento === event.id} onClick={() => void destacarEvento(event.id)}
                   className="mt-2 w-full border-amber-400/50 text-amber-600 hover:bg-amber-400/10 dark:text-amber-400">
-                  🎉 Destacar no topo · 30 tokens
+                  Destacar no topo · 30 tokens
                 </Button>
               )}
               {event.isGoing && event.groupId && (

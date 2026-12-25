@@ -45,7 +45,7 @@ export default function TrocarEmail({ emailAtual }: { emailAtual: string }) {
     try {
       const r = await authService.confirmarTrocaDeEmail(desafio.id, codigo.trim());
       updateUser({ email: r.email } as any);
-      toast({ title: 'E-mail trocado ✅', description: `Agora sua conta usa ${r.email}.` });
+      toast({ title: 'E-mail trocado', description: `Agora sua conta usa ${r.email}.` });
       fechar();
     } catch (e: any) {
       setErro(e?.response?.data?.message || 'Código inválido.');

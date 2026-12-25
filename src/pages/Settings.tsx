@@ -102,7 +102,7 @@ export default function Settings() {
       setProfile((atual) => ({ ...atual, name }));
       setNameReqOpen(false);
       setNameReqValue('');
-      toast({ title: 'Nome alterado ✅', description: `Seu perfil agora aparece como "${name}".` });
+      toast({ title: 'Nome alterado', description: `Seu perfil agora aparece como "${name}".` });
     } catch (e: any) {
       const err = e?.response?.data?.error;
       toast({
@@ -241,7 +241,7 @@ export default function Settings() {
     setIsChangingPassword(true);
     try {
       await authService.changePassword({ currentPassword: current, newPassword: newPass });
-      toast({ title: '✅ Senha alterada com sucesso!' });
+      toast({ title: 'Senha alterada com sucesso!' });
       setPasswords({ current: '', newPass: '', confirm: '' });
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.response?.data?.error || err?.message || 'Verifique a senha atual e tente novamente.';
@@ -349,7 +349,7 @@ export default function Settings() {
       await profileService.updateProfile({ ...profilePayload, ...privacyPayload });
 
       updateUser({ ...profilePayload, ...privacyPayload } as any);
-      toast({ title: '✅ Perfil salvo!', description: 'Suas informações foram atualizadas com sucesso.' });
+      toast({ title: 'Perfil salvo!', description: 'Suas informações foram atualizadas com sucesso.' });
       // Salvou: sai da edição e mostra o perfil como os outros vão ver.
       navigate('/profile');
     } catch (err: any) {
@@ -549,7 +549,7 @@ export default function Settings() {
       await profileService.updateProfile({ notificationEmail: false });
       updateUser({ notificationEmail: false });
       setNotifications((n: any) => ({ ...n, email: false }));
-      toast({ title: 'E-mails desligados ✅', description: 'Você não recebe mais avisos por e-mail. Dá para religar em Notificações.' });
+      toast({ title: 'E-mails desligados', description: 'Você não recebe mais avisos por e-mail. Dá para religar em Notificações.' });
       setExcluirAberto(false);
     } catch {
       toast({ title: 'Não foi possível desligar agora', variant: 'destructive' });
@@ -1552,7 +1552,7 @@ export default function Settings() {
                       id="meetingTagline"
                       value={profile.meetingTagline}
                       onChange={(e) => setProfile({ ...profile, meetingTagline: e.target.value.slice(0, 100) })}
-                      placeholder='Ex.: "Buscamos casal para soft swing em Fortaleza 😈"'
+                      placeholder='Ex.: "Buscamos casal para soft swing em Fortaleza"'
                       maxLength={100}
                       className="h-12 sm:h-10"
                     />
@@ -1847,7 +1847,7 @@ export default function Settings() {
                           setTelegramTesting(true);
                           try {
                             await profileService.testTelegram();
-                            toast({ title: '✅ Mensagem de teste enviada', description: 'Confira seu Telegram.' });
+                            toast({ title: 'Mensagem de teste enviada', description: 'Confira seu Telegram.' });
                           } catch (error) {
                             const info = getApiErrorInfo(error, { title: 'Erro ao enviar teste', description: 'Tente novamente.' });
                             toast({ title: info.title, description: info.description, variant: 'destructive' });
@@ -1897,7 +1897,7 @@ export default function Settings() {
                               const me = await authService.getMe();
                               if (me?.telegramChatId) {
                                 updateUser({ telegramChatId: me.telegramChatId });
-                                toast({ title: '✅ Telegram conectado!', description: 'Você receberá notificações de match e radar direto no Telegram.' });
+                                toast({ title: 'Telegram conectado!', description: 'Você receberá notificações de match e radar direto no Telegram.' });
                               }
                             } catch {}
                           };
@@ -2106,7 +2106,7 @@ export default function Settings() {
                 setBaixandoDados(true);
                 try {
                   await profileService.baixarMeusDados();
-                  toast({ title: 'Arquivo baixado ✅', description: 'Os links das fotos privadas valem por 24 horas.' });
+                  toast({ title: 'Arquivo baixado', description: 'Os links das fotos privadas valem por 24 horas.' });
                 } catch (e: any) {
                   const status = e?.response?.status;
                   toast({
@@ -2251,7 +2251,7 @@ export default function Settings() {
                     )}
                     {deleteReasonCode === 'too_many_emails' && (
                       <div className="rounded-xl border border-sky-400/40 bg-sky-500/10 p-3">
-                        <p className="text-sm font-semibold">📭 Dá para só desligar os e-mails</p>
+                        <p className="text-sm font-semibold">Dá para só desligar os e-mails</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">Você para de receber avisos por e-mail e continua com a conta.</p>
                         <Button type="button" size="sm" disabled={alternativaOcupada} onClick={() => void desligarEmails()} className="mt-2 bg-sky-600 text-white hover:bg-sky-700">
                           Desligar e-mails
@@ -2270,7 +2270,7 @@ export default function Settings() {
                     {['no_one_in_region', 'few_active_users'].includes(deleteReasonCode) && <ComunidadeCrescendo />}
                     {['no_one_in_region', 'few_active_users'].includes(deleteReasonCode) && (
                       <div className="rounded-xl border border-sky-400/40 bg-sky-500/10 p-3">
-                        <p className="text-sm font-semibold">📍 Já olhou o estado todo?</p>
+                        <p className="text-sm font-semibold">Já olhou o estado todo?</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">Na Busca, escolha o raio "Qualquer" para ver todos os perfis do seu estado, não só da sua cidade.</p>
                         <Button type="button" size="sm" onClick={() => { setExcluirAberto(false); navigate('/search'); }} className="mt-2 bg-sky-600 text-white hover:bg-sky-700">
                           Ver perfis do meu estado

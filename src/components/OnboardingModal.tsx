@@ -218,7 +218,7 @@ export default function OnboardingModal() {
         await profileService.updateProfile(payload);
         await updateUser(payload);
       }
-      toast({ title: '🎉 Perfil atualizado!', description: 'Seus interesses foram salvos.' });
+      toast({ title: 'Perfil atualizado!', description: 'Seus interesses foram salvos.' });
     } catch {
       toast({ title: 'Erro ao salvar', variant: 'destructive' });
     } finally {
@@ -241,7 +241,6 @@ export default function OnboardingModal() {
     >
       <div className="w-full max-w-md rounded-3xl border border-primary/20 bg-background shadow-2xl overflow-hidden">
         {/* Gradient top bar */}
-        <div className="h-1.5 w-full bg-gradient-to-r from-primary via-violet-500 to-rose-500" />
 
         {/* Progress dots */}
         <div className="flex justify-center gap-2 pt-5 pb-0">
@@ -353,7 +352,7 @@ export default function OnboardingModal() {
             {step < totalSteps - 1 ? (
               <Button
                 size="sm"
-                className="gap-1 bg-gradient-to-r from-primary to-violet-600"
+                className="gap-1 bg-primary"
                 onClick={() => setStep((s) => s + 1)}
                 disabled={(etapa === 'idade' && !canAdvanceStep0) || (etapa === 'busca' && !canAdvanceStep1)}
               >
@@ -362,7 +361,7 @@ export default function OnboardingModal() {
             ) : (
               <Button
                 size="sm"
-                className="gap-1 bg-gradient-to-r from-primary to-violet-600"
+                className="gap-1 bg-primary"
                 onClick={handleFinish}
                 disabled={saving}
               >

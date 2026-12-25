@@ -186,7 +186,7 @@ export default function PromoterLanding() {
 
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
       <div className="relative rounded-3xl overflow-hidden">
-        <div className="bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 px-6 py-12 sm:px-10 sm:py-16 text-white text-center space-y-5">
+        <div className="bg-emerald-600 px-6 py-12 sm:px-10 sm:py-16 text-white text-center space-y-5">
           {/* Badge */}
           <div className="inline-flex items-center gap-2 rounded-full bg-white/20 px-4 py-1.5 text-sm font-semibold backdrop-blur-sm">
             <BadgeDollarSign className="w-4 h-4 text-yellow-300" />
@@ -351,7 +351,7 @@ export default function PromoterLanding() {
       </div>
 
       {/* ── CTA Final ─────────────────────────────────────────────────────── */}
-      <div className="rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-700 p-8 sm:p-12 text-center text-white space-y-4">
+      <div className="rounded-3xl bg-emerald-600 p-8 sm:p-12 text-center text-white space-y-4">
         <h2 className="text-2xl sm:text-3xl font-extrabold">Pronto para começar?</h2>
         <p className="text-white/80 text-sm sm:text-base max-w-md mx-auto">
           Ative seu perfil de promotor agora, gere seu link e comece a ganhar dinheiro divulgando a plataforma que você já usa.

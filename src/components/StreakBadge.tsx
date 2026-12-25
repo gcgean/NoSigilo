@@ -42,8 +42,8 @@ const TIER_CLASSES: Record<'small' | 'medium' | 'large', string> = {
 const MILESTONE_TOASTS: Record<number, string> = {
   3:  '3 dias seguidos! Está pegando o ritmo 🔥',
   7:  'Uma semana de sequência! Você está dominando 🔥🔥',
-  14: '14 dias! Você é um frequentador VIP 🏆',
-  30: 'Um mês inteiro! Incrível 🏅',
+  14: '14 dias! Você é um frequentador VIP',
+  30: 'Um mês inteiro! Incrível',
   60: '60 dias de sequência — você é lendário 👑',
 };
 

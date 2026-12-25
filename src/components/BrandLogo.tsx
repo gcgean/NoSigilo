@@ -34,7 +34,7 @@ export function BrandLogo({ className, markClassName, textClassName, size = 'md'
         <span
           role="img"
           aria-label="NoSigilo.net"
-          className={cn('block shrink-0 rounded-full p-[2px] shadow-[0_0_18px_rgba(236,72,153,0.55)]', sizing.mark.replace(/rounded-\S+/, ''), markClassName)}
+          className={cn('block shrink-0 rounded-full p-[2px]', sizing.mark.replace(/rounded-\S+/, ''), markClassName)}
           // Redondo e com aro fino sempre, mesmo quando a página passa um mark com outro raio/padding.
           style={{ backgroundImage: 'linear-gradient(135deg, #ff3fbf, #8b5cf6 55%, #3b82f6)', borderRadius: '9999px', padding: 2 }}
         >

@@ -35,7 +35,7 @@ export default function ProfileCompletionBanner({ profile }: Props) {
   }
 
   return (
-    <div className="mb-4 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/10 via-rose-500/8 to-orange-400/8 p-4">
+    <div className="mb-4 rounded-xl border border-primary/20 bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-primary">
@@ -48,7 +48,7 @@ export default function ProfileCompletionBanner({ profile }: Props) {
           {/* Progress bar */}
           <div className="mt-3 h-2 w-full rounded-full bg-muted overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-primary to-rose-400 transition-all"
+              className="h-full rounded-full bg-primary transition-all"
               style={{ width: `${percent}%` }}
             />
           </div>

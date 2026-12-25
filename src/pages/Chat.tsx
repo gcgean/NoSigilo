@@ -402,7 +402,7 @@ export default function Chat() {
       const r = await chatService.provaReal(selectedChat, { acao: 'pedir' });
       juntarMensagem({ id: r.id, conversationId: selectedChat, senderId: user.id, content: '📸 Pediu uma foto agora (opcional)', provaReal: 'pedido', isDelivered: true, createdAt: r.createdAt });
       setAcoesAbertas(false);
-      toast({ title: '📸 Pedido enviado', description: 'Quando a pessoa tirar a foto, ela chega aqui como visualização única.' });
+      toast({ title: 'Pedido enviado', description: 'Quando a pessoa tirar a foto, ela chega aqui como visualização única.' });
     } catch (e: any) {
       erroDaProva(e, 'Não foi possível pedir a foto');
     } finally {
@@ -803,7 +803,7 @@ export default function Chat() {
     }
 
     if (activeProfileLiked) {
-      toast({ title: '⭐ Perfil já curtido', description: `${target.name} está nos seus favoritos.` });
+      toast({ title: 'Perfil já curtido', description: `${target.name} está nos seus favoritos.` });
       return;
     }
 
@@ -813,9 +813,9 @@ export default function Chat() {
       const res = await matchService.like(target.id);
       setActiveProfileLiked(true);
       if (res?.mutual) {
-        toast({ title: '💞 É um match!', description: `Você e ${target.name} se curtiram. Agora são amigos!` });
+        toast({ title: 'É um match!', description: `Você e ${target.name} se curtiram. Agora são amigos!` });
       } else {
-        toast({ title: '⭐ Perfil curtido e favoritado', description: `${target.name} foi notificado(a).` });
+        toast({ title: 'Perfil curtido e favoritado', description: `${target.name} foi notificado(a).` });
       }
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -2188,7 +2188,7 @@ export default function Chat() {
                 size="icon"
                 // Ainda não funciona: no celular só tirava espaço do nome.
                 className="hidden h-9 w-9 rounded-full md:inline-flex"
-                onClick={() => toast({ title: '🎙️ Em breve', description: 'Chamadas de voz estão chegando em breve.' })}
+                onClick={() => toast({ title: 'Em breve', description: 'Chamadas de voz estão chegando em breve.' })}
                 aria-label="Chamada de voz"
               >
                 <Phone className="h-5 w-5" />
@@ -2197,7 +2197,7 @@ export default function Chat() {
                 variant="ghost"
                 size="icon"
                 className="hidden h-9 w-9 rounded-full sm:inline-flex"
-                onClick={() => toast({ title: '📹 Em breve', description: 'Chamadas de vídeo estão chegando em breve.' })}
+                onClick={() => toast({ title: 'Em breve', description: 'Chamadas de vídeo estão chegando em breve.' })}
                 aria-label="Chamada de vídeo"
               >
                 <Video className="h-5 w-5" />
@@ -2350,7 +2350,7 @@ export default function Chat() {
 
                     {emptyStateProfile?.badges?.includes('quick_reply') ? (
                       <span className="rounded-full bg-violet-500/15 px-2.5 py-0.5 text-xs font-semibold text-violet-500">
-                        💬 Responde rápido
+                        Responde rápido
                       </span>
                     ) : null}
 
@@ -2406,7 +2406,7 @@ export default function Chat() {
                       Toque em uma sugestão ou escreva sua mensagem
                     </p>
                     <p className="mt-1.5 inline-block rounded-full bg-brand-pink/10 px-3 py-1 text-xs font-medium text-brand-pink">
-                      💡 Mensagem curta ou foto recebe até 2x mais resposta
+                      Mensagem curta ou foto recebe até 2x mais resposta
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 w-full max-w-sm">
@@ -2492,7 +2492,7 @@ export default function Chat() {
                               {saudacaoDoLeitor(user?.name)}{activeConversation?.user?.name || 'Alguém'} te escreveu. Assine o Premium por {PRECO_MENSAL}/mês para ler
                             </span>
                             <span className="block text-xs opacity-80">{LINHA_ASSINATURA}</span>
-                            <span className="mt-1 block text-xs font-medium text-emerald-600">✅ {LINHA_GRATIS}</span>
+                            <span className="mt-1 block text-xs font-medium text-emerald-600">{LINHA_GRATIS}</span>
                           </span>
                         </button>
                       ) : (!premiumAccess && !ehCasal && !isMine && !isMutualMatchMessage) ? (
@@ -2518,7 +2518,7 @@ export default function Chat() {
                                 : `Assine o Premium por ${PRECO_MENSAL}/mês para ler`}
                             </p>
                             <p className="text-xs text-muted-foreground">{LINHA_ASSINATURA}</p>
-                            <p className="mt-1 text-xs font-medium text-emerald-600">✅ {LINHA_GRATIS}</p>
+                            <p className="mt-1 text-xs font-medium text-emerald-600">{LINHA_GRATIS}</p>
                           </div>
                         </button>
                       ) : (
@@ -2660,7 +2660,7 @@ export default function Chat() {
                             </div>
                           )}
                           {msg.provaReal === 'foto' && (
-                            <p className="text-[11px] font-medium opacity-80">📸 Tirada agora pela câmera do NoSigilo</p>
+                            <p className="text-[11px] font-medium opacity-80">Tirada agora pela câmera do NoSigilo</p>
                           )}
                           {msg.provaReal === 'pedido' ? (() => {
                             const resposta = messages.find((m) => m.replyTo?.id === msg.id && (m.provaReal === 'foto' || m.provaReal === 'recusou'));
@@ -2675,7 +2675,7 @@ export default function Chat() {
                                 </p>
                                 {resposta ? (
                                   <p className="text-[12px] opacity-80">
-                                    {resposta.provaReal === 'foto' ? '✅ Foto enviada' : 'Preferiu não enviar agora'}
+                                    {resposta.provaReal === 'foto' ? 'Foto enviada' : 'Preferiu não enviar agora'}
                                   </p>
                                 ) : isMine ? (
                                   <p className="text-[12px] opacity-80">Só pela câmera do app, visualização única.</p>
@@ -2683,7 +2683,7 @@ export default function Chat() {
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <button type="button" onClick={() => setProvaRespondendo(msg.id)}
                                       className="rounded-full bg-foreground/10 px-3 py-1 text-[12px] font-semibold hover:bg-foreground/15">
-                                      📸 Tirar foto
+                                      Tirar foto
                                     </button>
                                     <button type="button" disabled={recusandoProva === msg.id} onClick={() => void recusarProva(msg.id)}
                                       className="rounded-full px-3 py-1 text-[12px] opacity-75 hover:bg-foreground/5 hover:opacity-100 disabled:opacity-50">
@@ -2722,7 +2722,7 @@ export default function Chat() {
                               <div className="flex flex-col items-center gap-1 px-3 py-2 text-center">
                                 <span className="animate-presente text-6xl leading-none drop-shadow">{p.emoji}</span>
                                 <span className="text-sm font-bold">{p.nome}</span>
-                                <span className="text-[11px] opacity-80">🎁 presente · {isMine ? `você enviou ${p.tokens} tokens` : `+${p.tokens} tokens para você`}</span>
+                                <span className="text-[11px] opacity-80">presente · {isMine ? `você enviou ${p.tokens} tokens` : `+${p.tokens} tokens para você`}</span>
                               </div>
                             );
                           })() : msg.content && (
@@ -2889,7 +2889,7 @@ export default function Chat() {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2">
                 <p className="min-w-0 flex-1 text-xs text-muted-foreground">
                   {activeConversation.pedidoDestaque
-                    ? '⭐ Seu pedido está em destaque no topo dos pedidos.'
+                    ? 'Seu pedido está em destaque no topo dos pedidos.'
                     : `Sua mensagem chegou como pedido de contato. ${activeConversation.user.name} decide se aceita.`}
                 </p>
                 {!activeConversation.pedidoDestaque && (
@@ -2902,7 +2902,7 @@ export default function Chat() {
                       try {
                         await chatService.destacarPedido(activeConversation.id);
                         setConversations((prev) => prev.map((c) => (c.id === activeConversation.id ? { ...c, pedidoDestaque: true } : c)));
-                        toast({ title: '⭐ Pedido destacado!', description: `Ele aparece no topo dos pedidos de ${activeConversation.user.name}.` });
+                        toast({ title: 'Pedido destacado!', description: `Ele aparece no topo dos pedidos de ${activeConversation.user.name}.` });
                       } catch (e: any) {
                         const semSaldo = e?.response?.data?.error === 'saldo_insuficiente';
                         toast({
@@ -2918,7 +2918,7 @@ export default function Chat() {
                       }
                     }}
                   >
-                    ⭐ Destacar ({CUSTO_DESTAQUE_PEDIDO} tokens)
+                    Destacar ({CUSTO_DESTAQUE_PEDIDO} tokens)
                   </Button>
                 )}
               </div>
@@ -2968,7 +2968,7 @@ export default function Chat() {
             <div className={cn(
               "w-full min-w-0 max-w-full rounded-[1.25rem] p-1.5 shadow-sm transition-colors duration-200 md:rounded-none md:border-0 md:bg-transparent md:p-0 md:shadow-none",
               isViewOnceEnabled
-                ? "border border-yellow-400/70 bg-yellow-400/8 shadow-[0_0_0_2px_rgba(250,204,21,0.18)]"
+                ? "border border-yellow-400/70 bg-yellow-400/8"
                 : "border border-border/70 bg-background"
             )}>
               <div className="flex w-full min-w-0 max-w-full flex-wrap items-end gap-1 md:flex-nowrap md:gap-2">
@@ -3078,7 +3078,7 @@ export default function Chat() {
                     >
                       {/* Safados — acesso rápido aos emojis picantes */}
                       <div className="shrink-0 border-b bg-background p-2">
-                        <p className="mb-1.5 px-1 text-[11px] font-semibold text-muted-foreground">🔥 Safados</p>
+                        <p className="mb-1.5 px-1 text-[11px] font-semibold text-muted-foreground">Safados</p>
                         <div className="grid grid-cols-8 gap-0.5">
                           {SPICY_EMOJIS.map((e) => (
                             <button
@@ -3131,7 +3131,7 @@ export default function Chat() {
                     </Button>
                       </TooltipTrigger>
                       <TooltipContent side="top" className="z-[70] max-w-[220px] text-center text-xs">
-                        <p className="font-semibold">⚡ Visualização única</p>
+                        <p className="font-semibold">Visualização única</p>
                         <p className="mt-0.5 text-muted-foreground">
                           {isViewOnceEnabled
                             ? 'Ativo — a próxima mídia só poderá ser vista uma vez. Toque para desativar.'

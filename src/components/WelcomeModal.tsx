@@ -42,14 +42,12 @@ export default function WelcomeModal() {
       <DialogContent className="max-h-[calc(100dvh-1.5rem)] max-w-md gap-0 overflow-y-auto overscroll-contain p-0">
         <DialogTitle className="sr-only">Boas-vindas ao NoSigilo</DialogTitle>
         {/* Hero sensual */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-primary via-rose-600 to-[#2a0a18] px-6 pb-6 pt-8 text-center text-white">
-          <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-12 -left-8 h-40 w-40 rounded-full bg-rose-400/20 blur-3xl" />
+        <div className="relative overflow-hidden bg-primary px-6 pb-6 pt-8 text-center text-white">
           <span className="relative inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider backdrop-blur">
             <Flame className="h-3.5 w-3.5" /> Comunidade liberal +18
           </span>
           <h2 className="relative mt-3 text-2xl font-extrabold leading-tight">
-            Bem-vindo(a) ao prazer sem rótulos 🔥
+            Bem-vindo(a) ao prazer sem rótulos
           </h2>
           <p className="relative mt-2 text-sm text-white/90">
             Aqui é o seu espaço pra <strong>liberar todos os desejos e fetiches</strong> — casais, mulheres e homens
@@ -75,7 +73,7 @@ export default function WelcomeModal() {
         {/* CTA */}
         <div className="border-t border-border/50 p-4">
           <Button
-            className="w-full gap-2 bg-gradient-to-r from-primary to-rose-600 text-white hover:opacity-90"
+            className="w-full gap-2 bg-primary text-white hover:opacity-90"
             onClick={dismiss}
           >
             Começar a explorar

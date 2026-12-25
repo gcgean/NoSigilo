@@ -35,7 +35,7 @@ export default function OfertaPixAposCartao() {
     <Dialog open={aberto} onOpenChange={setAberto}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Não deu certo no cartão? 💜</DialogTitle>
+          <DialogTitle>Não deu certo no cartão?</DialogTitle>
           <DialogDescription>
             Assine com <strong className="text-foreground">Pix</strong>: é aprovado na hora e o seu acesso libera na mesma hora.
           </DialogDescription>

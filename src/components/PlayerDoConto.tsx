@@ -57,7 +57,7 @@ export default function PlayerDoConto({ audios }: { audios: AudioDoConto[] }) {
   return (
     <div className="mt-3 space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-3" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold">🎧 Ouvir o conto <span className="font-normal text-muted-foreground">({textoDuracao(Math.round(total))})</span></p>
+        <p className="text-sm font-semibold">Ouvir o conto <span className="font-normal text-muted-foreground">({textoDuracao(Math.round(total))})</span></p>
         <div className="flex gap-1" role="group" aria-label="Velocidade">
           {[1, 1.5, 2].map((v) => (
             <button key={v} type="button" onClick={() => setVelocidade(v)}
@@ -70,7 +70,7 @@ export default function PlayerDoConto({ audios }: { audios: AudioDoConto[] }) {
 
       <div className="flex items-center gap-3">
         <button type="button" onClick={tocarPausar} aria-label={tocando ? 'Pausar' : 'Ouvir'}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-rose-600 to-fuchsia-600 text-white shadow">
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow">
           {tocando ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
         </button>
         <div className="min-w-0 flex-1">

@@ -50,7 +50,7 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
       const dados = await foto.dados;
       const { id } = await profileService.uploadMedia(foto.file, { source: 'chat', isPrivate: true });
       await verificacaoService.enviar(id, dados);
-      toast({ title: 'Foto enviada ✅', description: 'A equipe vai analisar e você recebe a resposta nas notificações.' });
+      toast({ title: 'Foto enviada', description: 'A equipe vai analisar e você recebe a resposta nas notificações.' });
       setFoto(null);
       setCodigo(null);
       await carregar();
@@ -86,7 +86,7 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
         <BadgeCheck className="mx-auto mb-1 h-8 w-8 fill-sky-500 text-white" />
         <p className="font-semibold">Perfil verificado</p>
         <p className="text-sm text-muted-foreground">
-          {mulher ? 'Você tem o selo de verificada e acesso grátis para sempre. 💖' : 'Seu perfil tem o selo de verificado: todo mundo vê que ele é real.'}
+          {mulher ? 'Você tem o selo de verificada e acesso grátis para sempre.' : 'Seu perfil tem o selo de verificado: todo mundo vê que ele é real.'}
         </p>
       </div>
     );
@@ -103,7 +103,7 @@ export default function VerificacaoPerfil({ onMudou }: { onMudou?: () => void })
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-pink-400/40 bg-gradient-to-br from-pink-500/15 via-background to-fuchsia-500/10 p-4">
+    <div className="space-y-3 rounded-2xl border border-pink-400/40 bg-card p-4">
       <div>
         <p className="flex items-center gap-2 font-bold">
           <BadgeCheck className="h-5 w-5 fill-sky-500 text-white" />

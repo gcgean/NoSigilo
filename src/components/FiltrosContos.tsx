@@ -63,9 +63,9 @@ export default function FiltrosContos({
     onOrdem(aba);
   };
   const abas = [
-    { id: 'recentes' as const, rotulo: '🕒 Recentes' },
-    { id: 'votados' as const, rotulo: '🔥 Mais curtidos' },
-    { id: 'nao_lidos' as const, rotulo: `🆕 Não lidos${naoLidos > 0 ? ` (${naoLidos})` : ''}` },
+    { id: 'recentes' as const, rotulo: 'Recentes' },
+    { id: 'votados' as const, rotulo: 'Mais curtidos' },
+    { id: 'nao_lidos' as const, rotulo: `Não lidos${naoLidos > 0 ? ` (${naoLidos})` : ''}` },
   ];
 
   return (
@@ -88,10 +88,10 @@ export default function FiltrosContos({
         ))}
       </div>
 
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible" aria-label="Temas">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible" aria-label="Temas">
         {onSoComAudio && (
           <button type="button" className={chip(soComAudio)} aria-pressed={soComAudio} onClick={() => onSoComAudio(!soComAudio)}>
-            🎧 Com áudio
+            Com áudio
           </button>
         )}
         <button type="button" className={chip(categoria === '')} onClick={() => onCategoria('')}>

@@ -115,7 +115,7 @@ export default function Renovar() {
     <div className="min-h-screen bg-background px-4 py-8">
       <div className="mx-auto w-full max-w-md space-y-5">
         <div className="flex justify-center">
-          <img src="/icon-96.png" alt="NoSigilo.net" width={64} height={64} className="rounded-2xl shadow-[0_0_24px_rgba(236,72,153,0.4)]" />
+          <img src="/icon-96.png" alt="NoSigilo.net" width={64} height={64} className="rounded-2xl" />
         </div>
 
         {erro === 'link_invalido' ? (
@@ -139,7 +139,7 @@ export default function Renovar() {
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15">
               <Check className="h-7 w-7 text-emerald-500" />
             </div>
-            <h1 className="text-xl font-bold">Premium renovado! 🎉</h1>
+            <h1 className="text-xl font-bold">Premium renovado!</h1>
             <p className="text-sm text-muted-foreground">Seu acesso vale até <strong className="text-foreground">{dataCurta(renovadoAte)}</strong>.</p>
             <Button asChild className="h-12 w-full rounded-xl bg-gradient-primary text-base font-bold">
               <Link to="/feed">Abrir o NoSigilo</Link>
@@ -200,7 +200,7 @@ export default function Renovar() {
 
             {!!info.tokensRenovar && (
               <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-center text-sm font-medium">
-                🎁 Renovando você ganha <strong>{info.tokensRenovar} tokens</strong>
+                Renovando você ganha <strong>{info.tokensRenovar} tokens</strong>
               </p>
             )}
             <Link

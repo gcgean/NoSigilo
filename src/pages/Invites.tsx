@@ -219,7 +219,7 @@ export default function Invites() {
               </div>
               <div className="h-2.5 rounded-full bg-secondary overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-primary to-purple-500 transition-all duration-500"
+                  className="h-full rounded-full bg-primary transition-all duration-500"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>

@@ -140,7 +140,7 @@ export default function GravadorDeAudio({ partes, onChange, disabled, onBusyChan
   return (
     <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold">🎙️ Grave ou escolha um áudio</p>
+        <p className="text-sm font-semibold">Grave ou escolha um áudio</p>
         <span className="text-[11px] text-muted-foreground">{partes.length}/{AUDIOS_POR_CONTO} partes · até 3 min cada</span>
       </div>
 
@@ -170,7 +170,7 @@ export default function GravadorDeAudio({ partes, onChange, disabled, onBusyChan
       ) : !cheio && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void gravar()} disabled={disabled}
-            className="flex min-h-12 items-center gap-1.5 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50">
+            className="flex min-h-12 items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50">
             <Mic className="h-4 w-4" /> Gravar {partes.length ? `parte ${partes.length + 1}` : 'áudio'}
           </button>
           <button type="button" onClick={() => seletor.current?.click()} disabled={disabled}
@@ -183,7 +183,7 @@ export default function GravadorDeAudio({ partes, onChange, disabled, onBusyChan
 
       <label className={cn('flex items-start gap-2 text-xs', gravando && 'opacity-50')}>
         <input type="checkbox" className="mt-0.5" checked={disfarcar} disabled={gravando || processando || iniciando} onChange={(e) => setDisfarcar(e.target.checked)} />
-        <span><b>🎭 Disfarçar minha voz</b> nas próximas partes. Sem disfarce, quem ouvir escuta a sua voz de verdade.</span>
+        <span><b>Disfarçar minha voz</b> nas próximas partes. Sem disfarce, quem ouvir escuta a sua voz de verdade.</span>
       </label>
       {erro && <p role="alert" className="text-xs font-medium text-destructive">{erro}</p>}
     </div>

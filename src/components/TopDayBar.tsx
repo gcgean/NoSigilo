@@ -76,7 +76,7 @@ export default function TopDayBar() {
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="mb-3 flex min-h-[52px] w-full items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-primary/15 px-3 py-2 text-left shadow-[0_0_18px_rgba(245,158,11,0.18)]"
+        className="mb-3 flex min-h-[52px] w-full items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-card px-3 py-2 text-left"
       >
         <div className="flex shrink-0 -space-x-2.5">
           {previas.map((p) => (
@@ -96,10 +96,10 @@ export default function TopDayBar() {
             <Crown className="h-4 w-4 shrink-0" /> Top do Dia
           </span>
           <span className="block truncate text-xs font-semibold text-foreground/90">
-            🔥 {posts.length} em alta · veja quem
+            {posts.length} em alta · veja quem
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-bold text-white shadow-[0_2px_10px_rgba(236,72,153,0.4)]">
+        <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-bold text-white">
           Ver <ChevronDown className="h-3.5 w-3.5" />
         </span>
       </button>

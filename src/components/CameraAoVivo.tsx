@@ -174,7 +174,7 @@ export default function CameraAoVivo({ open, onClose, onPronto, onSemCamera, uni
           <>
             <div className="mx-auto grid max-w-sm grid-cols-2 gap-1 rounded-full bg-white/10 p-1 text-xs">
               <button type="button" onClick={() => onUnica(true)} className={cn('rounded-full py-2', unica && 'bg-rose-600 font-semibold')}>👁️ Visualização única</button>
-              <button type="button" onClick={() => onUnica(false)} className={cn('rounded-full py-2', !unica && 'bg-rose-600 font-semibold')}>🌍 Para todos verem</button>
+              <button type="button" onClick={() => onUnica(false)} className={cn('rounded-full py-2', !unica && 'bg-rose-600 font-semibold')}>Para todos verem</button>
             </div>
             {onLegenda && (
               <input value={legenda ?? ''} onChange={(e) => onLegenda(e.target.value)} maxLength={200}
@@ -199,7 +199,7 @@ export default function CameraAoVivo({ open, onClose, onPronto, onSemCamera, uni
           <>
             {!gravando && (
               <div className="mx-auto grid w-48 grid-cols-2 gap-1 rounded-full bg-white/10 p-1 text-xs">
-                <button type="button" onClick={() => setModo('foto')} className={cn('rounded-full py-1.5', modo === 'foto' && 'bg-white font-semibold text-black')}>📸 Foto</button>
+                <button type="button" onClick={() => setModo('foto')} className={cn('rounded-full py-1.5', modo === 'foto' && 'bg-white font-semibold text-black')}>Foto</button>
                 <button type="button" onClick={() => setModo('video')} className={cn('rounded-full py-1.5', modo === 'video' && 'bg-white font-semibold text-black')}>🎥 Vídeo</button>
               </div>
             )}

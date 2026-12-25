@@ -38,7 +38,7 @@ export default function DisponivelHoje() {
     try {
       const r = await usosTokensService.ficarDisponivel();
       setMeuAte(r.disponivelAte);
-      toast({ title: '🔥 Você está disponível hoje!', description: `Seu perfil fica em destaque até ${hora(r.disponivelAte)}.` });
+      toast({ title: 'Você está disponível hoje!', description: `Seu perfil fica em destaque até ${hora(r.disponivelAte)}.` });
     } catch (e: any) {
       if (e?.response?.status === 402) setSemTokens(true);
       else toast({ title: 'Não foi possível ativar', description: 'Tente de novo.', variant: 'destructive' });
@@ -56,7 +56,7 @@ export default function DisponivelHoje() {
     <div className="rounded-2xl border border-orange-500/30 bg-gradient-to-br from-orange-500/10 via-rose-500/5 to-transparent p-4 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="text-lg font-bold">🔥 Disponíveis hoje</p>
+          <p className="text-lg font-bold">Disponíveis hoje</p>
           <p className="text-sm text-muted-foreground">
             {meuAte
               ? `Você está disponível até ${hora(meuAte)}, no topo do Match.`
@@ -66,7 +66,7 @@ export default function DisponivelHoje() {
         {meuAte ? (
           <Button type="button" variant="outline" size="sm" disabled={ocupado} onClick={() => void encerrar()}>Encerrar</Button>
         ) : (
-          <Button type="button" disabled={ocupado} onClick={() => void ativar()} className="shrink-0 bg-gradient-to-r from-orange-500 to-rose-500 text-white hover:opacity-90">
+          <Button type="button" disabled={ocupado} onClick={() => void ativar()} variant="outline" className="shrink-0">
             {ocupado ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
             Ficar disponível hoje · {custo} tokens
           </Button>

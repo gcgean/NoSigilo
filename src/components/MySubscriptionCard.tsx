@@ -139,7 +139,7 @@ export default function MySubscriptionCard() {
             </div>
           </div>
           <Button
-            className="w-full gap-2 bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 font-bold"
+            className="w-full gap-2 bg-primary hover:opacity-90 font-bold"
             onClick={() => navigate('/subscriptions')}
           >
             Ver planos <ArrowRight className="w-4 h-4" />

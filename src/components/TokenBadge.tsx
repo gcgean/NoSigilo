@@ -57,7 +57,7 @@ export default function TokenBadge({ className, semLink = false }: { className?:
         setCelebrate(true);
         window.setTimeout(() => setCelebrate(false), 1700);
         toast({
-          title: '🎉 +1 dia grátis desbloqueado!',
+          title: '+1 dia grátis desbloqueado!',
           description: 'Você acumulou 100 tokens e ganhou 1 dia de acesso. Continue interagindo para ganhar mais!',
         });
       }

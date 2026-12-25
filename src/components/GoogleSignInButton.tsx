@@ -56,7 +56,7 @@ export default function GoogleSignInButton({
       type="button"
       onClick={handleClick}
       className={destaque
-        ? `flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-base font-bold text-zinc-900 shadow-[0_0_24px_rgba(255,255,255,0.25)] ring-2 ring-primary/70 transition-all hover:bg-zinc-100 active:scale-[0.98] ${className}`
+        ? `flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-base font-bold text-zinc-900 ring-2 ring-primary/70 transition-all hover:bg-zinc-100 active:scale-[0.98] ${className}`
         : `flex w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-3 text-sm font-medium transition-all hover:bg-secondary/60 hover:border-primary/30 active:scale-[0.98] ${className}`}
     >
       {/* Google G logo */}

@@ -120,7 +120,6 @@ export default function PhotoGateOverlay({ pathname }: { pathname: string }) {
             </button>
 
             {/* Top gradient strip */}
-            <div className="h-1.5 w-full bg-gradient-to-r from-primary via-violet-500 to-rose-500" />
 
             <div className="p-6 sm:p-8 space-y-6">
               {/* Icon + headline */}
@@ -166,7 +165,7 @@ export default function PhotoGateOverlay({ pathname }: { pathname: string }) {
                     />
                   )}
                   <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                    Foto enviada com sucesso! 🎉
+                    Foto enviada com sucesso!
                   </p>
                   <p className="text-sm text-muted-foreground">
                     Você agora é visível na plataforma.
@@ -237,7 +236,7 @@ export default function PhotoGateOverlay({ pathname }: { pathname: string }) {
               <div className="flex flex-col gap-2 pt-1">
                 {uploadProgress !== 'done' && (
                   <Button
-                    className="w-full bg-gradient-to-r from-primary to-violet-500 text-base font-semibold py-5"
+                    className="w-full bg-primary text-base font-semibold py-5"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploading}
                   >

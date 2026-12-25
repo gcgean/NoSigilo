@@ -68,7 +68,7 @@ function BlurredAvatarStack({ count, avatars, premium }: {
             ) : (
               <>
                 {/* Background gradient to suggest a real photo */}
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/50 via-pink-400/40 to-rose-500/50" />
+                <div className="absolute inset-0 bg-primary/40" />
                 {/* Blur overlay */}
                 <div className="absolute inset-0 backdrop-blur-sm bg-black/10" />
                 {/* Lock icon */}
@@ -123,7 +123,7 @@ export default function SocialPulseCard({ enabled }: SocialPulseCardProps) {
   const hasVisitors = pulse.visitorsToday > 0;
 
   return (
-    <Card className="overflow-hidden glass border-primary/15 bg-gradient-to-r from-primary/8 via-background to-pink-500/6">
+    <Card className="overflow-hidden glass border-primary/15 bg-card">
       <div className="p-3.5 space-y-3">
         {/* Header */}
         <div className="flex items-center gap-2">
@@ -233,7 +233,7 @@ export default function SocialPulseCard({ enabled }: SocialPulseCardProps) {
             className="flex items-center justify-between rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2 hover:bg-amber-500/12 transition-colors"
           >
             <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-              ✨ Assine o Premium e veja quem te curtiu e visitou
+              Assine o Premium e veja quem te curtiu e visitou
             </p>
             <span className="text-xs font-bold text-amber-600 dark:text-amber-400 shrink-0 ml-2">Ver planos →</span>
           </Link>

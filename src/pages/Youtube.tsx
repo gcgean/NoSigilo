@@ -32,7 +32,7 @@ export default function Youtube() {
         </p>
         <ul className="space-y-1.5 text-sm text-white/85">
           <li>🔒 Você entra com apelido. Ninguém sabe que é você.</li>
-          <li>💬 Converse com casais experientes antes de dar qualquer passo.</li>
+          <li>Converse com casais experientes antes de dar qualquer passo.</li>
           <li>🔥 A Casa: festa liberal online, sexta e sábado às 22h.</li>
         </ul>
         <p className="pt-1 text-sm font-semibold">Quem vai entrar?</p>
@@ -42,7 +42,7 @@ export default function Youtube() {
               key={p.perfil}
               to={`/register?profile=${encodeURIComponent(p.perfil)}`}
               onClick={() => marcarPassoCadastro(p.evento)}
-              className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-600 to-fuchsia-600 text-lg font-bold active:scale-[0.98]"
+              className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-primary text-lg font-bold active:scale-[0.98]"
             >
               <span aria-hidden="true">{p.emoji}</span> {p.rotulo}
             </Link>

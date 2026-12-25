@@ -122,7 +122,7 @@ export default function PrimeirosPassos() {
     <div className="fixed inset-0 z-[10000] flex flex-col overflow-y-auto bg-background" role="dialog" aria-modal="true" aria-label="Primeiros passos"
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col p-5">
-        <h1 className="text-center text-xl font-bold">Sua conta está criada 🎉</h1>
+        <h1 className="text-center text-xl font-bold">Sua conta está criada</h1>
         <p className="mt-1 text-center text-sm text-muted-foreground">Falta pouco para mostrar gente certa para você.</p>
 
         <div className="mt-5 grid grid-cols-3 gap-2" role="tablist">

@@ -136,7 +136,7 @@ export default function StoriesBar() {
     try {
       const media = await profileService.uploadMedia(file, { isPrivate: false, source: 'post' });
       await storiesService.create(String(media.id));
-      toast({ title: '✨ Story publicado!', description: 'Expira em 24 horas.' });
+      toast({ title: 'Story publicado!', description: 'Expira em 24 horas.' });
       await load();
     } catch (err) {
       const aviso = err instanceof Error && err.message === FOTO_NAO_ABRE ? FOTO_NAO_ABRE : undefined;

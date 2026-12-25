@@ -85,7 +85,7 @@ export default function InviteModal({ open, onClose }: Props) {
         : null;
       if (url) await navigator.clipboard.writeText(url);
       toast({
-        title: '✅ Link criado e copiado!',
+        title: 'Link criado e copiado!',
         description: 'Compartilhe com quem você quer indicar.',
       });
       await load();
@@ -104,7 +104,7 @@ export default function InviteModal({ open, onClose }: Props) {
     const url = getInviteUrl(invite.token);
     await navigator.clipboard.writeText(url);
     setCopiedId(invite.id);
-    toast({ title: '✅ Link copiado!', description: 'Cole no WhatsApp, Instagram ou onde preferir.' });
+    toast({ title: 'Link copiado!', description: 'Cole no WhatsApp, Instagram ou onde preferir.' });
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -129,7 +129,6 @@ export default function InviteModal({ open, onClose }: Props) {
       {/* Modal */}
       <div className="relative z-10 w-full sm:max-w-md max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-background shadow-2xl overflow-hidden">
         {/* Gradient strip */}
-        <div className="h-1 w-full shrink-0 bg-gradient-to-r from-emerald-400 via-teal-500 to-primary" />
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 shrink-0 border-b border-border/50">
@@ -159,12 +158,12 @@ export default function InviteModal({ open, onClose }: Props) {
           {!isLoading && (
             <>
               {/* Reward callout */}
-              <div className="rounded-2xl bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-400/30 p-4 space-y-3">
+              <div className="rounded-2xl bg-card border border-emerald-400/30 p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <Award className="w-5 h-5 text-emerald-500 shrink-0" />
                   <p className="font-semibold text-sm">
                     {allReached
-                      ? '🎉 Você conquistou todas as recompensas!'
+                      ? 'Você conquistou todas as recompensas!'
                       : `Indique ${targetCount} amigos → ganhe ${nextTier?.days ?? 30} dias de Premium grátis`}
                   </p>
                 </div>
@@ -181,7 +180,7 @@ export default function InviteModal({ open, onClose }: Props) {
                     </div>
                     <div className="h-2 rounded-full bg-secondary overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 transition-all duration-500"
+                        className="h-full rounded-full bg-emerald-600 transition-all duration-500"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
@@ -228,7 +227,7 @@ export default function InviteModal({ open, onClose }: Props) {
 
               {/* Create invite button */}
               <Button
-                className="w-full py-5 text-base font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:opacity-90 gap-2"
+                className="w-full py-5 text-base font-bold bg-emerald-600 hover:opacity-90 gap-2"
                 onClick={() => void handleCreate()}
                 disabled={isCreating}
               >

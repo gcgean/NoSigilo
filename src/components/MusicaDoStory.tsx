@@ -144,7 +144,7 @@ export function EscolherMusica({ atual, onFechar, onEscolher }: { atual: MusicaE
       <div className="flex max-h-[85vh] w-full max-w-md flex-col rounded-t-2xl bg-background sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
-            <p className="font-semibold">🎵 Música da Casa</p>
+            <p className="font-semibold">Música da Casa</p>
             <p className="text-xs text-muted-foreground">Toca um trecho de {trecho}s no seu story</p>
           </div>
           <button type="button" onClick={() => { parar(); onFechar(); }} aria-label="Fechar"><X className="h-5 w-5" /></button>
@@ -192,7 +192,7 @@ export function EscolherMusica({ atual, onFechar, onEscolher }: { atual: MusicaE
             <button
               type="button"
               onClick={() => { parar(); onEscolher({ id: faixa.id, titulo: faixa.titulo, url: faixa.url, inicio, duracao: trecho }); }}
-              className="w-full rounded-xl bg-gradient-to-r from-primary to-violet-600 py-2.5 text-sm font-semibold text-white"
+              className="w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-white"
             >
               Usar esta música
             </button>

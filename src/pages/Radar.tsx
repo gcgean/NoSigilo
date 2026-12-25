@@ -386,11 +386,11 @@ export default function Radar() {
       {incoming.length > 0 && (
         <Card className="glass overflow-hidden border-primary/30">
           <CardHeader className="p-4 pb-2">
-            <CardTitle className="text-lg">🔥 Perto de você agora</CardTitle>
+            <CardTitle className="text-lg">Perto de você agora</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 p-4 pt-0">
             {incoming.slice(0, todosRecebidos ? undefined : 1).map((item) => (
-                  <div key={item.id} className="rounded-xl border border-border/50 bg-secondary/40 p-3.5 sm:p-4">
+                  <div key={item.id} className="border-t border-border/60 pt-4 first:border-t-0 first:pt-0">
                     <div className="mb-3 flex items-start gap-3">
                       <div className="h-12 w-12 overflow-hidden rounded-full bg-secondary">
                         {item.sender.avatar ? (
@@ -690,7 +690,7 @@ export default function Radar() {
           {!isLoading && heatmap.totalActive > 0 && (
             <Card className="glass overflow-hidden border-primary/20">
               <CardHeader className="p-4 pb-3">
-                <CardTitle className="text-lg">📍 {heatmap.totalActive} {heatmap.totalActive === 1 ? 'radar ativo' : 'radares ativos'} na sua região</CardTitle>
+                <CardTitle className="text-lg">{heatmap.totalActive} {heatmap.totalActive === 1 ? 'radar ativo' : 'radares ativos'} na sua região</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
                 {heatmap.zones.filter((zone) => zone.count > 0).map((zone) => (

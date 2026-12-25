@@ -47,8 +47,8 @@ function textoPronto(p: PerfilNovoNaRegiao, cidade: string | null) {
   const mesmaCidade = cidade && p.city && cidade.trim().toLowerCase() === p.city.trim().toLowerCase();
   const plural = g.startsWith('Casal');
   const ponte = mesmaCidade
-    ? `Vi que ${plural ? 'vocês também são' : 'você também é'} de ${p.city} 😊`
-    : `Vi que ${plural ? 'vocês estão' : 'você está'} aqui pertinho 😊`;
+    ? `Vi que ${plural ? 'vocês também são' : 'você também é'} de ${p.city}`
+    : `Vi que ${plural ? 'vocês estão' : 'você está'} aqui pertinho`;
   return `${saudacao} ao NoSigilo! ${ponte}`;
 }
 
@@ -129,8 +129,8 @@ export default function NovosNaRegiao({ viewerId, premiumAccess, onEnviada }: Pr
       const r = await matchService.like(p.id);
       marcar(p.id, { curtido: true });
       toast(r?.mutual
-        ? { title: '💞 É um match!', description: `Você e ${p.name} se curtiram.` }
-        : { title: '💜 Curtida enviada!', description: `${p.name} foi avisado(a).` });
+        ? { title: 'É um match!', description: `Você e ${p.name} se curtiram.` }
+        : { title: 'Curtida enviada!', description: `${p.name} foi avisado(a).` });
     } catch {
       toast({ title: 'Não foi possível curtir', description: 'Tente novamente.', variant: 'destructive' });
     } finally {
@@ -185,7 +185,7 @@ export default function NovosNaRegiao({ viewerId, premiumAccess, onEnviada }: Pr
                     disabled={p.boasVindasEnviada || recusado || enviandoPara === p.id}
                     onClick={() => void darBoasVindas(p)}
                   >
-                    {p.boasVindasEnviada ? 'Enviado ✓' : recusado ? 'Não aceita' : enviandoPara === p.id ? 'Enviando...' : '👋 Boas-vindas'}
+                    {p.boasVindasEnviada ? 'Enviado ✓' : recusado ? 'Não aceita' : enviandoPara === p.id ? 'Enviando...' : 'Boas-vindas'}
                   </Button>
                   <Button
                     size="sm"

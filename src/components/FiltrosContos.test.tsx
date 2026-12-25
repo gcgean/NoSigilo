@@ -13,18 +13,18 @@ describe('filtros dos contos', () => {
   it('três abas no topo: recentes, mais curtidos e não lidos', () => {
     const onOrdem = vi.fn(); const onLeitura = vi.fn();
     render(<FiltrosContos {...base} ordem="recentes" leitura="todos" onOrdem={onOrdem} onLeitura={onLeitura} />);
-    expect(screen.getByRole('tab', { name: '🕒 Recentes' }).getAttribute('aria-selected')).toBe('true');
-    fireEvent.click(screen.getByRole('tab', { name: '🔥 Mais curtidos' }));
+    expect(screen.getByRole('tab', { name: 'Recentes' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Mais curtidos' }));
     expect(onOrdem).toHaveBeenLastCalledWith('votados');
     expect(onLeitura).toHaveBeenLastCalledWith('todos');
-    fireEvent.click(screen.getByRole('tab', { name: '🆕 Não lidos (2)' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Não lidos (2)' }));
     expect(onLeitura).toHaveBeenLastCalledWith('nao_lidos');
   });
 
   it('"Não lidos" fica marcada quando é o filtro ativo', () => {
     render(<FiltrosContos {...base} ordem="recentes" leitura="nao_lidos" onOrdem={vi.fn()} onLeitura={vi.fn()} />);
-    expect(screen.getByRole('tab', { name: '🆕 Não lidos (2)' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: '🕒 Recentes' }).getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('tab', { name: 'Não lidos (2)' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Recentes' }).getAttribute('aria-selected')).toBe('false');
   });
 
   it('tempo de leitura: 200 palavras por minuto, mínimo 1', () => {

@@ -47,7 +47,6 @@ export default function WeekendAdventureModal() {
     <div role="dialog" aria-modal="true" aria-label="Como foi o seu fim de semana?" className="fixed inset-0 z-[9997] flex items-center justify-center p-4 bg-black/80" style={{ WebkitOverflowScrolling: 'auto' }}>
       <div className="w-full max-w-sm rounded-3xl border border-primary/20 bg-background shadow-2xl animate-fade-in">
         {/* Top gradient strip */}
-        <div className="h-1.5 w-full rounded-t-3xl bg-gradient-to-r from-rose-500 via-primary to-violet-500" />
 
         <div className="p-6 pb-7 space-y-5 text-center">
           {/* Emoji */}
@@ -60,7 +59,7 @@ export default function WeekendAdventureModal() {
           {/* Copy */}
           <div className="space-y-2">
             <h2 className="text-xl font-bold leading-tight">
-              Como foi o seu fim de semana? 😈
+              Como foi o seu fim de semana?
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Rolou algo quente? Conta pra galera nos contos —{' '}
@@ -72,10 +71,10 @@ export default function WeekendAdventureModal() {
           {/* Buttons */}
           <div className="space-y-3 pt-1">
             <Button
-              className="w-full bg-gradient-to-r from-rose-500 via-primary to-violet-500 text-base font-semibold py-5 hover:opacity-90"
+              className="w-full bg-primary text-base font-semibold py-5 hover:opacity-90"
               onClick={handleShare}
             >
-              🔥 Quero contar como foi
+              Quero contar como foi
             </Button>
             <button
               type="button"

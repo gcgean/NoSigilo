@@ -85,7 +85,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
         <DialogContent overlayClassName="z-[80]" className="z-[80] max-h-[calc(100dvh-1.5rem)] max-w-md w-[calc(100%-1.5rem)] overflow-y-auto overscroll-contain p-0 rounded-2xl border-0 sm:w-full">
           <DialogTitle className="sr-only">NoSigilo Premium</DialogTitle>
           {/* Header gradient */}
-          <div className="relative bg-gradient-to-br from-primary/90 via-primary to-purple-600 px-6 pt-8 pb-10 text-white">
+          <div className="relative bg-primary px-6 pt-8 pb-10 text-white">
             <button
               onClick={() => { registrarFunil('bloqueio_fechou', contexto ?? null); onClose(); }}
               className="absolute top-3 right-3 rounded-full bg-white/20 p-1.5 text-white/80 hover:bg-white/30 transition-colors"
@@ -99,7 +99,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
             <h2 className="text-2xl font-bold mb-1">
               {contexto === 'chat' ? 'A conversa é para assinantes'
                 : contexto === 'stories' ? 'Veja os stories de quem está perto'
-                : contexto === 'videos' ? 'Você assistiu seus 5 vídeos grátis 🔥'
+                : contexto === 'videos' ? 'Você assistiu seus 5 vídeos grátis'
                 : 'Libere tudo no NoSigilo'}
             </h2>
             <p className="text-white/80 text-sm">
@@ -111,7 +111,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
             </p>
             {contexto === 'chat' && (
               <p className="mt-3 rounded-xl bg-white/15 px-3 py-2 text-sm text-white">
-                ✅ <strong>Continua grátis:</strong> ver o feed, curtir no Match, comentar e publicar.
+                <strong>Continua grátis:</strong> ver o feed, curtir no Match, comentar e publicar.
                 A assinatura libera o chat.
               </p>
             )}
@@ -122,7 +122,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
 
             {/* ── Option A: Subscribe (DESTAQUE) ── */}
             <div className="relative rounded-2xl border-2 border-primary bg-card shadow-lg p-4 space-y-3">
-              <div className="absolute -top-3 left-4 flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-primary px-3 py-0.5 text-xs font-bold text-white shadow">
+              <div className="absolute -top-3 left-4 flex items-center gap-1 rounded-full bg-primary px-3 py-0.5 text-xs font-bold text-white shadow">
                 <Zap className="w-3 h-3" />
                 Acesso imediato
               </div>
@@ -149,7 +149,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
               </ul>
 
               <Button
-                className="w-full py-5 gap-2 text-base font-bold bg-gradient-to-r from-rose-500 via-primary to-violet-500 hover:opacity-90 shadow-glow"
+                className="w-full py-5 gap-2 text-base font-bold bg-primary hover:opacity-90 shadow-glow"
                 onClick={handleGoPlans}
               >
                 <Crown className="w-5 h-5" />
@@ -186,7 +186,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
                   </div>
                   <div className="h-2 rounded-full bg-secondary overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                      className="h-full rounded-full bg-emerald-600 transition-all duration-500"
                       style={{ width: `${pct}%` }}
                     />
                   </div>

@@ -72,7 +72,7 @@ export default function FriendsPage() {
     setRespondingId(requestId);
     try {
       await friendsService.respondToRequest(requestId, accept);
-      toast({ title: accept ? '🤝 Amizade aceita!' : 'Solicitação recusada' });
+      toast({ title: accept ? 'Amizade aceita!' : 'Solicitação recusada' });
       await load();
     } catch {
       toast({ title: 'Erro ao responder', variant: 'destructive' });
@@ -194,12 +194,12 @@ export default function FriendsPage() {
           )}
           {isAvailableMonth && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-violet-500/90 px-2 text-[10px] font-semibold text-white">
-              📅 Este mês
+              Este mês
             </Badge>
           )}
           {isOnlineOnly && (
             <Badge className="h-5 w-fit gap-0.5 rounded-full bg-sky-500/90 px-2 text-[10px] font-semibold text-white">
-              💬 Online
+              Online
             </Badge>
           )}
         </div>
@@ -346,10 +346,10 @@ export default function FriendsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Qualquer status</SelectItem>
-                  <SelectItem value="now">⚡ Disponível hoje</SelectItem>
-                  <SelectItem value="week">⚡ Esta semana</SelectItem>
-                  <SelectItem value="month">📅 Este mês</SelectItem>
-                  <SelectItem value="online_only">💬 Só online</SelectItem>
+                  <SelectItem value="now">Disponível hoje</SelectItem>
+                  <SelectItem value="week">Esta semana</SelectItem>
+                  <SelectItem value="month">Este mês</SelectItem>
+                  <SelectItem value="online_only">Só online</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -435,7 +435,7 @@ export default function FriendsPage() {
                 {incoming.map(req => (
                   <div
                     key={req.id}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
+                    className="flex items-center gap-3 border-b border-border/60 py-3 sm:rounded-xl sm:border sm:bg-card sm:p-3"
                   >
                     <NavLink to={getUserProfileHref(req.fromUser.id, undefined, '/friends')}>
                       <img
@@ -489,7 +489,7 @@ export default function FriendsPage() {
                 {outgoing.map(req => (
                   <div
                     key={req.id}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card p-3"
+                    className="flex items-center gap-3 border-b border-border/60 py-3 sm:rounded-xl sm:border sm:bg-card sm:p-3"
                   >
                     <NavLink to={getUserProfileHref(req.toUser.id, undefined, '/friends')}>
                       <img

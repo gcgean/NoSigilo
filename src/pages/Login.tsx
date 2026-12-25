@@ -66,7 +66,7 @@ export default function Login() {
     if (wb === 'ok' || wb === 'expired' || wb === 'invalid') {
       setWinbackStatus(wb);
       if (wb === 'ok') {
-        toast({ title: '🎁 30 dias grátis ativados!', description: 'Entre na sua conta para aproveitar o acesso premium completo.' });
+        toast({ title: '30 dias grátis ativados!', description: 'Entre na sua conta para aproveitar o acesso premium completo.' });
       } else {
         toast({
           title: wb === 'expired' ? 'Link expirado' : 'Link inválido',
@@ -218,7 +218,7 @@ export default function Login() {
 
           {winbackStatus === 'ok' && (
             <div className="mb-6 rounded-2xl border-2 border-emerald-400/50 bg-emerald-50 p-4 text-center dark:bg-emerald-950/30">
-              <p className="text-2xl font-extrabold text-emerald-600">🎁 30 dias grátis ativados!</p>
+              <p className="text-2xl font-extrabold text-emerald-600">30 dias grátis ativados!</p>
               <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
                 Entre na sua conta e aproveite o acesso premium completo. Depois, só <strong>R$ 9,90/mês</strong> — cancele quando quiser.
               </p>
@@ -456,15 +456,10 @@ export default function Login() {
 
       {/* Right Side - Visual */}
       <div className="hidden md:flex flex-1 bg-gradient-hero relative overflow-hidden">
-        <div className="absolute inset-0">
-          <div className="absolute top-1/3 left-1/4 w-96 h-96 bg-primary/30 rounded-full blur-3xl animate-float" />
-          <div className="absolute bottom-1/4 right-1/3 w-72 h-72 bg-rose/20 rounded-full blur-3xl animate-float" style={{ animationDelay: '-3s' }} />
-        </div>
-        
         <div className="relative z-10 flex flex-col items-center justify-center p-12 text-center">
           <BrandLogo size="xl" className="mb-8 flex-col gap-5" textClassName="text-4xl" />
           <p className="text-xl text-muted-foreground max-w-md">
-            Encontre conexões reais com pessoas que compartilham seus interesses.
+            Casais e solteiros liberais perto de você.
           </p>
         </div>
       </div>

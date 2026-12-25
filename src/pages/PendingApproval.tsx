@@ -178,7 +178,7 @@ export default function PendingApproval() {
         </div>
 
         <div className="flex flex-1 items-center justify-center rounded-b-[32px] border border-t-0 border-white/10 bg-black/35 p-6 lg:rounded-r-[32px] lg:rounded-bl-none lg:border-l-0 lg:border-t lg:p-10">
-          <div className="relative w-full max-w-xl overflow-hidden rounded-[32px] border border-primary/20 bg-white/5 p-6 shadow-[0_0_60px_rgba(236,72,153,0.16)]">
+          <div className="relative w-full max-w-xl overflow-hidden rounded-[32px] border border-primary/20 bg-white/5 p-6">
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(236,72,153,0.18),transparent_60%)]" />
             <div className="relative space-y-6">
               <div className="flex justify-center">

@@ -119,7 +119,7 @@ export default function Welcome() {
             <Sparkles className="h-3.5 w-3.5" /> Pagamento confirmado
           </span>
           <h1 className="text-2xl font-bold text-foreground sm:text-3xl">
-            Obrigado{firstName ? `, ${firstName}` : ''}! 🎉
+            Obrigado{firstName ? `, ${firstName}` : ''}!
           </h1>
           <p className="text-base text-muted-foreground">
             Seu acesso Premium está ativo. Bem-vindo(a) à{' '}

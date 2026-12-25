@@ -108,7 +108,7 @@ export function ActivityTrackerProvider({ children }: { children: React.ReactNod
             });
           } else {
             toast({
-              title: `✅ Presença de hoje registrada!`,
+              title: `Presença de hoje registrada!`,
               description: `Sequência: ${flame} ${data.streak} ${data.streak === 1 ? 'dia' : 'dias seguidos'}`,
             });
           }

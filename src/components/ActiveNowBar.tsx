@@ -63,7 +63,7 @@ export default function ActiveNowBar({ maxDistanceKm, cityOnly }: { maxDistanceK
             <div className="relative">
               <div className={cn(
                 'h-16 w-16 rounded-full p-[2px]',
-                p.isOnline ? 'bg-gradient-to-tr from-emerald-400 to-teal-500' : 'bg-muted',
+                p.isOnline ? 'bg-emerald-600' : 'bg-muted',
               )}>
                 <div className="h-full w-full rounded-full bg-background p-[2px]">
                   {p.avatar ? (

@@ -64,7 +64,7 @@ export default function EventPromoCard({ userId }: { userId: string }) {
   const spotsLeft = event.maxAttendees - event.attendees;
 
   return (
-    <div className="mb-4 rounded-xl border border-primary/20 bg-gradient-to-r from-primary/8 via-rose-500/6 to-orange-400/6 p-4">
+    <div className="mb-4 rounded-xl border border-primary/20 bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-1">
