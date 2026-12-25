@@ -66,7 +66,7 @@ import { saveLastAuthRoute } from '@/utils/sessionNavigation';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { syncPushSubscription } from '@/utils/pushNotifications';
-import PwaInstallTutorial, { emNavegadorDeApp } from '@/components/PwaInstallTutorial';
+import PwaInstallTutorial from '@/components/PwaInstallTutorial';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { useLocalizacaoAutomatica } from '@/utils/useLocalizacaoAutomatica';
 
@@ -108,7 +108,6 @@ const extraNavItems = [
 ];
 
 const PWA_INSTALL_DISMISS_KEY = 'nosigilo:pwa-install-dismissed-date';
-const INTERESTS_NUDGE_DISMISS_KEY = 'nosigilo:interests-nudge-dismissed-date';
 
 function parseValidDate(value?: string | null) {
   const time = value ? new Date(value).getTime() : NaN;
@@ -368,12 +367,7 @@ export default function Layout() {
     return /iPad|iPhone|iPod/.test(ua) || iPadOS;
   });
   const [appInstalado] = useState(() => ehAppInstalado());
-  const [noNavegadorDoInstagram] = useState(() => emNavegadorDeApp());
   const [visitasHoje] = useState(() => registrarVisitaDoDia());
-  const [interestsNudgeDismissed, setInterestsNudgeDismissed] = useState(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    return localStorage.getItem(INTERESTS_NUDGE_DISMISS_KEY) === today;
-  });
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
   // Quem está pagando não é interrompido por nenhuma janela (regra do dono, 24/12/2026).
   const pagando = telaDePagamento(location.pathname) || showSubscribeModal;
@@ -725,8 +719,9 @@ export default function Layout() {
       setShowPwaInstallPrompt(false);
       return;
     }
-    const today = new Date().toISOString().slice(0, 10);
-    if (localStorage.getItem(PWA_INSTALL_DISMISS_KEY) === today) {
+    // "Agora não" vale por uma semana (antes o aviso voltava todo dia).
+    const dispensadoEm = Date.parse(localStorage.getItem(PWA_INSTALL_DISMISS_KEY) ?? '');
+    if (Date.now() - dispensadoEm < 7 * 24 * 60 * 60 * 1000) {
       setShowPwaInstallPrompt(false);
       return;
     }
@@ -767,24 +762,12 @@ export default function Layout() {
     setPromoterBannerDismissed(true);
   };
 
-  const dismissInterestsNudge = () => {
-    localStorage.setItem(INTERESTS_NUDGE_DISMISS_KEY, new Date().toISOString().slice(0, 10));
-    setInterestsNudgeDismissed(true);
-  };
-
   // Usa pelo navegador há mais de uma semana: o item do menu fica destacado.
   // trialStartedAt é gravado no cadastro — serve como idade da conta.
   const noNavegadorHaSemanas =
     !appInstalado &&
     !!user?.trialStartedAt &&
     Date.now() - new Date(user.trialStartedAt).getTime() > 7 * 24 * 60 * 60 * 1000;
-
-  const hasEmptyInterests =
-    !interestsNudgeDismissed &&
-    !!user &&
-    !user.lookingFor?.length &&
-    !user.fetiches?.length &&
-    !user.intentions?.length;
 
   const handlePwaInstall = async () => {
     if (deferredInstallPrompt) {
@@ -1262,60 +1245,19 @@ export default function Layout() {
                 <Button size="sm" className="mt-3" onClick={() => { logout(); navigate('/login'); }}>Sair e configurar</Button>
               </div>
             )}
-            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={!isMobileChatRoute && !isMobileReelsRoute && !isCasaRoute && !isPlanosRoute && showPwaInstallPrompt}>
-              <div className="mb-4">
-                <div className="rounded-2xl border border-primary/25 bg-primary/10 p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-semibold text-primary">Instale o app e ganhe 20 tokens 🎁</p>
-                      <p className="text-sm text-muted-foreground">
-                        {noNavegadorDoInstagram
-                          ? `Você está no navegador do Instagram. Abra no ${ehIos ? 'Safari' : 'Chrome'} para instalar: recebe aviso de mensagem na hora e ganha 20 tokens.`
-                          : ehIos
-                          ? 'Abre direto da tela de início, carrega mais rápido e você ganha 20 tokens na primeira vez que entrar pelo app.'
-                          : 'Receba aviso de mensagem nova na hora, abra mais rápido e ganhe 20 tokens na primeira vez que entrar pelo app.'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={dismissPwaInstallPrompt}>
-                        Agora não
-                      </Button>
-                      <Button type="button" size="sm" className="bg-gradient-primary hover:opacity-90" onClick={() => setShowPwaInstallTutorial(true)}>
-                        Ver como instalar
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+            {/* Uma linha só, e só no Feed: em toda tela ele empurrava o conteúdo para baixo (25/12/2026). */}
+            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={location.pathname === '/feed' && showPwaInstallPrompt}>
+              <div className="mb-3 flex items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 py-0.5 pl-3">
+                <button type="button" onClick={() => setShowPwaInstallTutorial(true)} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left text-sm font-semibold">
+                  <span className="min-w-0 truncate">🎁 Instale o app: +20 tokens</span>
+                  <span className="shrink-0 rounded-full bg-gradient-primary px-3 py-1.5 text-xs font-bold text-white">Instalar</span>
+                </button>
+                <button type="button" aria-label="Agora não" onClick={dismissPwaInstallPrompt} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
+                  <X className="h-4 w-4" />
+                </button>
               </div>
             </BannerSlot>
 
-            <BannerSlot id="interests-nudge" priority={25} eligible={!isMobileChatRoute && !isMobileReelsRoute && !isCasaRoute && !isPlanosRoute && hasEmptyInterests}>
-              <div className="mb-4">
-                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-amber-500">✨ Complete seu perfil</p>
-                      <p className="text-sm text-muted-foreground">
-                        Preencha seus interesses e fetiches para aparecer nos resultados certos e encontrar perfis compatíveis.
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={dismissInterestsNudge}>
-                        Agora não
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="bg-amber-500 text-white hover:bg-amber-600"
-                        onClick={() => { navigate('/settings?tab=interesses'); dismissInterestsNudge(); }}
-                      >
-                        Preencher interesses
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </BannerSlot>
             {/* Mulher sem verificação: convite em destaque (vence a fila). */}
             <BannerSlot
               id="verificacao-mulher"

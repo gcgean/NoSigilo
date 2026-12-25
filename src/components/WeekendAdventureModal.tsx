@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { encontrosPendentes } from '@/utils/disponibilidade';
+import { abrirJanelaDoDia } from '@/utils/janelaDoDia';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 
@@ -10,8 +12,9 @@ function shouldShow(user: any): boolean {
   const now = new Date();
   // Domingo, das 7h até as 23h (fim de semana ainda fresco na cabeça).
   if (now.getDay() !== 0 || now.getHours() < 7 || now.getHours() >= 23) return false;
+  if (encontrosPendentes(user.availabilityStatus, now)) return false; // os Encontros vêm antes, uma vez
   try {
-    return localStorage.getItem(STORAGE_KEY) !== now.toDateString();
+    return localStorage.getItem(STORAGE_KEY) !== now.toDateString() && abrirJanelaDoDia('fim-de-semana');
   } catch {
     return false;
   }
@@ -41,7 +44,7 @@ export default function WeekendAdventureModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[9997] flex items-center justify-center p-4 bg-black/80" style={{ WebkitOverflowScrolling: 'auto' }}>
+    <div role="dialog" aria-modal="true" aria-label="Como foi o seu fim de semana?" className="fixed inset-0 z-[9997] flex items-center justify-center p-4 bg-black/80" style={{ WebkitOverflowScrolling: 'auto' }}>
       <div className="w-full max-w-sm rounded-3xl border border-primary/20 bg-background shadow-2xl animate-fade-in">
         {/* Top gradient strip */}
         <div className="h-1.5 w-full rounded-t-3xl bg-gradient-to-r from-rose-500 via-primary to-violet-500" />

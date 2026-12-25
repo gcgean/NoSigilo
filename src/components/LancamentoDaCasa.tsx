@@ -1,4 +1,6 @@
 import { conviteDaCasaPodeAbrir, usePrimeirosPassosAtivos } from '@/utils/primeiroAcesso';
+import { encontrosPendentes } from '@/utils/disponibilidade';
+import { abrirJanelaDoDia, casaLiberouAVez } from '@/utils/janelaDoDia';
 import { useAuth } from '@/contexts/AuthContext';
 import { ehPortugal } from '@/components/BandeiraPortugal';
 import { useEffect, useState } from 'react';
@@ -55,28 +57,28 @@ export default function LancamentoDaCasa() {
   const fechaHojeTexto = dePortugal ? horaEmLisboa(fechaHoje() === '2h' ? 26 : 25) : fechaHoje();
 
   useEffect(() => {
-    if (pathname.startsWith('/casa') || pathname.startsWith('/admin')) return;
+    if (pathname.startsWith('/casa') || pathname.startsWith('/admin')) { casaLiberouAVez(); return; }
     if (esperandoPrimeirosPassos) return; // quem acabou de se cadastrar vê logo depois da tela inicial
     const emCampanha = Date.now() < FIM_DA_CAMPANHA;
     const { dia: hoje, semana } = hojeEmBrasilia();
     if (semana === 'Sun') return;
     try {
-      if (localStorage.getItem(CHAVE) === hoje) return;
+      if (localStorage.getItem(CHAVE) === hoje) { casaLiberouAVez(); return; }
     } catch { /* sem storage: mostra */ }
     const t = setTimeout(async () => {
       try {
         const { data } = await apiClient.get('/casa');
         const naFila = (data?.salas ?? []).some((s: any) => s.posicaoNaFila);
         if (data?.reservado || naFila || data?.aberta) return;
-        if (!conviteDaCasaPodeAbrir()) return;
+        if (!conviteDaCasaPodeAbrir() || !abrirJanelaDoDia('casa')) return;
         setLancamento(emCampanha);
         setEhHoje(semana === 'Fri' || semana === 'Sat');
         if (!emCampanha) setQuando(diaDaNoite(data?.proximaAbertura ?? null, dePortugal));
         setReservas(Number(data?.reservas || 0));
         setAberto(true);
         try { localStorage.setItem(CHAVE, hoje); } catch { /* ok */ }
-      } catch { /* sem aviso */ }
-    }, 4000); // deixa a tela carregar antes
+      } catch { /* sem aviso */ } finally { casaLiberouAVez(); }
+    }, encontrosPendentes(user?.availabilityStatus) ? 8000 : 4000); // deixa a tela carregar (e os Encontros decidirem) antes
     return () => clearTimeout(t);
     // Só na primeira tela do dia.
     // eslint-disable-next-line react-hooks/exhaustive-deps

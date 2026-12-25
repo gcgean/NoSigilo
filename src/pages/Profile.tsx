@@ -1476,9 +1476,18 @@ export default function Profile() {
       {(() => {
         const intentions: string[] = Array.isArray((user as any)?.intentions) ? (user as any).intentions : [];
         const fetiches: string[] = Array.isArray((user as any)?.fetiches) ? (user as any).fetiches : [];
-        if (intentions.length === 0 && fetiches.length === 0) return null;
         return (
           <div className="space-y-3 mb-6">
+            {fetiches.length === 0 && (
+              <button
+                type="button"
+                onClick={() => navigate('/settings?tab=interesses')}
+                className="glass flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left text-sm"
+              >
+                <span><b>🔥 Conte seus fetiches</b> <span className="text-muted-foreground">(opcional)</span></span>
+                <span className="shrink-0 font-semibold text-primary">Escolher</span>
+              </button>
+            )}
             {intentions.length > 0 && (
               <div className="glass rounded-2xl px-4 py-3.5">
                 <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Objetivos</p>

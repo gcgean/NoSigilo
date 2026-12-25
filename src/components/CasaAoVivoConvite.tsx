@@ -2,6 +2,7 @@ import { buscarCasaPublico } from '@/utils/casaPublico';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { conviteDaCasaPodeAbrir, usePrimeirosPassosAtivos } from '@/utils/primeiroAcesso';
+import { abrirJanelaDoDia } from '@/utils/janelaDoDia';
 import { fechaHoje } from '@/utils/horarioDaCasa';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ export default function CasaAoVivoConvite() {
         const data = await buscarCasaPublico();
         if (!data?.aberta || !conviteDaCasaPodeAbrir()) return;
         setInfo({ tema: data?.tema?.nome ?? null, pessoas: Number(data?.pessoas || 0) });
+        abrirJanelaDoDia('casa-ao-vivo'); // só vale agora: abre mesmo que outra já tenha aparecido hoje
         setAberto(true);
         try { localStorage.setItem(CHAVE, noite); } catch { /* ok */ }
       } catch { /* sem convite */ }

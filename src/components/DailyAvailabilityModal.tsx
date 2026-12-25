@@ -1,6 +1,7 @@
 import { outrasJanelasEsperam } from '@/utils/primeiroAcesso';
-import { CHAVE_DOMINGO, CHAVE_PERGUNTA, diaDePlano, quandoPerguntar } from '@/utils/disponibilidade';
-import { planosNoMenu } from '@/utils/planos';
+import { CHAVE_DOMINGO, CHAVE_PERGUNTA, diaDePlano, encontrosPendentes, marcarEncontrosVistos, quandoPerguntar } from '@/utils/disponibilidade';
+import { planosNoMenu, planosPodemEstarAbertos } from '@/utils/planos';
+import { abrirJanelaDoDia, diaDeCasa, esperarACasa, faltaNoPerfil, perguntaDoPerfilFeita, temCidade } from '@/utils/janelaDoDia';
 import { planosService } from '@/services/api';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -28,12 +29,15 @@ export default function DailyAvailabilityModal() {
   const navigate = useNavigate();
   const levaAoPlano = (valor: string) => planosAbertos() && (valor === 'now' || valor === 'week');
   const { pathname } = useLocation();
+  // Ainda não viu os Encontros neste fim de semana: esta pergunta vem antes das outras janelas.
+  const [primeiraDoFds] = useState(() => encontrosPendentes(user?.availabilityStatus));
   // Decide uma vez, ao abrir o app; 'planos' ainda olha no servidor se a pessoa já marcou.
-  const [decisao] = useState(() => (!user || !user.avatar || user.isAdmin || outrasJanelasEsperam(user.id)
+  const [decisao] = useState(() => (!user || !user.avatar || user.isAdmin || !temCidade(user) || outrasJanelasEsperam(user.id)
+    || (!primeiraDoFds && faltaNoPerfil(user) && !perguntaDoPerfilFeita(user.id))
     ? 'nao' as const
-    : quandoPerguntar({ status: user.availabilityStatus, planosLiberados: planosNoMenu(), caminho: pathname, agora: new Date(), perguntadoEm: ler(CHAVE_PERGUNTA), domingoVistoEm: ler(CHAVE_DOMINGO) })));
+    : quandoPerguntar({ status: user.availabilityStatus, planosLiberados: planosPodemEstarAbertos(), encontrosPendentes: primeiraDoFds, caminho: pathname, agora: new Date(), perguntadoEm: ler(CHAVE_PERGUNTA), domingoVistoEm: ler(CHAVE_DOMINGO) })));
   const semResposta = !user?.availabilityStatus;
-  const [visible, setVisible] = useState(decisao === 'sim');
+  const [visible, setVisible] = useState(() => decisao === 'sim' && !diaDeCasa() && abrirJanelaDoDia('disponibilidade'));
   const caminhoAtual = useRef(pathname);
   caminhoAtual.current = pathname;
   const [saving, setSaving] = useState(false);
@@ -41,23 +45,37 @@ export default function DailyAvailabilityModal() {
   const fecharRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (decisao !== 'planos') return;
+    if (decisao === 'nao' || visible) return;
     let vivo = true;
     // A resposta do servidor pode chegar com a pessoa já em outra tela.
-    const livre = () => vivo && !/^\/(planos|chat|casa)(\/|$)/.test(caminhoAtual.current);
-    planosService.ver()
-      .then((r) => { if (livre() && (r.liberado && r.aberto ? !r.plano : semResposta)) setVisible(true); })
-      .catch(() => { /* sem a consulta, fica para a próxima */ });
-    return () => { vivo = false; };
+    const livre = () => vivo && !/^\/(planos|chat|casa)(\/|$)/.test(caminhoAtual.current) && !document.querySelector('[role="dialog"]');
+    const mostrar = () => { if (livre() && abrirJanelaDoDia('disponibilidade')) setVisible(true); };
+    const perguntar = () => {
+      if (decisao === 'sim') { mostrar(); return; }
+      planosService.ver()
+        .then((r) => {
+          if (r.liberado && r.aberto ? !r.plano : semResposta) mostrar();
+          else marcarEncontrosVistos(); // já marcou (ou fechou): a vez é das outras janelas
+        })
+        .catch(() => { /* sem a consulta, fica para a próxima */ });
+    };
+    // Quem já viu os Encontros neste fim de semana: sexta e sábado o convite d'A Casa vem antes.
+    if (primeiraDoFds) { perguntar(); return () => { vivo = false; }; }
+    const pararDeEsperar = esperarACasa(perguntar);
+    return () => { vivo = false; pararDeEsperar(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decisao]);
 
   const dismiss = useCallback(() => {
-    try { localStorage.setItem(CHAVE_PERGUNTA, new Date().toDateString()); } catch {
-      // localStorage indisponível: fecha assim mesmo, só volta a perguntar depois.
-    }
     setVisible(false);
   }, []);
+
+  // Conta como vista ao aparecer: recarregar o app sem responder não traz a pergunta de novo.
+  useEffect(() => {
+    if (!visible) return;
+    try { localStorage.setItem(CHAVE_PERGUNTA, new Date().toDateString()); } catch { /* sem armazenamento */ }
+    if (planosAbertos()) marcarEncontrosVistos();
+  }, [visible]);
 
   // Limpa travas de scroll/pointer-events deixadas por Radix Dialog após navegação SPA
   useEffect(() => {
@@ -164,7 +182,7 @@ export default function DailyAvailabilityModal() {
             </div>
             <h2 id="titulo-disponibilidade" className="px-8 text-lg font-bold leading-6">{!planosAbertos() ? 'Qual sua disponibilidade hoje?' : user?.gender?.startsWith('Casal') ? 'Querem sair neste fim de semana?' : 'Quer sair neste fim de semana?'}</h2>
             <p className="text-sm text-muted-foreground">
-              {planosAbertos() ? 'Sua resposta aparece na busca. Depois, veja quem quer o mesmo.' : 'Aparece como badge nos cards da busca. Outros usuários vão saber na hora.'}
+              {planosAbertos() ? 'Novidade: Encontros. Responda e veja quem quer o mesmo perto de você.' : 'Aparece como badge nos cards da busca. Outros usuários vão saber na hora.'}
             </p>
           </div>
 

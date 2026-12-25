@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Radio } from 'lucide-react';
 import { radarService } from '@/services/api';
+import { abrirJanelaDoDia } from '@/utils/janelaDoDia';
+import { conviteDaCasaPodeAbrir } from '@/utils/primeiroAcesso';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasPremiumAccess } from '@/utils/premium';
 
@@ -34,7 +36,7 @@ export default function RadarNightPrompt() {
         if (cancelled) return;
         const dailyRemaining = Number((ov as any)?.dailyRemaining ?? 0);
         const weeklyRemaining = Number((ov as any)?.weeklyRemaining ?? 0);
-        if (dailyRemaining > 0 && weeklyRemaining > 0) {
+        if (dailyRemaining > 0 && weeklyRemaining > 0 && conviteDaCasaPodeAbrir() && abrirJanelaDoDia('radar')) {
           localStorage.setItem(key, '1'); // marca ao exibir, para não repetir na noite
           setOpen(true);
         }
@@ -49,7 +51,7 @@ export default function RadarNightPrompt() {
 
   const isFriday = new Date().getDay() === 5;
   return (
-    <div className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/70 p-4" onClick={() => setOpen(false)}>
+    <div role="dialog" aria-modal="true" aria-label="Ativar o radar" className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/70 p-4" onClick={() => setOpen(false)}>
       <div
         className="w-full max-w-sm rounded-3xl border border-border bg-background p-6 text-center shadow-2xl"
         onClick={(e) => e.stopPropagation()}

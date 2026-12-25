@@ -2,10 +2,11 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import { useNavigate } from 'react-router-dom';
-import { Clapperboard, SlidersHorizontal, Heart, Play, X, Search, Clock, MessageCircle, Flame, Eye, EyeOff, Sparkles, Check, TrendingUp, Tag } from 'lucide-react';
+import { Clapperboard, SlidersHorizontal, Heart, Play, X, Search, Clock, MessageCircle, Flame, Eye, Sparkles, Check, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/AuthContext';
 import { videoSearchService, videosVistosService } from '@/services/api';
@@ -72,6 +73,11 @@ const sortOptions: { value: SortOption; label: string; icon: React.ElementType }
   { value: 'commented', label: 'Mais comentados',icon: MessageCircle },
 ];
 
+const colecoes = [
+  ['vistos', 'Vistos', Eye],
+  ['curtidos', 'Curti', Heart],
+  ['comentados', 'Comentei', MessageCircle],
+] as const;
 
 const PAGE_SIZE = 24;
 
@@ -350,23 +356,6 @@ export default function SearchVideos() {
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const filtersPanelRef = useRef<HTMLDivElement | null>(null);
-  const filtersButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  // Clique fora do painel de filtros fecha (consistente com a tela de Busca).
-  useEffect(() => {
-    if (!showFilters) return;
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        filtersPanelRef.current?.contains(target) ||
-        filtersButtonRef.current?.contains(target)
-      ) return;
-      setShowFilters(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showFilters]);
 
   const buildParams = useCallback((p: number) => ({
     page:           p,
@@ -477,259 +466,170 @@ export default function SearchVideos() {
     navigate(`/reels?reelId=${encodeURIComponent(item.mediaId)}`);
   };
 
-  const activeFilterCount = [
-    genderFilter !== 'prefs',
-    cityFilter.trim() !== '',
-    distanceFilter !== 'all',
-  ].filter(Boolean).length;
+  const limparFiltros = () => {
+    setCityFilter('');
+    setGenderFilter('prefs');
+    setDistanceFilter('all');
+    setSortFilter('random');
+    setOnlyUnseen(true);
+    setColecao(null);
+  };
+
+  // O que está diferente do normal aparece numa linha só, e um toque desfaz.
+  const ativos = [
+    colecao && { rotulo: colecoes.find(([v]) => v === colecao)![1], tirar: () => setColecao(null) },
+    !colecao && sortFilter !== 'random' && { rotulo: sortOptions.find((o) => o.value === sortFilter)?.label ?? '', tirar: () => setSortFilter('random') },
+    !colecao && genderFilter !== 'prefs' && { rotulo: genderFilter === 'all' ? 'Todos os perfis' : genderOptions.find((g) => g.value === genderFilter)?.label ?? genderFilter, tirar: () => setGenderFilter('prefs') },
+    !colecao && cityFilter.trim() !== '' && { rotulo: cityFilter.trim(), tirar: () => setCityFilter('') },
+    !colecao && distanceFilter !== 'all' && { rotulo: `Até ${distanceFilter} km`, tirar: () => setDistanceFilter('all') },
+  ].filter(Boolean) as Array<{ rotulo: string; tirar: () => void }>;
+
+  const opcao = (ativo: boolean) => cn(
+    'flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm transition-colors',
+    ativo ? 'bg-primary font-bold text-primary-foreground' : 'border border-border bg-card font-medium text-foreground hover:border-primary/50'
+  );
+  const verAtual = colecao ?? (onlyUnseen ? 'naovistos' : 'todos');
 
   return (
-    <div className="container mx-auto max-w-5xl px-3 py-4 sm:px-4 sm:py-6">
-      {/* Header */}
-      <div className="mb-5 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <Clapperboard className="h-5 w-5" />
+    <div className="container mx-auto max-w-5xl px-3 py-3 sm:px-4 sm:py-6">
+      <h1 className="sr-only">Vídeos por tema</h1>
+
+      {/* Uma linha só: os temas deslizam e o botão de filtro fica parado. O vídeo vem logo abaixo. */}
+      <div className="mb-3 flex items-start gap-2">
+        <div className="-ml-3 flex min-w-0 flex-1 gap-2 overflow-x-auto pl-3 [scrollbar-width:none] sm:ml-0 sm:flex-wrap sm:overflow-visible sm:pl-0" data-testid="temas-destaque">
+          {(() => {
+            // Temas com vídeo primeiro; os vazios ficam no fim, apagados.
+            const ordenados = [...temasVideo].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+            const visiveis = todosTemas ? ordenados : ordenados.filter((t, i) => i < 8 || t.slug === temaFilter);
+            return [{ slug: '', nome: 'Todos', total: null as number | null }, ...visiveis];
+          })().map((t) => {
+            const ativo = temaFilter === t.slug;
+            return (
+              <button
+                key={t.slug || 'todos'}
+                type="button"
+                aria-pressed={ativo}
+                onClick={() => { setTemaFilter(t.slug); setColecao(null); }}
+                className={cn(
+                  'flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm transition-colors',
+                  ativo
+                    ? 'bg-fuchsia-600 font-bold text-white'
+                    : 'border border-border bg-card font-medium text-foreground hover:border-fuchsia-500/60',
+                  t.total === 0 && !ativo && 'opacity-45'
+                )}
+              >
+                {t.nome}
+                {t.total !== null && <span className={cn('text-xs', ativo ? 'text-white/80' : 'text-muted-foreground')}>{numeroCurto(t.total)}</span>}
+              </button>
+            );
+          })}
+          {temasVideo.length > 8 && (
+            <button
+              type="button"
+              onClick={() => setTodosTemas((v) => !v)}
+              className="flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-semibold text-fuchsia-600 hover:underline dark:text-fuchsia-400"
+            >
+              {todosTemas ? 'Menos temas' : `+ ${temasVideo.length - 8} temas`}
+            </button>
+          )}
         </div>
-        <div>
-          <h1 className="text-xl font-bold leading-tight">Vídeos por tema</h1>
-          <p className="text-sm text-muted-foreground">Escolha o tema e o tipo de perfil. Aqui nada toca sozinho: você escolhe o vídeo.</p>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label={ativos.length > 0 ? `Filtros (${ativos.length} em uso)` : 'Filtros'}
+          className={cn('relative h-11 w-11 shrink-0 rounded-full', ativos.length > 0 && 'border-primary text-primary')}
+          onClick={() => setShowFilters(true)}
+        >
+          <SlidersHorizontal className="h-5 w-5" />
+          {ativos.length > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+              {ativos.length}
+            </span>
+          )}
+        </Button>
       </div>
 
-      {/* Temas em destaque: é o jeito principal de escolher o que ver. */}
-      {temasVideo.length > 0 && (
-        <div className="mb-4" data-testid="temas-destaque">
-          <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Tag className="h-4 w-4 text-fuchsia-500" /> Escolha o tema</p>
-          {/* Celular: uma linha que desliza para o lado; computador: quebra em linhas. */}
-          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-            {(() => {
-              // Temas com vídeo primeiro; os vazios ficam no fim, apagados.
-              const ordenados = [...temasVideo].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
-              const visiveis = todosTemas ? ordenados : ordenados.filter((t, i) => i < 8 || t.slug === temaFilter);
-              return [{ slug: '', nome: 'Todos', total: null as number | null }, ...visiveis];
-            })().map((t) => {
-              const ativo = temaFilter === t.slug;
-              const vazio = t.total === 0;
-              return (
-                <button
-                  key={t.slug || 'todos'}
-                  type="button"
-                  aria-pressed={ativo}
-                  onClick={() => setTemaFilter(t.slug)}
-                  className={cn(
-                    'flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm transition-all',
-                    ativo
-                      ? 'bg-fuchsia-600 font-bold text-white shadow-[0_2px_10px_rgba(192,38,211,0.35)]'
-                      : 'border border-border bg-card font-medium text-foreground hover:border-fuchsia-500/60',
-                    vazio && !ativo && 'opacity-45'
-                  )}
-                >
-                  {ativo && <Check className="h-4 w-4" />}
-                  {t.nome}
-                  {t.total !== null && <span className={cn('text-xs', ativo ? 'text-white/80' : 'text-muted-foreground')}>{numeroCurto(t.total)}</span>}
-                </button>
-              );
-            })}
-            {temasVideo.length > 8 && (
-              <button
-                type="button"
-                onClick={() => setTodosTemas((v) => !v)}
-                className="flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-fuchsia-600 hover:underline dark:text-fuchsia-400"
-              >
-                {todosTemas ? 'Menos temas' : `+ ${temasVideo.length - 8} temas`}
-              </button>
-            )}
-          </div>
+      {ativos.length > 0 && (
+        <div className="-mx-3 mb-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+          {ativos.map((a) => (
+            <button key={a.rotulo} type="button" onClick={a.tirar} aria-label={`Tirar o filtro ${a.rotulo}`} className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-primary/15 px-3 text-sm font-semibold text-primary">
+              {a.rotulo} <X className="h-3.5 w-3.5" />
+            </button>
+          ))}
         </div>
       )}
 
-      {/* Filter bar */}
-      <div className="mb-5 space-y-3">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Cidade ou estado..."
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-          <Button
-            ref={filtersButtonRef}
-            type="button"
-            variant="outline"
-            size="icon"
-            className={cn('shrink-0 relative', showFilters && 'border-primary text-primary')}
-            onClick={() => setShowFilters((v) => !v)}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            {activeFilterCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
-                {activeFilterCount}
-              </span>
-            )}
-          </Button>
-        </div>
-
-        {/* Filtros: a opção ativa fica preenchida e com ✓; as outras ficam
-            tracejadas, com cara de botão. "Ordenar" e "Ver" em linhas separadas
-            para o usuário entender que são coisas diferentes. */}
-        <div className="space-y-2">
-          {/* Abas no estilo das galerias: "Em alta", "Novos"... (sublinhado na ativa). */}
-          <div className="-mx-3 flex overflow-x-auto overflow-y-hidden border-b border-border px-3 scrollbar-none sm:mx-0 sm:px-0" role="tablist" aria-label="Ordenar vídeos">
-            {sortOptions.map(({ value, label, icon: Icon }) => {
-              const ativo = sortFilter === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={ativo}
-                  onClick={() => setSortFilter(value)}
-                  className={cn(
-                    '-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors',
-                    ativo ? 'border-primary font-bold text-primary' : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="w-14 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Ver</span>
-            <div className="flex gap-2 overflow-x-auto pb-0.5 scrollbar-none sm:flex-wrap sm:overflow-visible">
-              <button
-                type="button"
-                aria-pressed={!onlyUnseen && colecao === null}
-                onClick={() => { setOnlyUnseen(false); setColecao(null); }}
-                className={cn(
-                  'flex shrink-0 items-center gap-1.5 rounded-full min-h-[40px] px-3 py-1.5 text-xs transition-all sm:min-h-0',
-                  !onlyUnseen && colecao === null
-                    ? 'bg-primary font-bold text-primary-foreground shadow-[0_2px_10px_rgba(236,72,153,0.35)]'
-                    : 'border border-dashed border-border font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground'
-                )}
-              >
-                {!onlyUnseen && colecao === null && <Check className="h-3.5 w-3.5" />}
-                Todos
-              </button>
-              <button
-                type="button"
-                aria-pressed={onlyUnseen}
-                title={onlyUnseen ? 'Vendo só os que você ainda não viu' : 'Ver só os que você ainda não viu'}
-                onClick={() => { setOnlyUnseen((v) => !v); setColecao(null); }}
-                className={cn(
-                  'flex shrink-0 items-center gap-1.5 rounded-full min-h-[40px] px-3 py-1.5 text-xs transition-all sm:min-h-0',
-                  onlyUnseen
-                    ? 'bg-emerald-500 font-bold text-white shadow-[0_2px_10px_rgba(16,185,129,0.35)]'
-                    : 'border border-dashed border-border font-medium text-muted-foreground hover:border-emerald-500/50 hover:text-foreground'
-                )}
-              >
-                {onlyUnseen ? <Check className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                Não vistos
-              </button>
-              {([
-                ['vistos', 'Vistos', Eye],
-                ['curtidos', 'Curti', Heart],
-                ['comentados', 'Comentei', MessageCircle],
-              ] as const).map(([valor, rotulo, Icone]) => {
-                const ativo = colecao === valor;
-                return (
-                  <button
-                    key={valor}
-                    type="button"
-                    aria-pressed={ativo}
-                    title={ativo ? `Vendo ${rotulo}` : `Ver ${rotulo}`}
-                    onClick={() => { setColecao((atual) => (atual === valor ? null : valor)); setOnlyUnseen(false); }}
-                    className={cn(
-                      'flex shrink-0 items-center gap-1.5 rounded-full min-h-[40px] px-3 py-1.5 text-xs transition-all sm:min-h-0',
-                      ativo
-                        ? 'bg-sky-500 font-bold text-white shadow-[0_2px_10px_rgba(14,165,233,0.35)]'
-                        : 'border border-dashed border-border font-medium text-muted-foreground hover:border-sky-500/50 hover:text-foreground'
-                    )}
-                  >
-                    {ativo ? <Check className="h-3.5 w-3.5" /> : <Icone className="h-3.5 w-3.5" />}
-                    {rotulo}
+      {/* Filtros: painel que sobe de baixo, como nos aplicativos. */}
+      <Sheet open={showFilters} onOpenChange={setShowFilters}>
+        <SheetContent side="bottom" aria-describedby={undefined} className="mx-auto flex max-h-[85dvh] max-w-lg flex-col gap-0 rounded-t-3xl p-0">
+          <SheetTitle className="px-5 pb-2 pt-5 text-left text-lg">Filtros</SheetTitle>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-3">
+            <section>
+              <p className="mb-2 text-sm font-semibold">Mostrar</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={verAtual === 'naovistos'} className={opcao(verAtual === 'naovistos')} onClick={() => { setOnlyUnseen(true); setColecao(null); }}>Não vistos</button>
+                <button type="button" aria-pressed={verAtual === 'todos'} className={opcao(verAtual === 'todos')} onClick={() => { setOnlyUnseen(false); setColecao(null); }}>Todos</button>
+                {colecoes.map(([valor, rotulo, Icone]) => (
+                  <button key={valor} type="button" aria-pressed={verAtual === valor} className={opcao(verAtual === valor)} onClick={() => setColecao(valor)}>
+                    <Icone className="h-4 w-4" /> {rotulo}
                   </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {(onlyUnseen || colecao !== null) && (
-            <p className="flex flex-wrap items-center gap-1 pl-16 text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">
-                Você está vendo {onlyUnseen ? 'só os vídeos que ainda não viu' : colecao === 'vistos' ? 'os vídeos que já viu' : colecao === 'curtidos' ? 'os vídeos que você curtiu' : 'os vídeos que você comentou'}.
-              </span>
-              <button
-                type="button"
-                onClick={() => { setOnlyUnseen(false); setColecao(null); }}
-                className="-my-2.5 inline-flex min-h-[40px] items-center font-semibold text-emerald-500 underline underline-offset-2 hover:text-emerald-600"
-              >
-                Ver todos os vídeos
-              </button>
-            </p>
-          )}
-        </div>
-
-        {/* Expanded filters */}
-        {showFilters && (
-          <div ref={filtersPanelRef} className="grid grid-cols-1 gap-3 rounded-xl border border-border/50 bg-muted/30 p-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">Publicado por (tipo de perfil)</p>
-              <Select value={genderFilter} onValueChange={setGenderFilter}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="prefs">Meus interesses</SelectItem>
-                  <SelectItem value="all">Todos os perfis</SelectItem>
-                  {genderOptions.map((g) => (
-                    <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {genderFilter === 'prefs' && (
-                <p className="text-[11px] text-muted-foreground">
-                  Mostrando só os tipos de perfil que você curte. Escolha "Todos os perfis" para ver de todos.
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">Distância máxima</p>
-              <Select value={distanceFilter} onValueChange={setDistanceFilter}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {distanceOptions.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {activeFilterCount > 0 && (
-              <div className="sm:col-span-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1.5 text-muted-foreground"
-                  onClick={() => {
-                    setCityFilter('');
-                    setGenderFilter('prefs');
-                    setDistanceFilter('all');
-                    setSortFilter('random');
-                  }}
-                >
-                  <X className="h-3.5 w-3.5" /> Limpar filtros
-                </Button>
+                ))}
               </div>
+            </section>
+            {/* Vistos, Curti e Comentei são listas prontas: ordem, perfil e lugar não valem nelas. */}
+            {!colecao && (
+              <>
+                <section>
+                  <p className="mb-2 text-sm font-semibold">Ordem</p>
+                  <div className="flex flex-wrap gap-2">
+                    {sortOptions.map(({ value, label, icon: Icon }) => (
+                      <button key={value} type="button" aria-pressed={sortFilter === value} className={opcao(sortFilter === value)} onClick={() => setSortFilter(value)}>
+                        <Icon className="h-4 w-4" /> {label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section>
+                  <p className="mb-2 text-sm font-semibold">Quem publicou</p>
+                  <Select value={genderFilter} onValueChange={setGenderFilter}>
+                    <SelectTrigger className="h-11" aria-label="Quem publicou"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="prefs">Perfis que eu curto</SelectItem>
+                      <SelectItem value="all">Todos os perfis</SelectItem>
+                      {genderOptions.map((g) => (
+                        <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </section>
+                <section>
+                  <p className="mb-2 text-sm font-semibold">Onde</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      {/* 16px: com menos que isso o iPhone dá zoom ao tocar no campo. */}
+                      <Input placeholder="Cidade ou estado" aria-label="Cidade ou estado" value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className="h-11 pl-9 text-base" />
+                    </div>
+                    <Select value={distanceFilter} onValueChange={setDistanceFilter}>
+                      <SelectTrigger className="h-11" aria-label="Distância"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {distanceOptions.map((o) => (
+                          <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </section>
+              </>
             )}
           </div>
-        )}
-      </div>
+          <div className="flex gap-2 border-t border-border px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <Button type="button" variant="ghost" className="h-12" onClick={limparFiltros}>Limpar</Button>
+            <Button type="button" className="h-12 flex-1 bg-gradient-primary text-base font-bold" onClick={() => setShowFilters(false)}>Ver vídeos</Button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {soVistos && (
         <div>
@@ -757,10 +657,6 @@ export default function SearchVideos() {
             />
           ) : (
             <>
-              <p className="mb-3 text-xs text-muted-foreground">
-                <Eye className="inline h-3.5 w-3.5 mr-1" />
-                {vistos.length} vídeo{vistos.length !== 1 ? 's' : ''} que você {colecao === 'curtidos' ? 'curtiu' : colecao === 'comentados' ? 'comentou' : 'já viu'}, do mais recente para o mais antigo
-              </p>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {vistos.map((item) => (
                   <VideoCard
@@ -809,7 +705,7 @@ export default function SearchVideos() {
             title="Nenhum vídeo encontrado"
             description={
               sortFilter === 'random'
-                ? 'Não encontramos vídeos para você com esses filtros. Toque em "Novos" ou escolha outro tema.'
+                ? 'Escolha outro tema ou veja os mais novos.'
                 : 'Tente ajustar os filtros ou remover a cidade para ver mais resultados.'
             }
           />
@@ -826,18 +722,11 @@ export default function SearchVideos() {
         const displayVideos = onlyUnseen ? videos.filter((v) => !seenIds.has(v.mediaId)) : videos;
         return (
           <>
-            {onlyUnseen && (
-              <p className="mb-3 text-xs text-muted-foreground">
-                <EyeOff className="inline h-3.5 w-3.5 mr-1" />
-                Mostrando {displayVideos.length} vídeo{displayVideos.length !== 1 ? 's' : ''} não vistos de {videos.length} carregados
-              </p>
-            )}
             {displayVideos.length === 0 ? (
-              <MobileState
-                icon={Eye}
-                title="Você já viu todos os vídeos!"
-                description="Desative o filtro 'Não vistos' para ver todos, ou aguarde novos vídeos serem publicados."
-              />
+              <div className="flex flex-col items-center gap-3">
+                <MobileState icon={Eye} title="Você já viu todos os vídeos!" className="w-full" />
+                <Button className="h-11" onClick={() => setOnlyUnseen(false)}>Ver todos de novo</Button>
+              </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {displayVideos.map((item) => (

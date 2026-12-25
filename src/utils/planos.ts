@@ -40,6 +40,8 @@ export const diaMes = (data?: string) => (data ? data.split('-').reverse().slice
 /** O menu só mostra "Planos" onde já foi liberado (vale o que o servidor disse por último). */
 const CHAVE_LIBERADO = 'nosigilo:planos-liberado';
 export const planosNoMenu = () => { try { return localStorage.getItem(CHAVE_LIBERADO) === '1'; } catch { return false; } };
+/** Ainda não perguntou ao servidor (1ª vez neste aparelho) ou ele liberou: vale a pena consultar. */
+export const planosPodemEstarAbertos = () => { try { return localStorage.getItem(CHAVE_LIBERADO) !== '0'; } catch { return true; } };
 export const guardarLiberacao = (sim: boolean) => { try { localStorage.setItem(CHAVE_LIBERADO, sim ? '1' : '0'); } catch { /* sem armazenamento */ } };
 /** Junta "a, b e c". */
 export const juntar = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} e ${x[x.length - 1]}`);
