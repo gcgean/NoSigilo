@@ -2,20 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { textoDistancia } from '@/utils/distancia';
 import {
   MapPin,
-  Send,
-  Users,
   Sparkles,
-  Navigation,
   Check,
+  ChevronDown,
   Radio,
   Crown,
   MessageCircle,
-  Eye,
   Clock3,
-  Flame,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -110,12 +106,12 @@ type RadarUsage = {
   weeklyRemaining: number;
 };
 
-const MESSAGE_TEMPLATES = [
-  'Casal discreto na cidade hoje, aberto a conhecer pessoas alinhadas com respeito e química.',
-  'Mulher solteira de passagem, procurando conexões adultas seguras e boa conversa.',
-  'Homem solteiro chegando neste fim de semana, aberto a conhecer casais e singles com discrição.',
-  'Na cidade por poucas horas e buscando companhia adulta, consensual e sem pressão.',
-] as const;
+/** A sugestão combina com quem escreve: antes sorteava "Homem solteiro…" até para casal. */
+const sugestaoPara = (gender?: string | null) =>
+  gender?.startsWith('Casal') ? 'Casal discreto na cidade hoje, a fim de conhecer gente bacana, com respeito e química.'
+    : gender === 'Mulher' ? 'Mulher solteira na cidade hoje, a fim de boa conversa e boa companhia.'
+      : gender === 'Homem' ? 'Homem solteiro na cidade hoje, a fim de conhecer gente nova, com respeito e discrição.'
+        : 'Na cidade por poucas horas, a fim de boa companhia, com respeito e sem pressão.';
 
 function formatElapsed(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -172,6 +168,7 @@ export default function Radar() {
   const [isLoading, setIsLoading] = useState(true);
   const [canCreate, setCanCreate] = useState(radarAllowed);
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [todosRecebidos, setTodosRecebidos] = useState(false);
   const [myBroadcasts, setMyBroadcasts] = useState<RadarBroadcast[]>([]);
   const [incoming, setIncoming] = useState<IncomingRadar[]>([]);
   const [heatmap, setHeatmap] = useState<RadarHeatmap>({ totalActive: 0, hottestZone: null, zones: [] });
@@ -229,8 +226,6 @@ export default function Radar() {
   const activeBroadcasts = useMemo(() => myBroadcasts.filter((item) => item.isActive), [myBroadcasts]);
   const inactiveBroadcasts = useMemo(() => myBroadcasts.filter((item) => !item.isActive), [myBroadcasts]);
   const limitReached = usage.dailyRemaining <= 0 || usage.weeklyRemaining <= 0;
-
-  const handleUseTemplate = (template: string) => setMessage(template);
 
   const handleGenderToggle = (gender: string) => {
     if (gender === 'all') {
@@ -380,50 +375,65 @@ export default function Radar() {
     }
   };
 
-  const totalViews = myBroadcasts.reduce((acc, item) => acc + item.viewsCount, 0);
-  const totalResponses = myBroadcasts.reduce((acc, item) => acc + item.responsesCount, 0);
-  const totalDeliveries = myBroadcasts.reduce((acc, item) => acc + item.deliveriesCount, 0);
-  const hottestZoneCount = useMemo(
-    () => heatmap.zones.find((zone) => zone.label === heatmap.hottestZone)?.count ?? 0,
-    [heatmap]
-  );
-
   return (
-    <div className="container max-w-6xl min-w-0 space-y-4 overflow-x-hidden py-4 pb-24 sm:space-y-6 sm:py-6 md:pb-6">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-hero p-5 text-center sm:p-8">
-        <div className="absolute inset-0 opacity-20">
-          <div className="absolute left-1/2 top-1/2 h-96 w-96 -translate-x-1/2 -translate-y-1/2">
-            <div className="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" style={{ animationDuration: '3s' }} />
-            <div className="absolute inset-8 rounded-full border-2 border-primary/40 animate-ping" style={{ animationDuration: '2.5s', animationDelay: '0.5s' }} />
-            <div className="absolute inset-16 rounded-full border-2 border-primary/50 animate-ping" style={{ animationDuration: '2s', animationDelay: '1s' }} />
-          </div>
-        </div>
-
-        <div className="relative z-10">
-          <div className="mb-3 inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary/20 shadow-glow sm:mb-4 sm:h-20 sm:w-20">
-            <Radio className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
-          </div>
-          <h1 className="mb-2 text-2xl font-bold leading-tight sm:text-3xl">Radar Adulto Discreto</h1>
-          <p className="mx-auto max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-            Avise quem combina com você que está na cidade, acompanhe quem recebeu, quem visualizou e quem decidiu puxar conversa.
-          </p>
-        </div>
+    <div className="container max-w-6xl min-w-0 space-y-4 overflow-x-hidden px-3 py-4 pb-24 sm:px-8 sm:space-y-6 sm:py-6 md:pb-6">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-bold"><Radio className="h-6 w-6 text-primary" /> Radar</h1>
+        <p className="text-sm text-muted-foreground">Avise que você está na cidade. Quem combina com você recebe.</p>
       </div>
 
-      <DisponivelHoje />
+      {/* Quem avisou que está por perto vem primeiro: é com quem dá para falar agora. */}
+      {incoming.length > 0 && (
+        <Card className="glass overflow-hidden border-primary/30">
+          <CardHeader className="p-4 pb-2">
+            <CardTitle className="text-lg">🔥 Perto de você agora</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 p-4 pt-0">
+            {incoming.slice(0, todosRecebidos ? undefined : 1).map((item) => (
+                  <div key={item.id} className="rounded-xl border border-border/50 bg-secondary/40 p-3.5 sm:p-4">
+                    <div className="mb-3 flex items-start gap-3">
+                      <div className="h-12 w-12 overflow-hidden rounded-full bg-secondary">
+                        {item.sender.avatar ? (
+                          <img src={resolveServerUrl(item.sender.avatar)} alt={item.sender.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-sm font-semibold">
+                            {item.sender.name.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          className="text-left font-medium hover:underline"
+                          onClick={() => navigate(getUserProfileHref(item.sender.id, user?.id, '/radar'))}
+                        >
+                          {item.sender.name}
+                        </button>
+                        <div className="text-xs text-muted-foreground">{formatProfileIdentityLine(item.sender) || `${item.city}, ${item.state}`}</div>
+                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" /> há {formatElapsed(item.createdAt)}</span>
+                          <span>{formatRemaining(item.expiresAt)}</span>
+                          {typeof item.distanceKm === 'number' ? <span>{textoDistancia(item.distanceKm, { cidade: item.city, deVoce: true })}</span> : null}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="mb-3 text-sm leading-6">{item.message}</p>
+                    <Button className="h-11 w-full gap-2 rounded-xl bg-gradient-primary hover:opacity-90" onClick={() => void handleContactRadar(item.id)}>
+                      <MessageCircle className="h-4 w-4" />
+                      Conversar
+                    </Button>
+                  </div>
+                ))}
+            {!todosRecebidos && incoming.length > 1 && (
+              <Button variant="ghost" className="h-11 w-full" onClick={() => setTodosRecebidos(true)}>Ver mais {incoming.length - 1}</Button>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <Card className="glass overflow-hidden">
-          <CardHeader className="p-4 pb-3 sm:p-6">
-            <CardTitle className="flex items-start gap-2 text-xl leading-tight sm:items-center">
-              <Send className="h-5 w-5 text-primary" />
-              Avisar que você está na cidade
-            </CardTitle>
-            <CardDescription>
-              Quem combina com você perto da cidade escolhida recebe o aviso.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+          <CardContent className="space-y-4 p-4 sm:p-6">
             {!canCreate && (
               <div className="flex flex-col gap-3 rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                 <span>O radar faz parte do Premium. Escolha um plano para usar.</span>
@@ -434,31 +444,8 @@ export default function Radar() {
               </div>
             )}
 
-            {/* Um único card semanal — o limite diário é só uma trava técnica
-                interna e nunca é o fator que realmente bloqueia (a regra visível
-                ao usuário é "1 por semana"). Mostrar os dois lado a lado gerava
-                contradição: no dia seguinte ao envio, "Uso de hoje" voltava a
-                mostrar "1 restante" enquanto "Uso da semana" seguia zerado. */}
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-pink/80">Radar da semana</div>
-              <div className="mt-2 flex min-w-0 items-end justify-between gap-3">
-                <div>
-                  <div className="text-2xl font-bold">{usage.weeklyRemaining}</div>
-                  <div className="text-xs text-muted-foreground">restante{usage.weeklyRemaining === 1 ? '' : 's'} de {usage.weeklyLimit}</div>
-                </div>
-                <Badge className="shrink-0" variant={usage.weeklyRemaining > 0 ? 'secondary' : 'destructive'}>
-                  {usage.weeklyUsed}/{usage.weeklyLimit} usado{usage.weeklyUsed === 1 ? '' : 's'}
-                </Badge>
-              </div>
-            </div>
-
-            <div className="rounded-lg border bg-secondary/20 p-3 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">Regra atual:</span> no máximo {usage.weeklyLimit} radar{usage.weeklyLimit === 1 ? '' : 'es'} por semana.
-              {limitReached ? ' Seu limite atual já foi atingido.' : ' Enquanto houver saldo, o envio segue liberado.'}
-            </div>
-
             <div className="space-y-2">
-              <Label>Cidade destino</Label>
+              <Label>Em qual cidade?</Label>
               <CitySearch
                 value={cityInput}
                 onChange={(value) => {
@@ -493,7 +480,7 @@ export default function Radar() {
                 className="h-11 w-full justify-center gap-2 rounded-xl text-sm sm:h-9 sm:rounded-md"
               >
                 <MapPin className="h-4 w-4" />
-                {isLocating ? 'Obtendo localização...' : 'Usar GPS do dispositivo'}
+                {isLocating ? 'Procurando você...' : 'Usar onde estou agora'}
               </Button>
             </div>
 
@@ -502,35 +489,27 @@ export default function Radar() {
               <Textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Escreva uma mensagem adulta, respeitosa e discreta..."
-                className="min-h-[112px] rounded-xl text-base leading-6 sm:min-h-[100px] sm:text-sm"
+                placeholder="Ex.: Casal na cidade hoje, a fim de conhecer gente nova."
+                className="min-h-[88px] rounded-xl text-base leading-6 sm:text-sm"
                 maxLength={200}
               />
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>{message.length}/200</span>
-                <button type="button" className="text-brand-pink hover:underline" onClick={() => handleUseTemplate(MESSAGE_TEMPLATES[Math.floor(Math.random() * MESSAGE_TEMPLATES.length)])}>
+                <button type="button" className="min-h-[40px] text-sm font-semibold text-brand-pink hover:underline" onClick={() => setMessage(sugestaoPara(user?.gender))}>
                   <Sparkles className="mr-1 inline h-3 w-3" />
                   Usar sugestão
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Quem receber seu radar vai ver essa mensagem e pode abrir conversa direto com você.
-              </p>
             </div>
 
+            <details className="group rounded-xl border border-border/60 px-3">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 text-sm">
+                <span className="min-w-0"><b>Opções</b> <span className="text-muted-foreground">{audienceLabel(targetGender)} · {radius[0]} km · {duration} h{isAnonymous ? ' · anônimo' : ''}</span></span>
+                <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-4 pb-3 pt-1">
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">Modelos rápidos</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {MESSAGE_TEMPLATES.slice(0, 3).map((template, i) => (
-                  <Badge key={i} variant="secondary" className="cursor-pointer whitespace-normal py-1.5 text-xs leading-snug hover:bg-primary/20" onClick={() => handleUseTemplate(template)}>
-                    {template.slice(0, 34)}...
-                  </Badge>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Perfis que você quer alcançar</Label>
+              <Label>Quem recebe</Label>
               <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'all', label: 'Todos' },
@@ -548,7 +527,7 @@ export default function Radar() {
 
             <div className="space-y-2">
               <div className="flex justify-between">
-                <Label>Raio de alcance</Label>
+                <Label>Distância</Label>
                 <span className="text-sm text-muted-foreground">{radius[0]} km</span>
               </div>
               <div className="px-1 py-3">
@@ -557,7 +536,7 @@ export default function Radar() {
             </div>
 
             <div className="space-y-2">
-              <Label>Duração do radar</Label>
+              <Label>Por quanto tempo</Label>
               <Select value={duration} onValueChange={setDuration}>
                 <SelectTrigger className="h-12 rounded-xl text-base sm:h-10 sm:rounded-md sm:text-sm">
                   <SelectValue />
@@ -578,20 +557,22 @@ export default function Radar() {
               <div className="flex items-center justify-between gap-4 rounded-xl border bg-secondary/20 p-3">
                 <div className="min-w-0 space-y-0.5">
                   <Label className="text-sm">Modo anônimo</Label>
-                  <p className="text-xs text-muted-foreground">No recebido, seu nome só aparece como perfil discreto.</p>
+                  <p className="text-xs text-muted-foreground">Seu nome aparece como perfil discreto.</p>
                 </div>
                 <Switch checked={isAnonymous} onCheckedChange={setIsAnonymous} />
               </div>
               <div className="flex items-center justify-between gap-4 rounded-xl border bg-secondary/20 p-3">
                 <div className="min-w-0 space-y-0.5">
-                  <Label className="text-sm">Apenas online</Label>
-                  <p className="text-xs text-muted-foreground">Entrega priorizada a quem estiver online no momento em que abrir o radar.</p>
+                  <Label className="text-sm">Só quem está online</Label>
                 </div>
                 <Switch checked={showOnlyOnline} onCheckedChange={setShowOnlyOnline} />
               </div>
             </div>
 
-            <Button className="mt-4 h-12 w-full rounded-xl bg-gradient-primary text-base font-semibold hover:opacity-90" size="lg" onClick={handleSendBroadcast} disabled={isSending || !city || !state || !message.trim() || limitReached}>
+              </div>
+            </details>
+
+            <Button className="h-12 w-full rounded-xl bg-gradient-primary text-base font-semibold hover:opacity-90" size="lg" onClick={handleSendBroadcast} disabled={isSending || !city || !state || !message.trim() || limitReached}>
               {isSending ? (
                 <>
                   <Radio className="h-4 w-4 animate-pulse" />
@@ -600,32 +581,29 @@ export default function Radar() {
               ) : (
                 <>
                   <Radio className="h-4 w-4" />
-                  {limitReached ? 'Limite do radar atingido' : 'Publicar no radar'}
+                  {limitReached ? 'Você já usou o radar' : 'Avisar agora'}
                 </>
               )}
             </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              {usage.weeklyRemaining <= 0
+                ? `Limite de ${usage.weeklyLimit} por semana usado.`
+                : usage.dailyRemaining <= 0
+                  ? 'Você já usou o radar hoje. Amanhã libera de novo.'
+                  : `${usage.weeklyLimit} por semana · ${usage.weeklyRemaining} ${usage.weeklyRemaining === 1 ? 'disponível' : 'disponíveis'}`}
+            </p>
           </CardContent>
         </Card>
 
         <div className="space-y-4 sm:space-y-6">
+          <DisponivelHoje />
+
+          {myBroadcasts.length > 0 && (
           <Card className="glass overflow-hidden">
-            <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Navigation className="h-5 w-5 text-primary" />
-                Seus radares
-              </CardTitle>
-              <CardDescription>Você acompanha quem recebeu, visualizou e puxou conversa a partir do radar.</CardDescription>
+            <CardHeader className="p-4 pb-3">
+              <CardTitle className="text-lg">Seus radares</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
-              {isLoading ? (
-                <div className="py-8 text-center text-muted-foreground">Carregando radar...</div>
-              ) : myBroadcasts.length === 0 ? (
-                <div className="py-8 text-center text-muted-foreground">
-                  <Radio className="mx-auto mb-3 h-12 w-12 opacity-30" />
-                  <p>Nenhum radar enviado ainda</p>
-                </div>
-              ) : (
-                <>
+            <CardContent className="space-y-3 p-4 pt-0">
                   {activeBroadcasts.map((broadcast) => (
                     <div key={broadcast.id} className="rounded-xl border border-border/50 bg-secondary/50 p-3.5 sm:p-4">
                       <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -645,18 +623,18 @@ export default function Radar() {
                         <Badge variant="secondary">{broadcast.radius} km</Badge>
                         <Badge variant="secondary">{broadcast.durationHours} h</Badge>
                       </div>
-                      <div className="grid gap-2 text-sm sm:grid-cols-3">
-                        <div className="rounded-lg bg-background/60 p-3">
+                      <div className="grid grid-cols-3 gap-2 text-center text-sm">
+                        <div className="rounded-lg bg-background/60 px-1 py-2">
                           <div className="font-semibold">{broadcast.deliveriesCount}</div>
                           <div className="text-xs text-muted-foreground">receberam</div>
                         </div>
-                        <div className="rounded-lg bg-background/60 p-3">
+                        <div className="rounded-lg bg-background/60 px-1 py-2">
                           <div className="font-semibold">{broadcast.viewsCount}</div>
-                          <div className="text-xs text-muted-foreground">visualizaram</div>
+                          <div className="text-xs text-muted-foreground">viram</div>
                         </div>
-                        <div className="rounded-lg bg-background/60 p-3">
+                        <div className="rounded-lg bg-background/60 px-1 py-2">
                           <div className="font-semibold">{broadcast.responsesCount}</div>
-                          <div className="text-xs text-muted-foreground">abriram conversa</div>
+                          <div className="text-xs text-muted-foreground">conversaram</div>
                         </div>
                       </div>
                       {broadcast.deliveries.length > 0 ? (
@@ -700,176 +678,36 @@ export default function Radar() {
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Encerrados</p>
                       {inactiveBroadcasts.slice(0, 3).map((broadcast) => (
                         <div key={broadcast.id} className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-                          {broadcast.city}, {broadcast.state} . {broadcast.viewsCount} visualizacoes . {broadcast.responsesCount} conversas
+                          {broadcast.city}, {broadcast.state} · {broadcast.viewsCount} viram · {broadcast.responsesCount} conversaram
                         </div>
                       ))}
                     </div>
                   ) : null}
-                </>
-              )}
             </CardContent>
           </Card>
+          )}
 
-          <Card className="glass overflow-hidden border-primary/20">
-            <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <MapPin className="h-5 w-5 text-primary" />
-                Mapa rápido da atividade
-              </CardTitle>
-              <CardDescription>
-                Visão simplificada por zona para mostrar onde o Radar está mais quente agora na sua região.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
-              {isLoading ? (
-                <div className="py-6 text-center text-muted-foreground">Montando mapa simplificado...</div>
-              ) : heatmap.totalActive === 0 ? (
-                <div className="py-6 text-center text-muted-foreground">
-                  <MapPin className="mx-auto mb-3 h-10 w-10 opacity-30" />
-                  <p>Nenhuma concentração ativa perto de você no momento</p>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/10 bg-primary/5 p-3 text-sm text-muted-foreground">
-                    <Badge className="bg-primary/15 text-brand-pink">{heatmap.totalActive} ativos agora</Badge>
-                    {heatmap.hottestZone ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Flame className="h-4 w-4 text-orange-500" />
-                        Maior concentração em <strong className="text-foreground">{heatmap.hottestZone}</strong> com {hottestZoneCount} radar{hottestZoneCount === 1 ? '' : 'es'}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {heatmap.zones.map((zone) => {
-                      const levelClass =
-                        zone.count >= 3
-                          ? 'border-rose-300 bg-rose-100/70 text-rose-700'
-                          : zone.count >= 1
-                            ? 'border-primary/20 bg-primary/5 text-foreground'
-                            : 'border-border/50 bg-secondary/20 text-muted-foreground';
-                      return (
-                        <div key={zone.id} className={`rounded-2xl border p-3 text-center transition-colors ${levelClass}`}>
-                          <div className="text-xs font-semibold uppercase tracking-[0.14em]">{zone.label}</div>
-                          <div className="mt-2 text-2xl font-bold">{zone.count}</div>
-                          <div className="text-xs">{zone.count === 0 ? 'sem radar' : zone.count === 1 ? '1 radar' : `${zone.count} radares`}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
+          {!isLoading && heatmap.totalActive > 0 && (
+            <Card className="glass overflow-hidden border-primary/20">
+              <CardHeader className="p-4 pb-3">
+                <CardTitle className="text-lg">📍 {heatmap.totalActive} {heatmap.totalActive === 1 ? 'radar ativo' : 'radares ativos'} na sua região</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
+                {heatmap.zones.filter((zone) => zone.count > 0).map((zone) => (
+                  <span key={zone.id} className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm">{zone.label} <b>{zone.count}</b></span>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
-          <Card className="glass overflow-hidden border-primary/30">
-            <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <MessageCircle className="h-5 w-5 text-primary" />
-                Radares que você recebeu
-              </CardTitle>
-              <CardDescription>Quando alguém usar o radar perto da sua cidade, o aviso aparece aqui com o botão de conversa.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
-              {isLoading ? (
-                <div className="py-6 text-center text-muted-foreground">Carregando avisos recebidos...</div>
-              ) : incoming.length === 0 ? (
-                <div className="py-6 text-center text-muted-foreground">
-                  <Eye className="mx-auto mb-3 h-10 w-10 opacity-30" />
-                  <p>Nenhum radar recebido no momento</p>
-                </div>
-              ) : (
-                incoming.map((item) => (
-                  <div key={item.id} className="rounded-xl border border-border/50 bg-secondary/40 p-3.5 sm:p-4">
-                    <div className="mb-3 flex items-start gap-3">
-                      <div className="h-12 w-12 overflow-hidden rounded-full bg-secondary">
-                        {item.sender.avatar ? (
-                          <img src={resolveServerUrl(item.sender.avatar)} alt={item.sender.name} className="h-full w-full object-cover" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-sm font-semibold">
-                            {item.sender.name.charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <button
-                          type="button"
-                          className="text-left font-medium hover:underline"
-                          onClick={() => navigate(getUserProfileHref(item.sender.id, user?.id, '/radar'))}
-                        >
-                          {item.sender.name}
-                        </button>
-                        <div className="text-xs text-muted-foreground">{formatProfileIdentityLine(item.sender) || `${item.city}, ${item.state}`}</div>
-                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" /> ativo ha {formatElapsed(item.createdAt)}</span>
-                          <span>{formatRemaining(item.expiresAt)}</span>
-                          {typeof item.distanceKm === 'number' ? <span>{textoDistancia(item.distanceKm, { cidade: item.city, deVoce: true })}</span> : null}
-                        </div>
-                      </div>
-                    </div>
-                    <p className="mb-3 text-sm leading-6">{item.message}</p>
-                    <div className="mb-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                      <Badge variant="secondary">{audienceLabel(item.targetGender)}</Badge>
-                      <Badge variant="secondary">{item.radius} km</Badge>
-                      <Badge variant="secondary">{item.durationHours} h</Badge>
-                      {item.zoneLabel ? <Badge variant="secondary">{item.zoneLabel}</Badge> : null}
-                    </div>
-                    <Button className="h-11 w-full gap-2 rounded-xl bg-gradient-primary hover:opacity-90" onClick={() => void handleContactRadar(item.id)}>
-                      <MessageCircle className="h-4 w-4" />
-                      Conversar sobre este radar
-                    </Button>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="glass overflow-hidden">
-            <CardContent className="p-4 sm:pt-6">
-              <div className="grid grid-cols-3 gap-2 text-center sm:gap-4">
-                <div>
-                  <p className="text-xl font-bold text-primary sm:text-2xl">{totalDeliveries}</p>
-                  <p className="text-xs text-muted-foreground">Receberam</p>
-                </div>
-                <div>
-                  <p className="text-xl font-bold text-primary sm:text-2xl">{totalViews}</p>
-                  <p className="text-xs text-muted-foreground">Visualizaram</p>
-                </div>
-                <div>
-                  <p className="text-xl font-bold text-primary sm:text-2xl">{totalResponses}</p>
-                  <p className="text-xs text-muted-foreground">Conversaram</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="glass overflow-hidden border-primary/30">
-            <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Sparkles className="h-5 w-5 text-primary" />
-                Como o radar funciona
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>Quem recebe abre esta mesma tela e encontra seu aviso na área de radares recebidos.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>Ao abrir o aviso, a pessoa entra como recebida e visualizada no seu painel.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>Quando a pessoa toca em conversar, o sistema abre o chat e marca isso como resposta do radar.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-success" />
-                  <span>O aviso dura de 1 a 72 horas, como você escolher.</span>
-                </li>
-              </ul>
-            </CardContent>
-          </Card>
+          <details className="group rounded-2xl border border-border/60 px-4 text-sm">
+            <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between font-semibold">Como funciona <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /></summary>
+            <ul className="space-y-2 pb-4 text-muted-foreground">
+              <li>Quem combina com você perto da cidade recebe o aviso e pode chamar no chat.</li>
+              <li>Você vê quem recebeu, quem viu e quem conversou.</li>
+              <li>No modo anônimo, seu nome não aparece no aviso.</li>
+            </ul>
+          </details>
         </div>
       </div>
 

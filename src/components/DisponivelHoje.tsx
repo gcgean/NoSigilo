@@ -59,8 +59,8 @@ export default function DisponivelHoje() {
           <p className="text-lg font-bold">🔥 Disponíveis hoje</p>
           <p className="text-sm text-muted-foreground">
             {meuAte
-              ? `Você está disponível até ${hora(meuAte)}. Seu perfil aparece com o selo e no topo do Match.`
-              : `A fim de sair hoje? Fique ${horas}h em destaque com o selo 🔥 no perfil e no topo do Match.`}
+              ? `Você está disponível até ${hora(meuAte)}, no topo do Match.`
+              : `Fique ${horas}h com o selo 🔥 e no topo do Match.`}
           </p>
         </div>
         {meuAte ? (
@@ -86,7 +86,7 @@ export default function DisponivelHoje() {
           ))}
         </div>
       ) : (
-        <p className="mt-3 text-xs text-muted-foreground">Ninguém do seu estado está disponível agora. Seja o primeiro: quem ativa aparece aqui para todo mundo.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Ninguém do seu estado ainda. Seja o primeiro.</p>
       )}
 
       <SemTokensDialog open={semTokens} onOpenChange={setSemTokens} custo={custo} recurso="Ficar disponível hoje" aoComprar={() => void ativar()} />

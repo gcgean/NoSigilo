@@ -3,7 +3,7 @@ import { registrarUsoCasa } from '@/utils/usoDaCasa';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Camera, Crown, Lock, Send, Users, X } from 'lucide-react';
+import { ArrowLeft, Camera, Crown, Send, Users, X } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { useSocket } from '@/contexts/SocketContext';
@@ -37,6 +37,7 @@ import { ArrastaParaResponder, BotoesDeNovas, Citacao, LinhaNaoLidas, SugestoesD
 import { useRolagemDoChat } from '@/hooks/useRolagemDoChat';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
+import SaibaMais from '@/components/SaibaMais';
 import TemaDaProxima from '@/components/TemaDaProxima';
 import CabinesFechadas, { CabinesAbertas, type CabineFechada } from '@/components/CabinesFechadas';
 import { BarraDasSalas, ResumoDasCabines, contarCabines } from '@/components/NavegacaoDaCasa';
@@ -114,6 +115,14 @@ const TEMA_DA_SALA: Record<string, { card: string; botao: string; foco1: string;
   quarto: { card: 'bg-gradient-to-br from-red-950/90 to-rose-950/80 ring-red-600/50', botao: 'bg-gradient-to-r from-red-700 to-rose-700', foco1: 'bg-red-700/35', foco2: 'bg-rose-900/40', fundo: 'bg-black', chamas: '🔥🔥🔥', selo: 'MUITO QUENTE' },
   cuckold: { card: 'bg-gradient-to-br from-amber-950/80 to-red-950/90 ring-amber-500/50 shadow-[0_0_24px_rgba(245,158,11,0.25)]', botao: 'bg-gradient-to-r from-amber-600 to-red-700', foco1: 'bg-amber-600/30', foco2: 'bg-red-800/40', fundo: 'bg-black', chamas: '🔥🔥🔥', selo: 'HOMENS LIBERADOS' },
   glory: { card: 'bg-gradient-to-br from-black to-red-950 ring-red-500/70 shadow-[0_0_30px_rgba(220,38,38,0.35)]', botao: 'bg-gradient-to-r from-red-800 to-black ring-1 ring-red-500', foco1: 'bg-red-600/40', foco2: 'bg-red-900/50', fundo: 'bg-black', chamas: '🔥🔥🔥🔥', selo: 'PROIBIDÃO' },
+};
+/** Uma frase por sala na entrada; a descrição inteira (com a regra de quem entra) abre no "Saiba mais". */
+const RESUMO_DA_SALA: Record<string, string> = {
+  salao: 'Para conhecer e provocar.',
+  casais: 'Só casais e mulheres.',
+  quarto: 'Para brincar de verdade.',
+  cuckold: 'Casais exibem a esposa. Solteiros entram sem fila.',
+  glory: 'Todo mundo se pega. Solteiro conquista a entrada.',
 };
 const temaDaSala = (id: string) => TEMA_DA_SALA[id] ?? TEMA_DA_SALA.salao;
 
@@ -2508,15 +2517,12 @@ export default function Casa() {
                 Portugal) vê só o texto do Brasil (20/11/2026, pedido do dono). */}
             {perfilDePortugal && !noiteDoBrasilAberta ? (
               <>
-                A casa de swing online do NoSigilo. <b>Noite de Portugal: sexta e sábado às 22h, até à 1h (hora de Lisboa)</b>, só com perfis de Portugal:
-                salas ao vivo com casais, mulheres e singles, brincadeiras quentes e cabine a dois. Depois ainda dá para seguir na noite do Brasil,
-                que abre {aHora(horaEmLisboa(22))} de Lisboa.
+                A casa de swing online. <b>Noite de Portugal: sexta e sábado, das 22h à 1h (hora de Lisboa)</b>. Depois, a noite do Brasil abre {aHora(horaEmLisboa(22))} de Lisboa.
               </>
             ) : (
               <>
-                A casa de swing online do NoSigilo. Toda <b>sexta às 22h, até 1h, e sábado às 22h, até 2h</b>
-                {user?.dePortugal && !noiteDoBrasilAberta ? <> (horário de Brasília; <b>{horarioDaCasaEmLisboa()}</b>)</> : null}: salas ao vivo com casais, mulheres e singles,
-                brincadeiras quentes e cabine a dois.
+                A casa de swing online. <b>Sexta, das 22h à 1h, e sábado, das 22h às 2h</b>
+                {user?.dePortugal && !noiteDoBrasilAberta ? <> (horário de Brasília; <b>{horarioDaCasaEmLisboa()}</b>)</> : null}.
               </>
             )}
           </p>
@@ -2553,7 +2559,6 @@ export default function Casa() {
             <h2 className="font-bold">Próximo encontro</h2>
             <p>{new Date(info.proximoEncontro.inicio).toLocaleString('pt-BR', { timeZone: user?.dePortugal ? 'Europe/Lisbon' : 'America/Sao_Paulo', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · {user?.dePortugal ? 'hora de Lisboa' : 'horário de Brasília'}</p>
             <TemaDaProxima tema={info.proximoEncontro.tema} />
-            <p className="text-sm">Recepção no Salão, brincadeiras da noite e interação nas salas.</p>
             <p className="text-sm">{info.proximoEncontro.reservas} confirmações</p>
             {info.proximoEncontro.reservado ? <div className="space-y-2">
               <p className="font-semibold text-emerald-300">Presença confirmada</p>
@@ -2612,11 +2617,13 @@ export default function Casa() {
                 <div className="flex items-start gap-3">
                   <span className="text-3xl leading-none">{s.emoji}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
                       {s.nome}
-                      <span className="ml-2 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">{temaDaSala(s.id).chamas} {temaDaSala(s.id).selo}</span>
+                      <span className="whitespace-nowrap rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">{temaDaSala(s.id).chamas} {temaDaSala(s.id).selo}</span>
                     </p>
-                    <p className="text-sm text-white/70">{s.descricao}</p>
+                    {RESUMO_DA_SALA[s.id]
+                      ? <SaibaMais className="text-white/70" resumo={RESUMO_DA_SALA[s.id]}><span className="text-sm text-white/80">{s.descricao}</span></SaibaMais>
+                      : <p className="text-sm text-white/70">{s.descricao}</p>}
                     {info?.aberta && (
                       <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-white/70">
                         <span className="flex items-center gap-1"><Users className="h-3 w-3" />{s.total}</span>
@@ -2639,7 +2646,6 @@ export default function Casa() {
                       : info.podeFalar ? 'Entrar' : 'Espiar'}
                   </Button>
                 )}
-                {!info?.aberta && <p className="mt-2 flex items-center gap-1 text-xs text-white/50"><Lock className="h-3 w-3" />Abre sexta e sábado às 22h</p>}
               </div>
             );
           })}
@@ -2649,19 +2655,24 @@ export default function Casa() {
         {info?.aberta && <CabinesFechadas cabines={info.cabinesFechadas ?? []} pedindo={pedindoCabine} onPedir={(c) => void pedirCabineFechada(c)} />}
 
         <div className="rounded-3xl bg-gradient-to-br from-fuchsia-800/60 to-rose-800/60 p-5">
-          <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-200">💋 O que rola lá dentro</p>
-          <ul className="mt-3 grid gap-1.5 text-sm text-white/85">
-            <li>🟢🟡🟣🔴 Pulseira da noite: todo mundo sabe o que você topa</li>
-            <li>👑 Destaque da Semana: a Casa vota no homem, na mulher e no casal, e quem ganha leva coroa no perfil</li>
-            <li>🎭 Esposa no Palco: a sala vota no que ela faz, no Quarto Cuckold</li>
-            <li>💞 Diga o que te dá tesão, em segredo, e veja quem combina com você</li>
-            <li>💋 A Lola puxa o jogo: eu nunca, verdade ou desafio, duelos e desafios com foto</li>
-            <li>🍸 Bar: pague um drink pra quem te chamou atenção</li>
-            <li>👀 Olhares cruzados viram cabine, de porta fechada ou aberta</li>
-            <li>😈 Desafios valendo tokens entre casais</li>
-            <li>🎆 Show da Meia-Noite e 🏆 ranking dos casais</li>
+          <p className="font-semibold">💋 O que rola lá dentro</p>
+          <ul className="mt-2 grid gap-1.5 text-sm text-white/85">
+            <li>🟢 Pulseira que mostra o que você topa</li>
+            <li>💋 Jogos e desafios com a Lola</li>
+            <li>👀 Cabine a dois, de porta aberta ou fechada</li>
             <li>🎁 +5 tokens por noite só por entrar</li>
           </ul>
+          <details className="group mt-2 text-sm text-white/85">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center font-semibold text-fuchsia-200 underline-offset-2 hover:underline group-open:hidden">Ver tudo</summary>
+            <ul className="grid gap-1.5">
+              <li>🎭 Esposa no Palco: a sala vota no que ela faz</li>
+              <li>💞 Diga em segredo o que te dá tesão e veja quem combina</li>
+              <li>👑 Destaque da Semana: a Casa vota e quem ganha leva coroa</li>
+              <li>🍸 Bar: pague um drink pra quem te chamou atenção</li>
+              <li>😈 Desafios valendo tokens entre casais</li>
+              <li>🎆 Show da Meia-Noite</li>
+            </ul>
+          </details>
         </div>
 
         <div className="rounded-3xl bg-white/5 p-5 ring-1 ring-white/10">

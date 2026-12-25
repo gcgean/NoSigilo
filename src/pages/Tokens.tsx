@@ -1,8 +1,9 @@
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useEffect, useCallback, useState } from 'react';
 import NomePerfil from '@/components/NomePerfil';
+import SaibaMais from '@/components/SaibaMais';
 import ComprarTokens from '@/components/ComprarTokens';
-import { Coins, TrendingUp, Gift, Trophy, Zap, Loader2 } from 'lucide-react';
+import { Coins, Trophy, Zap, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -39,6 +40,12 @@ const ACTION_LABELS: Record<string, string> = {
   pedido_destaque: 'Destaque de pedido de contato',
 };
 
+/** Uma linha por missão no celular; sem nome curto, vale o texto do servidor. */
+const MISSAO_CURTA: Record<string, string> = {
+  checkin: 'Primeira interação do dia', like: 'Curtir', comment: 'Comentar',
+  photo: 'Enviar foto ou vídeo', story: 'Publicar story', post: 'Publicar no feed',
+};
+
 const RANKING_TABS: Array<{ id: 'homem' | 'mulher' | 'casal'; label: string }> = [
   { id: 'homem', label: 'Homens' },
   { id: 'mulher', label: 'Mulheres' },
@@ -53,6 +60,7 @@ export default function Tokens() {
   const [ranking, setRanking] = useState<TokenRankingEntry[]>([]);
   const [rankLoading, setRankLoading] = useState(true);
   const [boosting, setBoosting] = useState(false);
+  const [historicoTodo, setHistoricoTodo] = useState(false);
   const { on, off } = useSocket();
   const { toast } = useToast();
 
@@ -110,33 +118,12 @@ export default function Tokens() {
         <p className="text-4xl font-extrabold text-amber-400">
           {points} <span className="text-base font-medium text-muted-foreground">pts</span>
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          A cada {perDay} pontos você ganha <strong className="text-foreground">1 dia grátis</strong> automaticamente.
-        </p>
-
-        {/* Progresso */}
-        <div className="mt-4">
-          <div className="mb-1 flex justify-between text-xs text-muted-foreground">
-            <span>Próximo dia grátis</span>
-            <span>{progress}/{perDay}</span>
-          </div>
+        <div className="mt-3">
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-primary transition-all" style={{ width: `${pct}%` }} />
           </div>
-        </div>
-
-        {/* Stats */}
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl border bg-background/60 p-3 text-center">
-            <TrendingUp className="mx-auto mb-1 h-4 w-4 text-primary" />
-            <p className="text-lg font-bold">{summary?.total ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Total acumulado</p>
-          </div>
-          <div className="rounded-xl border bg-background/60 p-3 text-center">
-            <Gift className="mx-auto mb-1 h-4 w-4 text-emerald-500" />
-            <p className="text-lg font-bold">{summary?.freeDays ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Dias já ganhos (total)</p>
-          </div>
+          <p className="mt-1.5 text-sm">Faltam <strong>{perDay - progress}</strong> pontos para <strong>1 dia grátis</strong></p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Total: {summary?.total ?? 0} pontos · Dias já ganhos: {summary?.freeDays ?? 0}</p>
         </div>
         {!!summary?.freeDays && summary.freeUntil && (
           <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-center text-xs">
@@ -145,7 +132,7 @@ export default function Tokens() {
         )}
         {summary?.freeDaysUsed && (
           <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-center text-xs">
-            Nenhum dia grátis valendo agora: os {summary.freeDays} que você ganhou já foram usados. Cada dia dura 24 horas e começa na hora em que você completa {perDay} pontos.
+            Nenhum dia grátis valendo agora: os {summary.freeDays} que você ganhou já foram usados. Cada um dura 24 horas.
           </p>
         )}
       </Card>
@@ -153,20 +140,15 @@ export default function Tokens() {
       {/* Como ganhar pontos (o que já fez hoje) */}
       {summary?.comoGanhar && summary.comoGanhar.length > 0 && (
         <Card className="p-4">
-          <h2 className="text-sm font-bold">Como ganhar pontos</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Todo dia recomeça. Cada {perDay} pontos vira 1 dia grátis.</p>
-          <ul className="mt-3 space-y-2">
+          <h2 className="text-sm font-bold">Ganhe pontos hoje</h2>
+          <ul className="mt-2 divide-y divide-border/60">
             {summary.comoGanhar.map((m) => {
               const completo = m.hoje >= m.limite;
               return (
-                <li key={m.acao} className="flex items-center justify-between gap-3 rounded-lg border bg-background/60 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className={cn('text-sm font-medium', completo && 'text-muted-foreground line-through')}>{m.texto}</p>
-                    <p className="text-xs text-muted-foreground">
-                      +{m.pontos} {m.pontos === 1 ? 'ponto' : 'pontos'}{m.limite > 1 ? ` cada · até ${m.limite} por dia` : ''}
-                    </p>
-                  </div>
-                  <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', completo ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-secondary text-muted-foreground')}>
+                <li key={m.acao} className="flex min-h-[44px] items-center gap-3">
+                  <span className={cn('min-w-0 flex-1 text-sm', completo && 'text-muted-foreground')}>{MISSAO_CURTA[m.acao] ?? m.texto}</span>
+                  <span className="shrink-0 text-sm font-bold text-amber-500">+{m.pontos}</span>
+                  <span className={cn('w-12 shrink-0 text-right text-xs font-semibold tabular-nums', completo ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>
                     {completo ? '✓ feito' : `${m.hoje}/${m.limite}`}
                   </span>
                 </li>
@@ -193,7 +175,7 @@ export default function Tokens() {
               </p>
             ) : (
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Apareça <strong className="text-foreground">no topo</strong> da descoberta por {summary?.boostHours ?? 24}h. Mais visitas, curtidas e matches.
+                Fique <strong className="text-foreground">no topo</strong> por {summary?.boostHours ?? 24}h.
               </p>
             )}
           </div>
@@ -208,7 +190,7 @@ export default function Tokens() {
         </Button>
         {summary !== null && summary.points < (summary.boostCost ?? 30) && !summary.boostUntil && (
           <p className="mt-2 text-center text-sm text-muted-foreground">
-            Você precisa de {summary.boostCost ?? 30} tokens. Interaja para ganhar mais!
+            Faltam {(summary.boostCost ?? 30) - summary.points} tokens.
           </p>
         )}
       </Card>
@@ -219,12 +201,9 @@ export default function Tokens() {
           <Trophy className="h-4 w-4 text-amber-400" />
           <h2 className="text-sm font-semibold uppercase tracking-wider">Ranking do mês</h2>
         </div>
-        <p className="-mt-2 mb-2 text-sm text-muted-foreground">
-          Conta os pontos ganhos no mês atual. Zera no dia 1º de cada mês — seu saldo e dias grátis não são afetados.
-        </p>
-        <div className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-600 dark:text-amber-400">
-          🏆 <strong>Prêmio do mês:</strong> top 3 de cada categoria ganham dias premium + selo no perfil — 🥇 7 dias · 🥈 3 dias · 🥉 1 dia.
-        </div>
+        <SaibaMais className="-mt-1 mb-3" resumo="🏆 Prêmio em dias Premium: 🥇 7 · 🥈 3 · 🥉 1.">
+          Os 3 primeiros de cada categoria ganham também um selo no perfil. Conta os pontos ganhos no mês e zera no dia 1º: seu saldo e seus dias grátis não mudam.
+        </SaibaMais>
         <div className="mb-3 flex gap-2">
           {RANKING_TABS.map((t) => (
             <button
@@ -279,7 +258,7 @@ export default function Tokens() {
           </p>
         ) : (
           <div className="space-y-1.5">
-            {summary!.history.map((h, i) => (
+            {summary!.history.slice(0, historicoTodo ? undefined : 5).map((h, i) => (
               <div key={i} className="flex items-center justify-between rounded-lg bg-secondary/30 px-3 py-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm">{ACTION_LABELS[h.action] ?? h.action}</p>
@@ -290,6 +269,9 @@ export default function Tokens() {
                 </span>
               </div>
             ))}
+            {!historicoTodo && summary!.history.length > 5 && (
+              <Button variant="ghost" className="h-11 w-full" onClick={() => setHistoricoTodo(true)}>Ver mais</Button>
+            )}
           </div>
         )}
       </Card>

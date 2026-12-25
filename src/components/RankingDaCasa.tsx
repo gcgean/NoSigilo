@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
+import SaibaMais from '@/components/SaibaMais';
 import { Button } from '@/components/ui/button';
 
 /** Ranking d'A Casa: pontos de desafios, duelos, relâmpagos e drinks (noite ou mês). */
@@ -30,7 +31,7 @@ export default function RankingDaCasa() {
         <Button size="sm" variant={cat === 'todos' ? 'default' : 'outline'} className="h-9 text-xs sm:h-7" onClick={() => setCat('todos')}>Todos</Button>
       </div>
       {linhas === null && <p className="text-xs text-muted-foreground">Carregando…</p>}
-      {linhas?.length === 0 && <p className="text-xs text-muted-foreground">Ninguém pontuou ainda. Vote nas brincadeiras, cumpra desafios e receba drinks para subir 🔥</p>}
+      {linhas?.length === 0 && <p className="text-xs text-muted-foreground">Ninguém pontuou ainda.</p>}
       <ol className="space-y-1.5">
         {linhas?.map((l) => (
           <li key={l.id} className="flex items-center gap-3 rounded-xl border p-2">
@@ -43,9 +44,9 @@ export default function RankingDaCasa() {
           </li>
         ))}
       </ol>
-      <p className="text-[11px] text-muted-foreground">
-        Pontos: votar nas brincadeiras 2 · acertar o quiz 5 · duelo de um toque 10 (participar 5) · desafio da foto 10 · desafio sugerido cumprido 10 · esposa no palco 15 · duelo de foto 30 (participar 5) · relâmpago 15 (cumprir 5) · drink recebido 2
-      </p>
+      <SaibaMais resumo="Jogue e receba drinks para subir.">
+        Votar nas brincadeiras 2 · acertar o quiz 5 · duelo de um toque 10 (participar 5) · desafio da foto 10 · desafio sugerido cumprido 10 · esposa no palco 15 · duelo de foto 30 (participar 5) · relâmpago 15 (cumprir 5) · drink recebido 2
+      </SaibaMais>
     </div>
   );
 }

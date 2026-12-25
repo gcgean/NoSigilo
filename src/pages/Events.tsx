@@ -493,11 +493,8 @@ export default function Events() {
   return (
     <div className="max-w-4xl mx-auto w-full">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold">Eventos</h1>
-          <p className="text-muted-foreground">Encontros e festas da comunidade</p>
-        </div>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Eventos</h1>
 
         <Dialog
           open={showCreateDialog}
@@ -511,9 +508,9 @@ export default function Events() {
           }}
         >
           <DialogTrigger asChild>
-            <Button className="w-full sm:w-auto bg-gradient-primary hover:opacity-90 gap-2">
+            <Button className="h-11 shrink-0 gap-1.5 bg-gradient-primary hover:opacity-90">
               <Plus className="w-4 h-4" />
-              Criar Evento
+              Criar evento
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6 max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
@@ -1226,61 +1223,14 @@ export default function Events() {
 
       {/* Empty State */}
       {events.length === 0 && (
-        <div className="glass rounded-xl overflow-hidden">
-          {/* Hero */}
-          <div className="px-6 py-10 text-center border-b border-border/50">
-            <div className="flex justify-center gap-3 mb-4 text-4xl">
-              <span>🎉</span><span>👋</span><span>🍷</span>
-            </div>
-            <h3 className="text-xl font-bold mb-2">Seja o primeiro a criar um evento</h3>
-            <p className="text-muted-foreground text-sm max-w-sm mx-auto">
-              Organize um encontro, festa ou jantar e notifique pessoas da sua região em segundos.
-            </p>
-            <Button
-              onClick={() => setShowCreateDialog(true)}
-              className="mt-6 bg-gradient-primary hover:opacity-90 gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              Criar meu primeiro evento
-            </Button>
-          </div>
-
-          {/* How it works */}
-          <div className="px-6 py-6">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-4">Como funciona</p>
-            <div className="space-y-4">
-              {[
-                { step: '1', icon: '📝', title: 'Crie o evento', desc: 'Dê um nome, data, local e tipo — festa, encontro, jantar e muito mais.' },
-                { step: '2', icon: '📣', title: 'Notifique a comunidade', desc: 'Envie notificações para pessoas próximas por cidade, faixa etária e gênero.' },
-                { step: '3', icon: '✅', title: 'Receba confirmações', desc: 'Acompanhe em tempo real quem vai confirmar presença no seu evento.' },
-              ].map(({ step, icon, title, desc }) => (
-                <div key={step} className="flex items-start gap-4">
-                  <div className="shrink-0 w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-lg">
-                    {icon}
-                  </div>
-                  <div>
-                    <p className="font-medium text-sm">{title}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Event type pills */}
-          <div className="px-6 pb-6">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Tipos de evento</p>
-            <div className="flex flex-wrap gap-2">
-              {EVENT_TYPES.map((t) => (
-                <span
-                  key={t.value}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs"
-                >
-                  {t.icon} {t.label}
-                </span>
-              ))}
-            </div>
-          </div>
+        <div className="glass rounded-xl px-6 py-10 text-center">
+          <p className="mb-3 text-4xl">🎉</p>
+          <h2 className="text-lg font-bold">Nenhum evento por enquanto</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Crie o seu e avise quem está perto.</p>
+          <Button onClick={() => (premiumAccess ? setShowCreateDialog(true) : setPaywallOpen(true))} className="mt-5 h-11 gap-2 bg-gradient-primary hover:opacity-90">
+            <Plus className="w-4 h-4" />
+            Criar evento
+          </Button>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Coins, Copy, CreditCard, Loader2, QrCode } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import SaibaMais from '@/components/SaibaMais';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -106,9 +107,9 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
     <Card ref={ancora} className="space-y-4 border-amber-400/30 bg-gradient-to-br from-amber-500/10 via-background to-primary/10 p-5">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-bold"><Coins className="h-5 w-5 text-amber-400" /> Comprar tokens</h2>
-        <p className="text-xs text-muted-foreground">
-          Use para <strong className="text-foreground">⭐ Super Curtida</strong> no Match (5), <strong className="text-foreground">🔥 Disponível hoje</strong> (10), 📌 story em destaque (15), 💌 destacar pedido de contato (20), destacar seu perfil (30), 🎉 destacar evento (30) e 🎁 presentes no chat. Tokens comprados não viram dias grátis.
-        </p>
+        <SaibaMais resumo="Para destaques e presentes. Não viram dias grátis.">
+          ⭐ Super Curtida no Match (5) · 🔥 Disponível hoje (10) · 📌 story em destaque (15) · 💌 destacar pedido de contato (20) · ⚡ destacar seu perfil (30) · 🎉 destacar evento (30) · 🎁 presentes no chat.
+        </SaibaMais>
       </div>
 
       {semAcesso && (
