@@ -23,6 +23,7 @@ import { onboardingService, authService, marcarPassoCadastro } from '@/services/
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { useAgeGate } from '@/contexts/AgeGateContext';
 import { sugestaoDeEmail } from '@/utils/ajudaCadastro';
+import { sugerirApelido } from '@/utils/apelido';
 import { marcarNovoCadastro } from '@/utils/primeiroAcesso';
 import BrandLogo from '@/components/BrandLogo';
 
@@ -197,8 +198,12 @@ export default function Register() {
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const [selectedSuggestionIds, setSelectedSuggestionIds] = useState<string[]>([]);
 
+  // Apelido que nós colocamos: enquanto a pessoa não mexe, dá para trocar por outro livre.
+  const [apelidoInicial] = useState(() => { const perfil = rascunho?.gender || initialProfile; return !rascunho?.name && perfil ? sugerirApelido(perfil) : ''; });
+  const apelidoSugerido = useRef(apelidoInicial);
+  const trocasDeApelido = useRef(0);
   const [formData, setFormData] = useState({
-    name: rascunho?.name ?? '',
+    name: rascunho?.name || apelidoInicial,
     email: rascunho?.email ?? '',
     // A senha nunca é persistida: fica só em memória.
     password: '',
@@ -262,6 +267,13 @@ export default function Register() {
     });
     dismiss();
   };
+
+  const usarApelido = (perfil = formData.gender) => {
+    apelidoSugerido.current = sugerirApelido(perfil, apelidoSugerido.current);
+    setNameStatus('idle');
+    updateField('name', apelidoSugerido.current);
+  };
+  const nomeEhSugestao = !!formData.name && formData.name === apelidoSugerido.current;
 
   // Validação ao sair do campo: com o "Próximo" desabilitado, sem isto o
   // usuário via só um botão apagado, sem saber o que estava errado.
@@ -354,6 +366,14 @@ export default function Register() {
     return () => { cancelled = true; clearTimeout(t); };
   }, [formData.name]);
 
+  // O apelido que nós sugerimos já existe: troca sozinho, a pessoa nem vê o erro.
+  useEffect(() => {
+    if ((nameStatus !== 'taken' && nameStatus !== 'blacklisted') || !nomeEhSugestao || trocasDeApelido.current >= 5) return;
+    trocasDeApelido.current += 1;
+    usarApelido();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nameStatus]);
+
   // ── Load suggestions when reaching step 3 ────────────────────────────────
   useEffect(() => {
     if (currentStep !== 3 || !formData.gender) return;
@@ -391,10 +411,10 @@ export default function Register() {
         ? EMAIL_RE.test(formData.email.trim()) && formData.password.length >= 6
         : true;
 
-  // ── Card select — auto-focus name after picking ───────────────────────────
+  // ── Card select — já traz um apelido; sem foco no campo, para o teclado não cobrir o botão ───────────────────────────
   const handleSelectGender = (value: string) => {
     updateField('gender', value);
-    setTimeout(() => nameInputRef.current?.focus(), 180);
+    if (!formData.name.trim() || nomeEhSugestao) usarApelido(value);
   };
 
   // ── Navigation ────────────────────────────────────────────────────────────
@@ -409,6 +429,7 @@ export default function Register() {
         marcarErro('name', 'Como quer ser chamado?', 'Informe seu nome ou apelido.');
         return;
       }
+      if (nomeEhSugestao && (nameStatus === 'taken' || nameStatus === 'blacklisted')) { usarApelido(); return; }
       if (nameStatus === 'taken' || nameStatus === 'blacklisted') {
         marcarPassoCadastro(nameStatus === 'blacklisted' ? 'erro_name_bloqueado' : 'erro_name_em_uso');
         marcarErro('name', nameStatus === 'blacklisted' ? 'Nome indisponível' : 'Nome já em uso', sugestoesNome.length ? 'Toque numa das sugestões abaixo ou escolha outro.' : 'Escolha outro nome para continuar.');
@@ -419,6 +440,7 @@ export default function Register() {
         try {
           setIsLoading(true);
           const { available, reason } = await authService.checkName(formData.name.trim());
+          if (!available && nomeEhSugestao) { usarApelido(); return; }
           if (!available) {
             setNameStatus(reason === 'blacklisted' ? 'blacklisted' : 'taken');
             marcarErro('name', reason === 'blacklisted' ? 'Nome indisponível' : 'Nome já em uso', 'Escolha outro nome para continuar.');
@@ -764,7 +786,9 @@ export default function Register() {
                       (nameStatus === 'taken' || nameStatus === 'blacklisted' || fieldErrors.name) && 'border-destructive focus-visible:ring-destructive/40'
                     )}
                     autoComplete="nickname"
-                    onBlur={() => validarAoSair('name')}
+                    // Tocou para trocar: seleciona tudo, e a primeira letra já substitui a sugestão.
+                    onFocus={(e) => { if (nomeEhSugestao) e.target.select(); }}
+                    onBlur={() => (!formData.name.trim() && formData.gender ? usarApelido() : validarAoSair('name'))}
                     aria-invalid={fieldErrors.name ? true : undefined}
                     aria-describedby={fieldErrors.name ? 'erro-name' : undefined}
                   />
@@ -773,13 +797,18 @@ export default function Register() {
                       {fieldErrors.name}
                     </p>
                   ) : null}
-                  {nameStatus === 'checking' && (
+                  {nameStatus === 'checking' && !nomeEhSugestao && (
                     <p className="px-1 text-xs text-muted-foreground">Verificando disponibilidade…</p>
                   )}
-                  {nameStatus === 'available' && (
+                  {nomeEhSugestao ? (
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <p className="text-xs text-muted-foreground">Use este apelido ou escreva o seu. Dá para mudar depois.</p>
+                      <button type="button" onClick={() => { trocasDeApelido.current = 0; usarApelido(); }} className="min-h-11 shrink-0 px-2 text-sm font-semibold text-primary">Trocar</button>
+                    </div>
+                  ) : nameStatus === 'available' && (
                     <p className="px-1 text-xs font-medium text-emerald-600">✓ Nome disponível</p>
                   )}
-                  {nameStatus === 'taken' && (
+                  {nameStatus === 'taken' && !nomeEhSugestao && (
                     <div className="space-y-2 px-1">
                       <p className="text-xs font-medium text-destructive">
                         Esse nome já está em uso.{sugestoesNome.length ? ' Que tal um destes? É só tocar:' : ' Escolha outro.'}
@@ -803,7 +832,7 @@ export default function Register() {
                   {nameStatus === 'blacklisted' && (
                     <p className="px-1 text-xs font-medium text-destructive">Esse nome não está disponível. Escolha outro.</p>
                   )}
-                  {nameStatus === 'idle' && !fieldErrors.name && (
+                  {nameStatus === 'idle' && !fieldErrors.name && !nomeEhSugestao && (
                     <p className="px-1 text-xs text-muted-foreground/70">
                       É o nome visível no seu perfil. Pode ser apelido — sem sobrenome necessário.
                     </p>
@@ -833,6 +862,12 @@ export default function Register() {
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     E-mail e senha são privados — nunca aparecem no perfil.
                   </p>
+                  {nomeEhSugestao && (
+                    <p className="mt-1 flex items-center gap-1 text-sm">
+                      <span className="min-w-0 truncate">Seu apelido: <strong>{formData.name}</strong></span>
+                      <button type="button" onClick={handleBack} className="min-h-11 shrink-0 px-2 font-semibold text-primary">Trocar</button>
+                    </p>
+                  )}
                 </div>
 
                 {/* Google Sign-In — fastest path */}

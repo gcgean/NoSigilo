@@ -984,7 +984,7 @@ function faqCidade(city, st) {
       // posições 38 a 71 sem a página ter o termo. Resposta honesta: não
       // listamos casas físicas; oferecemos A Casa, que é online.
       p: `Tem casa de swing em ${city.name}?`,
-      r: `O NoSigilo não lista casas de swing físicas. Para quem quer conhecer o clima de uma casa de swing sem sair de ${esc(city.name)}, existe <a href="${CASA_PATH}">A Casa</a>, a casa de swing online do NoSigilo: toda sexta e sábado a partir das 22h, com salas ao vivo de casais, mulheres e singles, e mulher entra grátis. E para encontros presenciais, os filtros mostram casais e singles de ${esc(city.name)} e região.`,
+      r: `O NoSigilo não lista casas de swing físicas. Para quem quer conhecer o clima de uma casa de swing sem sair de ${esc(city.name)}, existe <a href="${CASA_PATH}">A Casa</a>, a casa de swing online do NoSigilo: toda sexta e sábado a partir das 22h, com salas ao vivo de casais, mulheres e singles. E para encontros presenciais, os filtros mostram casais e singles de ${esc(city.name)} e região.`,
     },
     {
       p: 'Preciso ser um casal para entrar?',
@@ -2451,7 +2451,7 @@ function blocoCasaCidade(city) {
       </p>
       <ul>
         <li>Sexta e sábado a partir das 22h</li>
-        <li>Mulher entra grátis</li>
+        <li>Entrar e espiar é grátis</li>
         <li>Discrição total</li>
       </ul>
       <div class="casa-acoes">
@@ -2484,7 +2484,7 @@ function faqCasa(pt = false) {
     { p: 'Moro em Portugal. Posso entrar?',
       r: 'Pode. A Casa é online e a comunidade é a mesma do Brasil, então você conversa com casais e singles de Portugal e do outro lado do Atlântico. É uma boa opção para quem não quer ser visto a entrar numa casa de swing, num país onde todo mundo se conhece.' },
     { p: 'Preciso de pagar para entrar?',
-      r: 'Mulheres entram grátis, com tudo liberado. Sem assinar, qualquer pessoa entra a espreitar: lê a conversa, mas não fala. Para conversar, brincar, mandar foto e ir para a cabine é preciso ser Premium ou estar no período grátis do cadastro (casais têm 15 dias).' },
+      r: 'Sem assinar, qualquer pessoa entra a espreitar: lê a conversa, mas não fala. Para conversar, brincar, mandar foto e ir para a cabine é preciso ser Premium ou estar no período grátis do cadastro.' },
     { p: 'Alguém vai saber que eu entrei?',
       r: 'O seu e-mail e a sua localização exata nunca aparecem, e os perfis do NoSigilo não aparecem no Google. Print e gravação de ecrã são proibidos na Casa: o ecrã leva uma marca d’água com a identificação de quem está a ver, e quem vazar conteúdo é banido. Fotos e vídeos enviados lá dentro são de visualização única.' },
     { p: 'Homem solteiro pode entrar?',
@@ -2498,7 +2498,7 @@ function faqCasa(pt = false) {
     { p: 'Moro no interior e não tem casa de swing na minha cidade. Posso entrar?',
       r: 'Pode. A Casa é online: dá para entrar de qualquer cidade do Brasil. É justamente para quem tem vontade de conhecer o meio liberal e não tem uma casa por perto, ou não quer ser visto entrando numa.' },
     { p: 'Preciso pagar para entrar?',
-      r: 'Mulheres entram grátis, com tudo liberado. Sem assinar, qualquer pessoa entra espiando: lê a conversa, mas não fala. Para conversar, brincar, mandar foto e ir para a cabine é preciso ser Premium ou estar no período grátis do cadastro (casais têm 15 dias).' },
+      r: 'Sem assinar, qualquer pessoa entra espiando: lê a conversa, mas não fala. Para conversar, brincar, mandar foto e ir para a cabine é preciso ser Premium ou estar no período grátis do cadastro.' },
     { p: 'Alguém vai saber que eu entrei?',
       r: 'Seu e-mail e sua localização exata nunca aparecem, e os perfis do NoSigilo não aparecem no Google. Print e gravação de tela são proibidos na Casa: a tela leva uma marca d’água com a identificação de quem está vendo, e quem vazar conteúdo é banido. Fotos e vídeos enviados lá dentro são de visualização única.' },
     { p: 'Homem solteiro pode entrar?',
@@ -2516,8 +2516,8 @@ function casaPage(pt = false) {
     ? 'Casa de Swing Online em Portugal: A Casa, a boate liberal virtual | NoSigilo'
     : 'Casa de Swing Online: A Casa, a boate liberal virtual | NoSigilo';
   const desc = pt
-    ? 'Casa de swing online para quem está em Portugal: salas ao vivo com casais, mulheres e singles de Portugal e do Brasil, sexta e sábado. Mulher entra grátis. Com discrição total.'
-    : 'Casa de swing online e virtual: salas ao vivo com casais, mulheres e singles, toda sexta e sábado a partir das 22h. Mulher entra grátis. Entre de qualquer cidade, com discrição.';
+    ? 'Casa de swing online para quem está em Portugal: salas ao vivo com casais, mulheres e singles de Portugal e do Brasil, sexta e sábado. Entrar e espiar é grátis. Com discrição total.'
+    : 'Casa de swing online e virtual: salas ao vivo com casais, mulheres e singles, toda sexta e sábado a partir das 22h. Entrar e espiar é grátis. Entre de qualquer cidade, com discrição.';
   const faq = faqCasa(pt);
   const jsonld = [
     {
@@ -2547,8 +2547,8 @@ function casaPage(pt = false) {
           sábado, a partir das 22h, casais, mulheres e singles se encontram em salas ao vivo, com brincadeiras,
           bar e cabine reservada. Você entra de qualquer cidade, pelo celular, e só mostra o que quiser.`;
   const horario = pt
-    ? '<strong>Sexta e sábado à noite</strong>&nbsp;· em Portugal, a partir da 1h da madrugada (2h no horário de verão) · mulher entra grátis'
-    : '<strong>Sexta 22h–1h · Sábado 22h–2h</strong>&nbsp;(horário de Brasília) · mulher entra grátis';
+    ? '<strong>Sexta e sábado à noite</strong>&nbsp;· em Portugal, a partir da 1h da madrugada (2h no horário de verão) · entrar e espiar é grátis'
+    : '<strong>Sexta 22h–1h · Sábado 22h–2h</strong>&nbsp;(horário de Brasília) · entrar e espiar é grátis';
   const pertoChips = pt
     ? `<a href="/swing/portugal/">Swing em Portugal</a>${PORTUGAL_CIDADES.map((c) => `<a href="/swing/portugal/${c.slug}/">Swing ${esc(emCidade(c))}</a>`).join('')}`
     : `<a href="/swing/">Swing por estado</a>

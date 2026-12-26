@@ -2,7 +2,7 @@
 // A página pública d'A Casa guarda "/casa" aqui; o padrão continua o Feed.
 // Só destinos desta lista, para ninguém usar isso para mandar a pessoa para fora.
 const CHAVE = 'nosigilo:destino-pos-cadastro';
-const PERMITIDOS = new Set(['/casa', '/casa?reservar=1']);
+const PERMITIDOS = new Set(['/casa', '/casa?reservar=1', '/casa?sala=salao']);
 // Avisa a Casa de que a pessoa acabou de se cadastrar com ela fechada, para
 // mostrar a mensagem "enquanto não abre, aproveite a comunidade".
 const CHAVE_BOAS_VINDAS = 'nosigilo:boas-vindas-casa';
@@ -24,6 +24,11 @@ export function consumirDestinoPosCadastro(padrao: string): string {
   } catch {
     return padrao;
   }
+}
+
+/** O destino guardado (só olha, não consome). */
+export function destinoGuardado(): string {
+  try { return sessionStorage.getItem(CHAVE) || ''; } catch { return ''; }
 }
 
 /** A pessoa está se cadastrando a caminho d'A Casa? (só olha, não consome) */

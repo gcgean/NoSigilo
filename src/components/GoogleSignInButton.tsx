@@ -1,4 +1,7 @@
 import type React from 'react';
+import { useState } from 'react';
+import { abrirNoChrome, presoEmAppNoAndroid } from '@/utils/abrirNoChrome';
+import { destinoGuardado } from '@/utils/destinoPosCadastro';
 import { lePrimeiroToque } from '@/utils/primeiroToque';
 import { leOrigem } from '@/utils/origemCadastro';
 import { VERSAO_POLITICA } from '@/pages/Privacy';
@@ -30,6 +33,7 @@ export default function GoogleSignInButton({
   registrarAceite = false,
   destaque = false,
 }: GoogleSignInButtonProps) {
+  const [abrindoChrome, setAbrindoChrome] = useState(false);
   const handleClick = () => {
     if (destaque) marcarPassoCadastro('google_clicou');
     const params = new URLSearchParams();
@@ -48,7 +52,15 @@ export default function GoogleSignInButton({
     const toque = lePrimeiroToque();
     if (toque) params.set('pt', JSON.stringify(toque).slice(0, 400));
     const query = params.toString();
-    window.location.href = `/api/auth/google${query ? `?${query}` : ''}`;
+    const deSempre = `/api/auth/google${query ? `?${query}` : ''}`;
+    if (presoEmAppNoAndroid()) {
+      const destino = destinoGuardado();
+      if (destino) params.set('ir', destino);
+      setAbrindoChrome(true);
+      abrirNoChrome(`/ir-google?${params}`, deSempre);
+      return;
+    }
+    window.location.href = deSempre;
   };
 
   const botao = (
@@ -81,10 +93,12 @@ export default function GoogleSignInButton({
       {label}
     </button>
   );
-  if (!aceite) return botao;
+  const aviso = abrindoChrome && <p role="status" className="text-center text-xs text-muted-foreground">Abrindo o Chrome, onde sua conta Google já está. Continue por lá.</p>;
+  if (!aceite) return <>{botao}{aviso}</>;
   return (
     <div className="space-y-2">
       {botao}
+      {aviso}
       {aceite}
     </div>
   );

@@ -136,17 +136,13 @@ export default function ACasaPublica() {
             o Quarto Escuro, que está fechado. Volta quando for regravado (os arquivos
             continuam em storage/casa-apresentacao). */}
         <div className="grid gap-2">
-          <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/10 p-4">
-            <p className="font-semibold text-emerald-200">👩 Mulher entra grátis</p>
-            <p className="text-sm text-white/70">Com tudo liberado: conversar, brincar e ir para a cabine.</p>
-          </div>
           <div className="rounded-2xl bg-white/5 p-4">
             <p className="font-semibold">👀 Quer só espiar?</p>
             <p className="text-sm text-white/70">Qualquer pessoa pode entrar e acompanhar as salas sem pagar nada.</p>
           </div>
           <div className="rounded-2xl bg-white/5 p-4">
             <p className="font-semibold">💬 Para participar</p>
-            <p className="text-sm text-white/70">Conversar, brincar e ir para a cabine faz parte do Premium ou do período grátis do cadastro (casais têm 15 dias).</p>
+            <p className="text-sm text-white/70">Conversar, brincar e ir para a cabine faz parte do Premium ou do período grátis do cadastro.</p>
           </div>
         </div>
 

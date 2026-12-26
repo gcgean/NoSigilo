@@ -30,6 +30,9 @@ function primeiraTelaDaSessao(): boolean {
   }
 }
 
+// Endereços com chave de acesso, e-mail ou apelido: registra só a tela, nunca o que vem depois.
+const SO_A_TELA = /^\/(auth\/callback|ir-google|entrar|forgot-password|reset-password)(\/|$)/;
+
 export default function SiteVisitTracker() {
   const location = useLocation();
   const lastTrackedRef = useRef<string>('');
@@ -45,7 +48,7 @@ export default function SiteVisitTracker() {
     const screenHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
 
     void appService.trackVisit({
-      path,
+      path: SO_A_TELA.test(location.pathname) ? location.pathname : path,
       title: typeof document !== 'undefined' ? document.title : '',
       // Nas telas seguintes manda o próprio site como referência: assim elas
       // entram como "dentro do próprio site" em vez de virar "direto", que
