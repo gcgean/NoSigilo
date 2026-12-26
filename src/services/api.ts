@@ -983,7 +983,7 @@ export const usersService = {
   },
 
   /** Testes A/B do cadeado do perfil (20/12/2026): perfil grátis e tela nova. */
-  amostraPerfil: async (userId: string): Promise<{ liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null }> => {
+  amostraPerfil: async (userId: string): Promise<{ liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; pagarDireto?: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null }> => {
     const response = await apiClient.post('/perfis/amostra', { userId });
     return response.data;
   },
@@ -2057,6 +2057,11 @@ export type SubscriptionAnalytics = {
   triais?: {
     total: number; emAndamento: number; encerrados: number; convertidos: number; taxaPct: number;
     porDia: Record<string, number>; porMes: Record<string, number>;
+  } | null;
+  /** Cadastros de cada dia/mês e quantos DESSES já assinaram (em qualquer data). */
+  cadastros?: {
+    porDia: Record<string, { cadastros: number; assinaram: number }>;
+    porMes: Record<string, { cadastros: number; assinaram: number }>;
   } | null;
   /** Compras de tokens pagas (centavos). Somam no faturamento, não em MRR/churn/ARPU. */
   tokens?: {

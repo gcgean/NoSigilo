@@ -35,6 +35,7 @@ import AdminContos from '@/components/AdminContos';
 import AdminVisitantes from '@/components/AdminVisitantes';
 import AdminExclusoes from '@/components/AdminExclusoes';
 import AdminCrescimentoBase from '@/components/AdminCrescimentoBase';
+import AdminTabelaAssinaturas from '@/components/AdminTabelaAssinaturas';
 import AdminPedidos from '@/components/AdminPedidos';
 import AdminTelegramAvisos from '@/components/AdminTelegramAvisos';
 import AdminDenunciasDescartadas from '@/components/AdminDenunciasDescartadas';
@@ -2432,68 +2433,7 @@ export default function Admin() {
                   </div>
 
                   <div>
-                    <div className="mb-2 flex items-center gap-2">
-                      {([['mes', 'Por mês'], ['dia', 'Por dia (60 dias)']] as const).map(([v, rotulo]) => (
-                        <Button
-                          key={v}
-                          size="sm"
-                          variant={vistaAssinaturas === v ? 'default' : 'outline'}
-                          onClick={() => setVistaAssinaturas(v)}
-                        >
-                          {rotulo}
-                        </Button>
-                      ))}
-                    </div>
-                    {(() => {
-                      // Por dia: mais recente primeiro, que é o que se olha no dia a dia.
-                      const porDia = vistaAssinaturas === 'dia';
-                      const linhas = porDia
-                        ? [...(a.daily ?? [])].reverse().map((d) => {
-                            const [, mo, dd] = d.day.split('-');
-                            const semana = new Date(`${d.day}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-                            return { chave: d.day, rotulo: `${dd}/${mo} ${semana}`, ...d };
-                          })
-                        : a.monthly.map((m) => ({ chave: m.month, rotulo: fmtMonth(m.month), ...m }));
-                      if (porDia && linhas.length === 0) {
-                        return <p className="py-4 text-sm text-muted-foreground">O Hub ainda não envia a série diária.</p>;
-                      }
-                      return (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="border-b border-border/50 text-left text-xs text-muted-foreground">
-                                <th className="py-2 pr-3">{porDia ? 'Dia' : 'Mês'}</th>
-                                {/* 03/12/2026: antes "Assinaturas" já trazia o cartão dentro e a coluna Cartão
-                                    parecia somar à parte. Agora Pix + Cartão + Tokens = Total. */}
-                                <th className="px-3 py-2 text-right" title="Assinaturas pagas por Pix ou boleto">Pix</th>
-                                <th className="px-3 py-2 text-right" title="Assinaturas pagas no cartão">Cartão</th>
-                                {a.tokens && <th className="px-3 py-2 text-right">Tokens</th>}
-                                {a.tokens && <th className="px-3 py-2 text-right">Total</th>}
-                                <th className="px-3 py-2 text-right">Novos</th>
-                                <th className="px-3 py-2 text-right" title="Quem estava no teste grátis e fez o 1º pagamento nesse período">Triais convertidos</th>
-                                <th className="px-3 py-2 text-right">Renovações</th>
-                                <th className="px-3 py-2 text-right">Não renovaram</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {linhas.map((m) => (
-                                <tr key={m.chave} className="border-b border-border/30">
-                                  <td className="py-1.5 pr-3 whitespace-nowrap">{m.rotulo}</td>
-                                  <td className="px-3 py-1.5 text-right font-medium text-success">{brl(m.revenueCents - (m.cardRevenueCents ?? 0))}</td>
-                                  <td className="px-3 py-1.5 text-right text-sky-600 dark:text-sky-400">{m.cardRevenueCents ? brl(m.cardRevenueCents) : '—'}</td>
-                                  {a.tokens && <td className="px-3 py-1.5 text-right text-amber-500">{brl(porDia ? tkDia(m.chave) : tkMes(m.chave))}</td>}
-                                  {a.tokens && <td className="px-3 py-1.5 text-right font-semibold">{brl(m.revenueCents + (porDia ? tkDia(m.chave) : tkMes(m.chave)))}</td>}
-                                  <td className="px-3 py-1.5 text-right text-brand-pink">+{m.newCustomers}</td>
-                                  <td className="px-3 py-1.5 text-right text-success">{a.triais ? ((porDia ? a.triais.porDia : a.triais.porMes)[m.chave] ?? 0) : '—'}</td>
-                                  <td className="px-3 py-1.5 text-right">{m.renewals}</td>
-                                  <td className="px-3 py-1.5 text-right text-destructive">{m.churned}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })()}
+                    <AdminTabelaAssinaturas a={a} vista={vistaAssinaturas} onVista={setVistaAssinaturas} />
                   </div>
 
                   <div>

@@ -2,6 +2,7 @@ import { HORA_INCENTIVO_MULHER, HORA_STORIES_NOVOS, INTERVALO_INCENTIVO_DIAS, MA
 import { ordenarStories } from './ordemDosStories.js';
 import { cifrarSegredo, conferirCodigo, decifrarSegredo, enderecoOtpauth, hashRecuperacao, normalizarRecuperacao, novoSegredo, novosCodigosDeRecuperacao } from './totp.js';
 import { montarCrescimento, paisDaConta } from './crescimentoBase.js';
+import { assinantesPorCadastro } from './assinantesPorCadastro.js';
 import { MODO_PONTE } from './modoPonte.js';
 import cors from 'cors';
 import { textoDaDica, ESPERA_EM_DIAS, TOTAL_DE_DICAS, pediuParaParar, RESPOSTA_PARAR, RESPOSTA_AUTOMATICA } from './dicasChat.js';
@@ -11362,6 +11363,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // O resultado sai do funil_assinatura ('perfil_gratis' e 'bloqueio_viu' com
   // detalhe perfil_A/perfil_B), comparando a conversão dos grupos.
   const TESTES_PERFIL_DESDE = '2026-12-20T03:00:00.000Z';
+  const TESTE_PAGAR_DIRETO_DESDE = '2026-12-27T06:00:00.000Z';
   const grupoPorCaractere = (userId: string, deTras: number) => (parseInt(userId.slice(-deTras, -deTras + 1 || undefined), 16) % 2 === 0 ? 'A' : 'B');
   app.post('/api/perfis/amostra', requireAuth(env, db), async (req, res) => {
     const alvo = String(req.body?.userId || '').trim().slice(0, 64);
@@ -11373,7 +11375,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     // Nunca teve acesso: o texto do cadeado não pode dizer "volte".
     const nuncaAssinou = !!u && !u.hub_license_end_at;
     const telaNova = novo && grupoPorCaractere(viewerId, 2) === 'A';
-    const base = { telaNova, nuncaAssinou };
+    // Teste de 27/12/2026 (4º caractere de trás para frente par): no cadeado,
+    // Pix e cartão já aparecem e a escolha abre o pagamento, sem a tela de planos.
+    const pagarDireto = novo && String(u?.created_at || '') >= TESTE_PAGAR_DIRETO_DESDE && grupoPorCaractere(viewerId, 4) === 'A';
+    const base = { telaNova, nuncaAssinou, pagarDireto };
     if (premium) { res.json({ ...base, liberado: true }); return; }
     if (!novo || grupoPorCaractere(viewerId, 3) !== 'A' || alvo === viewerId) { res.json({ ...base, liberado: false }); return; }
     const usado = (await queryOne(db, "SELECT detalhe FROM funil_assinatura WHERE user_id = ? AND evento = 'perfil_gratis' ORDER BY created_at ASC LIMIT 1", [viewerId])) as any;
@@ -22897,12 +22902,28 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // Triais (teste grátis de casais, mulheres e outros perfis; homem não tem) que
   // viraram assinatura: o 1º pagamento no extrato do Hub conta no dia/mês em que
   // aconteceu (fuso de Brasília).
-  async function conversaoDeTriais() {
+  async function extratoDoHub() {
     if (!extratoHubCache || Date.now() - extratoHubCache.em > 5 * 60_000) {
       const espera = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Hub demorou para responder')), 15000));
       const ledger = await Promise.race([getHubPaymentsLedger(getHubConfig(env)), espera]);
       extratoHubCache = { em: Date.now(), itens: ledger.itens };
     }
+    return extratoHubCache.itens;
+  }
+
+  // Cadastros de cada dia/mês e quantos deles já assinaram. Vitrine e conta oficial não contam.
+  async function cadastrosQueAssinaram() {
+    const itens = await extratoDoHub();
+    const contas = (await queryAll(
+      db,
+      `SELECT created_at, LOWER(TRIM(COALESCE(email, ''))) AS email, TRIM(COALESCE(hub_customer_id, '')) AS hub
+         FROM users WHERE COALESCE(is_showcase, 0) = 0 AND COALESCE(conta_oficial, 0) = 0`
+    )) as any[];
+    return assinantesPorCadastro(contas.map((c) => ({ criadoEm: String(c.created_at ?? ''), hub: String(c.hub), email: String(c.email) })), itens);
+  }
+
+  async function conversaoDeTriais() {
+    const itens = await extratoDoHub();
     const usuarios = (await queryAll(
       db,
       `SELECT id, trial_ends_at, LOWER(TRIM(COALESCE(email, ''))) AS email, TRIM(COALESCE(hub_customer_id, '')) AS hub
@@ -22913,7 +22934,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const porHub = new Map(usuarios.filter((u) => u.hub).map((u) => [String(u.hub), u]));
     const porEmail = new Map(usuarios.filter((u) => u.email).map((u) => [String(u.email), u]));
     const primeiroPagamento = new Map<string, string>();
-    for (const p of extratoHubCache.itens) {
+    for (const p of itens) {
       const u = (p.customerId && porHub.get(p.customerId)) || (p.email && porEmail.get(String(p.email).toLowerCase().trim()));
       if (!u || !p.pagoEm) continue;
       const atual = primeiroPagamento.get(String(u.id));
@@ -23000,12 +23021,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const timeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error('HubBilling timeout')), 15000)
       );
-      const [analytics, triais, tokens] = await Promise.all([
+      const [analytics, { triais, cadastros }, tokens] = await Promise.all([
         Promise.race([getHubSubscriptionAnalytics(hubConfig), timeout]),
-        conversaoDeTriais().catch((err) => { console.warn('[subscription-analytics] triais', (err as Error).message); return null; }),
+        // Um depois do outro: o segundo já encontra o extrato guardado e não pede de novo ao Hub.
+        (async () => {
+          const triais = await conversaoDeTriais().catch((err) => { console.warn('[subscription-analytics] triais', (err as Error).message); return null; });
+          const cadastros = triais && await cadastrosQueAssinaram().catch((err) => { console.warn('[subscription-analytics] cadastros', (err as Error).message); return null; });
+          return { triais, cadastros };
+        })(),
         faturamentoDeTokens().catch((err) => { console.warn('[subscription-analytics] tokens', (err as Error).message); return null; }),
       ]);
-      res.json({ ...(analytics as object), triais, tokens });
+      res.json({ ...(analytics as object), triais, cadastros, tokens });
     } catch (error) {
       console.error('[admin/finance/subscription-analytics]', (error as Error).message);
       res.status(502).json({ error: 'analytics_unavailable', message: (error as Error).message });
