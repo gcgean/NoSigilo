@@ -24,6 +24,8 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     if (existsSync(dbFile)) unlinkSync(dbFile);
   });
   type U = { id: string; token: string };
+  /** Próxima terça às 15h: longe das noites de sexta e sábado, qualquer que seja o dia em que o teste roda. */
+  const tercaDeTarde = () => { const d = new Date(Date.now() + 86_400_000); while (d.getUTCDay() !== 2) d.setUTCDate(d.getUTCDate() + 1); d.setUTCHours(18, 0, 0, 0); return d.getTime(); };
   async function criar(nome: string, gender: string): Promise<U> {
     const id = `u-${nome}-${Math.random().toString(16).slice(2)}`.toLowerCase();
     const email = `${id}@example.com`;
@@ -59,7 +61,7 @@ describe('A Casa: câmera ao vivo na cabine', () => {
   };
   beforeAll(async () => {
     app.set('io', { to: (sala: string) => ({ emit: (evento: string, dados: unknown) => { enviados.push({ para: sala.replace('user:', ''), evento, dados }); } }), emit: () => {} });
-    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_aberta_ate', ?, ?)", [new Date(Date.now() + 100 * 3_600_000).toISOString(), new Date().toISOString()]);
+    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_aberta_ate', ?, ?)", [new Date(Date.now() + 300 * 3_600_000).toISOString(), new Date().toISOString()]);
     await casa().tick();
   }, 60_000);
 
@@ -217,7 +219,7 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     const emails = ((await queryAll(db, 'SELECT email FROM users WHERE id IN (?, ?, ?, ?)', [casal.id, homem.id, semAssinar.id, mulher.id])) as any[]).map((l) => l.email);
     await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_teste', ?, ?)", [JSON.stringify({ ativo: true, convidados: emails }), new Date().toISOString()]);
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(Date.now() + 5 * 3600_000));
+    vi.setSystemTime(new Date(tercaDeTarde()));
     const id = await abrirCabine(casal, homem);
     expect((await ver(homem, id)).vivoLiberado).toBe(true);
     // Quem não foi convidado nem enxerga a Casa aberta.
@@ -239,7 +241,7 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     // Sem a noite própria de Portugal (como em produção): num sábado de manhã, 9 h depois cairia nela.
     await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_portugal_ativo', '0', ?)", [new Date().toISOString()]);
     await ligarAoVivo('todos');
-    depois(9 * 3600_000);
+    depois(tercaDeTarde() + 9 * 3600_000 - Date.now());
     const a = await criar('Gil', 'Homem');
     const b = await criar('Hana', 'Mulher');
     let id = await abrirCabine(a, b);
