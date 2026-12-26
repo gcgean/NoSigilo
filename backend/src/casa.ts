@@ -35,7 +35,7 @@ import {
   cancelarSenha, configDeVideo, gbDoUso, lerModoDoVivo, lerUso, limparSinal, marcoDoUso, somarUso, temVideo,
   VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, VIVO_LIMITE_GB, VIVO_MAX_MS, VIVO_MAX_SENHAS, type UsoDoVivo, type Vivo,
 } from './casaAoVivo.js';
-import { criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, type Transmissao } from './casaPlateia.js';
+import { comentarioPublico, criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, ESPACO_AVISOS_DE_VIVO_MS, ESPERA_COMENTARIO_MS, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_AVISADOS, MAX_AVISOS_DE_VIVO, MAX_COMENTARIOS, MAX_CORACOES_POR_PESSOA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, reacaoValida, type ComentarioDaLive, type Transmissao } from './casaPlateia.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
@@ -895,6 +895,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     for (const id of [...t.plateia.keys()]) tirarDaPlateia(t, id);
     void retransmissor.cortar(t.sessao, t.faixas.map((f) => f.mid));
     emitirPara(t.donoId, 'casa.plateia.fim', { id: t.id });
+    for (const id of t.avisados) emitirPara(id, 'casa.vivo.fim', { id: t.id });
     if (t.cabineId) return;
     // Ficou bastante tempo: se a sala estiver cheia, dá a vez por 2 min. Quem só caiu volta na hora.
     if (Date.now() - t.desde >= 5 * 60_000) semExibirAte.set(t.donoId, Math.max(semExibirAte.get(t.donoId) ?? 0, Date.now() + 2 * 60_000));
@@ -925,6 +926,126 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const lerBloqueadosDe = async (userId: string) => new Set(((await db.queryAll(
     'SELECT blocked_user_id AS id FROM blocks WHERE blocker_user_id = ? UNION SELECT blocker_user_id AS id FROM blocks WHERE blocked_user_id = ?',
     [userId, userId])) as any[]).map((x) => String(x.id)));
+
+  // ─── Conversa do ao vivo da sala: comentar, responder, curtir ─────────────
+  const avisarLive = (t: Transmissao, evento: string, dados: (userId: string) => object, autorId?: string) => {
+    for (const id of [t.donoId, ...t.plateia.keys()]) {
+      if (autorId && (bloqueiosDe.get(id)?.has(autorId) || bloqueiosDe.get(autorId)?.has(id))) continue;
+      emitirPara(id, evento, { id: t.id, ...dados(id) });
+    }
+  };
+  /** Devolve true quando a ação era da conversa (já respondeu). */
+  const conversarNaLive = async (req: express.Request, res: express.Response, t: Transmissao, sala: Sala): Promise<boolean> => {
+    const userId = userDe(req);
+    const acao = String(req.params.acao);
+    const corpo = (req.body ?? {}) as any;
+    if (!['comentar', 'reagir', 'reagir-comentario', 'apagar-comentario', 'tirar'].includes(acao)) return false;
+    const p = sala.presentes.get(userId);
+    const meu = t.donoId === userId;
+    if (t.cabineId || !t.pronta || !p?.podeFalar || (!meu && !t.plateia.has(userId))) { res.status(403).json({ error: 'nao_pode', message: 'Abra o vídeo para participar 😉' }); return true; }
+    if (acao === 'reagir') {
+      if (!reacaoValida(corpo.reacao)) { res.status(400).json({ error: 'reacao' }); return true; }
+      const tem = t.coracoes.get(userId) ?? 0;
+      const n = meu ? 0 : Math.min(MAX_CORACOES_POR_PESSOA - tem, Math.max(1, Math.min(10, Math.floor(Number(corpo.n)) || 1)));
+      if (n > 0) {
+        t.coracoes.set(userId, tem + n);
+        t.curtidas += n;
+        avisarLive(t, 'casa.plateia.reacao', () => ({ curtidas: t.curtidas, n, reacao: corpo.reacao }), userId);
+      }
+      res.json({ ok: true, curtidas: t.curtidas }); return true;
+    }
+    if (acao === 'comentar') {
+      const texto = String(corpo.texto || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      if (!texto) { res.status(400).json({ error: 'texto_vazio' }); return true; }
+      if (LINK_PROIBIDO.test(texto)) { res.status(400).json({ error: 'link', message: 'Links não são permitidos aqui 😉' }); return true; }
+      const calado = caladoAte.get(userId) ?? 0;
+      if (calado > Date.now()) { res.status(403).json({ error: 'calado', message: MSG_CALADO }); return true; }
+      if (Date.now() - (t.ultimoComentario.get(userId) ?? 0) < ESPERA_COMENTARIO_MS) { res.status(409).json({ error: 'devagar', message: 'Um de cada vez 😉' }); return true; }
+      t.ultimoComentario.set(userId, Date.now());
+      const barrado = await bloqueioRapido(userId, p.nome, texto, sala.nome);
+      if (barrado) { res.status(400).json({ error: 'moderacao', message: barrado }); return true; }
+      const alvo = t.comentarios.find((c) => c.id === String(corpo.respostaA || ''));
+      // Entre quem assiste valem as mesmas regras de abordagem da sala; o dono responde a quem falou com ele.
+      if (alvo && !meu && alvo.autorId !== userId && alvo.autorId !== t.donoId) {
+        if (!(await contatoPermitido(res, userId, alvo.autorId)) || !abordagemPermitida(res, userId, alvo.autorId)) return true;
+      }
+      if (!transmissoes.has(t.id)) { res.status(410).json({ error: 'acabou' }); return true; }
+      const c: ComentarioDaLive = { id: randomUUID(), autorId: userId, autor: { id: p.idPublico, nome: p.nome, avatar: p.avatar }, texto, curtiram: new Map(),
+        ...(alvo ? { resposta: { id: alvo.id, nome: alvo.autor.nome, trecho: alvo.texto.slice(0, 60) } } : {}) };
+      t.comentarios.push(c);
+      if (t.comentarios.length > MAX_COMENTARIOS) t.comentarios.shift();
+      registrarEvento(sala.id, 'live_comentario', userId, t.donoId);
+      avisarLive(t, 'casa.plateia.comentario', (id) => ({ comentario: comentarioPublico(t, c, id) }), userId);
+      moderarDepois(p.nome, texto, sala.nome, t.comentarios.slice(-6).map((x) => `${x.autor.nome}: ${x.texto}`).join('\n'));
+      res.json({ ok: true }); return true;
+    }
+    const c = t.comentarios.find((x) => x.id === String(corpo.comentarioId || ''));
+    if (!c) { res.status(404).json({ error: 'sumiu', message: 'Esse comentário já saiu.' }); return true; }
+    if (acao === 'reagir-comentario') {
+      if (!reacaoValida(corpo.reacao)) { res.status(400).json({ error: 'reacao' }); return true; }
+      // Tocar de novo na mesma reação tira, como no feed.
+      if (c.curtiram.get(userId) === corpo.reacao) c.curtiram.delete(userId); else c.curtiram.set(userId, corpo.reacao);
+      avisarLive(t, 'casa.plateia.comentario', (id) => ({ comentario: comentarioPublico(t, c, id) }), c.autorId);
+      res.json({ ok: true }); return true;
+    }
+    if (acao === 'apagar-comentario') {
+      if (!meu && c.autorId !== userId) { res.status(403).json({ error: 'nao_pode' }); return true; }
+      t.comentarios = t.comentarios.filter((x) => x !== c);
+      avisarLive(t, 'casa.plateia.apagado', () => ({ comentarios: [c.id] }));
+      res.json({ ok: true }); return true;
+    }
+    // Tirar da live: quem se exibe escolhe quem assiste. Para a pessoa, o vídeo só termina.
+    if (!meu || c.autorId === userId) { res.status(403).json({ error: 'nao_pode' }); return true; }
+    const dele = t.comentarios.filter((x) => x.autorId === c.autorId).map((x) => x.id);
+    t.bloqueados.add(c.autorId);
+    t.comentarios = t.comentarios.filter((x) => x.autorId !== c.autorId);
+    tirarDaPlateia(t, c.autorId);
+    avisarLive(t, 'casa.plateia.apagado', () => ({ comentarios: dele }));
+    avisarExibicao(sala);
+    res.json({ ok: true }); return true;
+  };
+
+  // "Fulano está ao vivo": para quem está fora da Casa, é do mesmo estado e já curtiu o
+  // perfil. Só quando quem se exibe escolhe avisar. Uma vez por noite cada exibição, e
+  // poucos avisos por pessoa, para não virar spam (pedido do dono, 26/12/2026).
+  const jaAvisouFas = new Set<string>();
+  const avisosDeVivo = new Map<string, { n: number; em: number }>();
+  const avisarQuemCurtiu = async (sala: Sala, t: Transmissao, p: Presente) => {
+    const noite = await noiteAtual();
+    if (!noite || sala.anonima) return;
+    const vez = `${noite.chave}|${t.donoId}`;
+    if (!noite.teste && jaAvisouFas.has(vez)) return;
+    jaAvisouFas.add(vez);
+    const uf = String(((await db.queryOne('SELECT state FROM users WHERE id = ?', [t.donoId])) as any)?.state || '').trim().toUpperCase();
+    if (!uf) return;
+    const fas = (await db.queryAll(
+      `SELECT u.id FROM users u
+        WHERE u.id IN (SELECT l.user_id FROM likes l WHERE l.target_type = 'user' AND l.target_id = ?)
+          AND UPPER(TRIM(COALESCE(u.state, ''))) = ? AND u.id <> ? AND u.last_seen_at IS NOT NULL
+          AND COALESCE(u.is_showcase,0) = 0 AND COALESCE(u.is_banned,0) = 0
+          AND COALESCE(u.is_deactivated,0) = 0 AND u.deleted_at IS NULL
+        ORDER BY u.last_seen_at DESC LIMIT ${MAX_AVISADOS}`, [t.donoId, uf, t.donoId])) as any[];
+    const url = `/casa?sala=${sala.id}&vivo=${t.id}`;
+    let n = 0;
+    for (const f of fas) {
+      const id = String(f.id);
+      if (!transmissoes.has(t.id)) break;
+      if (t.bloqueados.has(id) || estaComACasaAberta(id) || estaExpulso(id)) continue;
+      const chave = `${noite.chave}|${id}`;
+      const antes = avisosDeVivo.get(chave);
+      if (!noite.teste && antes && (antes.n >= MAX_AVISOS_DE_VIVO || Date.now() - antes.em < ESPACO_AVISOS_DE_VIVO_MS)) continue;
+      // Modo teste e noite de Portugal: só quem enxerga a Casa aberta.
+      if ((noite.teste || noite.portugal) && !(await noitePara(id))) continue;
+      avisosDeVivo.set(chave, { n: (antes?.n ?? 0) + 1, em: Date.now() });
+      t.avisados.add(id);
+      n++;
+      emitirPara(id, 'casa.vivo.aviso', { id: t.id, nome: p.nome, avatar: p.avatar, sala: sala.nome, url });
+      const titulo = `🎥 ${p.nome} está ao vivo n'A Casa`;
+      void deps.push(id, { title: titulo, body: 'Você curtiu esse perfil. Toque para ver agora 🔥', url, tag: 'casa-vivo' }).catch(() => {});
+      if (deps.notificar) await deps.notificar(id, { title: titulo, description: `${titulo} · Você curtiu esse perfil. Toque para ver agora 🔥`, url }).catch(() => {});
+    }
+    if (n > 0) emitirPara(t.donoId, 'casa.aviso', { texto: n === 1 ? '📣 Avisamos 1 pessoa que já curtiu você' : `📣 Avisamos ${n} pessoas que já curtiram você` });
+  };
 
   const cabinePublica = (c: Cabine, userId: string) => {
     const souMembro = c.membros.has(userId);
@@ -5999,7 +6120,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       const r = await retransmissor.publicar(corpo.sdp, faixas);
       if (!r) { res.status(503).json({ error: 'indisponivel', message: 'Não consegui abrir o ao vivo agora. Tente de novo.' }); return; }
       const t: Transmissao = { id: randomUUID(), salaId: sala.id, cabineId: c?.id ?? null, donoId: userId, sessao: r.sessao, faixas, pronta: false,
-        desde: Date.now(), ultimoPulso: Date.now(), plateia: new Map(), bloqueados: bloqueadosDele, denuncias: new Set(), tentativas: new Map() };
+        desde: Date.now(), ultimoPulso: Date.now(), plateia: new Map(), bloqueados: bloqueadosDele, denuncias: new Set(), tentativas: new Map(),
+        comentarios: [], ultimoComentario: new Map(), coracoes: new Map(), curtidas: 0, avisados: new Set() };
       transmissoes.set(t.id, t);
       if (!c) semExibirAte.delete(userId);
       // Saiu da sala, fechou a porta ou parou enquanto a Cloudflare respondia: corta aqui mesmo.
@@ -6018,6 +6140,17 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     res.json({ fotos: Object.fromEntries(exibicoesDa(sala).filter((t) => t.pronta && t.miniatura && t.donoId !== userId && !t.bloqueados.has(userId)).map((t) => [t.id, t.miniatura])) });
   });
 
+  /** Conversa e curtidas de um ao vivo da sala, para quem acabou de abrir. */
+  app.get('/api/casa/plateia/:id/conversa', deps.requireAuth, (req, res) => {
+    const userId = userDe(req);
+    const t = transmissoes.get(String(req.params.id));
+    res.set('Cache-Control', 'no-store');
+    if (!t || t.cabineId || t.bloqueados.has(userId)) { res.status(410).json({ error: 'acabou' }); return; }
+    if (!salas.get(t.salaId as SalaId)?.presentes.get(userId)?.podeFalar) { res.status(403).json({ error: 'nao_pode' }); return; }
+    const meus = bloqueiosDe.get(userId);
+    res.json({ curtidas: t.curtidas, comentarios: t.comentarios.filter((c) => !meus?.has(c.autorId)).slice(-30).map((c) => comentarioPublico(t, c, userId)) });
+  });
+
   app.post('/api/casa/plateia/:id/:acao', deps.requireAuth, async (req, res) => {
     const userId = userDe(req);
     const acao = String(req.params.acao);
@@ -6028,6 +6161,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const sala = salas.get(t.salaId as SalaId)!;
     const c = t.cabineId ? cabines.get(t.cabineId) ?? null : null;
     const meu = t.donoId === userId;
+    if (!t.bloqueados.has(userId) && (await conversarNaLive(req, res, t, sala))) return;
 
     if (meu) {
       if (acao === 'pulso') { t.ultimoPulso = Date.now(); res.json({ ok: true, assistindo: t.plateia.size }); return; }
@@ -6040,6 +6174,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
             registrarEvento(sala.id, 'exibir', userId);
             publicarMsg(sala, { tipo: 'sistema', texto: `🎥🔥 ${p.nome} está se exibindo ao vivo na sala!` });
             avisarExibicao(sala);
+            if (corpo.avisar === true) void avisarQuemCurtiu(sala, t, p).catch((e) => console.error('[casa] aviso de ao vivo:', e));
           }
         }
         res.json({ ok: true }); return;

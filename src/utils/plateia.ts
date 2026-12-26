@@ -1,4 +1,5 @@
 import apiClient from '@/utils/apiClient';
+import { reforcarVoz } from '@/utils/reforcoDeVoz';
 
 /**
  * Ao vivo com plateia (backend: casaPlateia.ts). Quem se exibe manda uma cópia do vídeo para a
@@ -53,21 +54,25 @@ const manterVivo = (id: string, onFim: () => void, onAssistindo?: (n: number) =>
 }, PULSO_MS);
 
 /** Começa a transmitir. `onFim` só é chamado quando acaba por fora (servidor, rede). */
-export async function publicar(stream: MediaStream, onde: { sala: string } | { cabineId: string }, onFim: () => void, cancelou: () => boolean = () => false): Promise<Publicacao> {
+export async function publicar(stream: MediaStream, onde: { sala: string } | { cabineId: string }, onFim: () => void, cancelou: () => boolean = () => false, avisar = false): Promise<Publicacao> {
   const pc = new RTCPeerConnection({ iceServers: SERVIDORES, bundlePolicy: 'max-bundle' });
   let pulso: ReturnType<typeof setInterval> | undefined;
   let id = '';
   let parado = false;
+  let voz: Awaited<ReturnType<typeof reforcarVoz>> | null = null;
   const parar = () => {
     if (parado) return;
     parado = true;
     clearInterval(pulso);
     pc.close();
+    voz?.soltar();
     if (id) void apiClient.post(`/casa/plateia/${id}/encerrar`)?.catch?.(() => {});
   };
   const acabou = () => { if (!parado) { parar(); onFim(); } };
   try {
-    const lugares = stream.getTracks().map((t) => ({ tipo: t.kind as 'video' | 'audio', lugar: pc.addTransceiver(t, { direction: 'sendonly', streams: [stream] }) }));
+    const mic = stream.getAudioTracks()[0];
+    if (mic) { voz = await reforcarVoz(mic); if (parado || cancelou()) throw new ErroDaPlateia(''); }
+    const lugares = stream.getTracks().map((t) => ({ tipo: t.kind as 'video' | 'audio', lugar: pc.addTransceiver(t === mic && voz ? voz.trilha : t, { direction: 'sendonly', streams: [stream] }) }));
     const video = lugares.find((l) => l.tipo === 'video')?.lugar;
     if (!video) throw new ErroDaPlateia('Sem câmera.');
     preferirVp8(video);
@@ -84,7 +89,7 @@ export async function publicar(stream: MediaStream, onde: { sala: string } | { c
     const params = video.sender.getParameters();
     if (params.encodings?.[0]) { params.encodings[0].maxBitrate = MAX_BITS; await video.sender.setParameters(params).catch(() => {}); }
     if (cancelou()) throw new ErroDaPlateia('');
-    await apiClient.post(`/casa/plateia/${id}/pronta`);
+    await apiClient.post(`/casa/plateia/${id}/pronta`, avisar ? { avisar: true } : {});
     pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'failed') acabou(); });
     pulso = manterVivo(id, acabou);
     return { id, parar, trocarVideo: (t) => { void video.sender.replaceTrack(t).catch(() => {}); } };

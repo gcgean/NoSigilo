@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flag, Loader2, X } from 'lucide-react';
+import { Flag, Loader2, Volume2, X } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { assistir, type Assistencia } from '@/utils/plateia';
+import { mudarNivelNoVivo, useMusicaBaixa, useNivelNoVivo, volumeAjustavel } from '@/utils/musicaDaCasa';
 
 const MOTIVOS = ['Mostrou outra pessoa ou o rosto de alguém', 'Parece ser menor de idade', 'Fez algo que não pode aqui', 'Vídeo falso, não é a pessoa'];
 /** Saiu da tela: segura um pouco (trocou de app rapidinho) e depois para de gastar internet. */
@@ -27,6 +28,11 @@ export default function VerAoVivo({ id, nome, meuNome, onAcabou, className }: {
   const [mudo, setMudo] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [denunciando, setDenunciando] = useState(false);
+  const [som, setSom] = useState(false);
+  const [voz, setVoz] = useState(1);
+  const musica = useNivelNoVivo();
+  useMusicaBaixa(fase === 'abrindo' || fase === 'vendo', 'assistindo');
+  useEffect(() => { if (video.current) video.current.volume = voz; }, [voz]);
   const acabouRef = useRef(onAcabou);
   acabouRef.current = onAcabou;
   const fimRef = useRef<() => void>(() => {});
@@ -89,9 +95,32 @@ export default function VerAoVivo({ id, nome, meuNome, onAcabou, className }: {
       )}
       <span className="absolute left-2 top-2 max-w-[60%] truncate rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-black">● {nome}</span>
       <button type="button" onClick={() => setDenunciando(true)} aria-label="Denunciar" className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60"><Flag className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={() => setSom(true)} aria-label="Som: voz e música" className="absolute right-12 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60"><Volume2 className="h-4 w-4" /></button>
+      {som && (
+        <div className="fixed inset-0 z-[9996] flex items-end justify-center bg-black/60 sm:items-center" onClick={() => setSom(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Som do ao vivo" onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-md flex-col gap-4 rounded-t-3xl bg-zinc-900 p-5 text-white sm:rounded-3xl" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)' }}>
+            {volumeAjustavel() ? (
+              <>
+                <label className="text-sm font-semibold">🎤 Voz de {nome}
+                  <input type="range" min={0} max={1} step={0.05} value={voz} onChange={(e) => setVoz(Number(e.target.value))} className="mt-1 h-11 w-full accent-rose-500" /></label>
+                <label className="text-sm font-semibold">🎵 Música da Casa
+                  <input type="range" min={0} max={1} step={0.05} value={musica} onChange={(e) => mudarNivelNoVivo(Number(e.target.value))} className="h-11 w-full accent-fuchsia-500" /></label>
+                <p className="text-xs text-white/60">A música abaixa sozinha durante o ao vivo e volta quando você fecha.</p>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => mudarNivelNoVivo(musica === 1 ? 0 : 1)} className="min-h-12 rounded-2xl bg-white/10 px-4 text-left text-sm font-semibold">🎵 Música da Casa: {musica === 1 ? 'ligada. Toque para desligar' : 'desligada. Toque para ligar'}</button>
+                <p className="text-xs text-white/60">No iPhone, a voz aumenta nos botões de volume do aparelho.</p>
+              </>
+            )}
+            <button type="button" onClick={() => setSom(false)} className="min-h-11 rounded-full bg-rose-600 text-sm font-bold">Pronto</button>
+          </div>
+        </div>
+      )}
       {mudo && fase === 'vendo' && (
         <button type="button" onClick={() => { const el = video.current; if (el) { el.muted = false; void el.play()?.catch?.(() => {}); } setMudo(false); }}
-          className="absolute bottom-2 left-2 min-h-10 rounded-full bg-black/70 px-3 text-xs font-bold">🔊 Ouvir</button>
+          className="absolute left-2 top-9 z-10 min-h-10 rounded-full bg-black/80 px-3 text-xs font-bold">🔊 Ouvir</button>
       )}
       {fase !== 'vendo' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 px-4 text-center text-sm">

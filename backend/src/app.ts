@@ -38,7 +38,7 @@ import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo,
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendConvitePlanosEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendConvitePlanosEmail, sendNovidadesDaCasaEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
@@ -3613,6 +3613,53 @@ export async function runConvitePlanos(db: DbHandle, env: Env, agora = Date.now(
   return enviados;
 }
 
+// ─── Envio único: novidades d'A Casa para quem já se inscreveu ou já entrou ──
+// Só com system_settings.casa_novidades = 'enviar@<data ISO>' (o dono aprova antes) e só no
+// mesmo dia, até as 21h de Brasília: o texto fala de "hoje". Cada pessoa recebe uma vez.
+let novidadesDaCasaRodando = false;
+export async function runNovidadesDaCasa(db: DbHandle, env: Env, agora = Date.now()): Promise<number> {
+  if (novidadesDaCasaRodando || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return 0;
+  const br = new Date(agora - 3 * 3_600_000);
+  if (br.getUTCHours() < 9 || br.getUTCHours() >= 21) return 0;
+  const marcado = String((await getSystemSetting(db, 'casa_novidades')) || '').match(/^enviar@(.+)$/);
+  const quando = marcado ? Date.parse(marcado[1]) : NaN;
+  if (!(quando <= agora) || new Date(quando - 3 * 3_600_000).toISOString().slice(0, 10) !== br.toISOString().slice(0, 10)) return 0;
+  novidadesDaCasaRodando = true;
+  let enviados = 0; let erros = 0; let errosSeguidos = 0;
+  try {
+    await setSystemSetting(db, 'casa_novidades', 'enviando');
+    const pessoas = (await queryAll(db,
+      `SELECT u.id, u.name, u.email, u.state FROM users u
+        WHERE u.id IN (SELECT user_id FROM casa_reservas UNION SELECT user_id FROM casa_eventos WHERE tipo IN ('entrou', 'espiou') AND user_id IS NOT NULL)
+          AND u.email IS NOT NULL AND u.email != '' AND u.email NOT LIKE '%@nosigilo.internal' AND u.deleted_at IS NULL
+          AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL) AND COALESCE(u.is_showcase, 0) = 0
+          AND ${db.mode === 'pg' ? 'u.notify_email IS NOT FALSE' : '(u.notify_email IS NULL OR u.notify_email != 0)'}
+          AND NOT EXISTS (SELECT 1 FROM reengagement_emails re WHERE re.user_id = u.id AND re.status = 'sent' AND re.campaign = 'casa_novidades')
+        ORDER BY u.last_seen_at IS NULL, u.last_seen_at DESC`, [])) as any[];
+    const siteUrl = env.FRONTEND_ORIGIN || 'https://nosigilo.net';
+    for (const u of pessoas) {
+      if (errosSeguidos >= 5) break; // cota do Resend acabou ou serviço fora
+      const entrar = await criarLinkDeEntrada(db, { userId: String(u.id), campanha: 'casa_novidades', siteUrl, caminho: '/casa' });
+      if (!entrar) continue;
+      let erro: string | null = null;
+      try {
+        await sendNovidadesDaCasaEmail({ apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl },
+          { to: String(u.email), userName: String(u.name || 'você'), portugal: String(u.state || '').trim().toUpperCase() === 'PT', entrar });
+        enviados++; errosSeguidos = 0;
+      } catch (e: any) { erro = String(e?.message ?? e); erros++; errosSeguidos++; }
+      await run(db, 'INSERT INTO reengagement_emails (id, user_id, sent_at, status, error_message, campaign) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), String(u.id), nowIso(), erro ? 'error' : 'sent', erro, 'casa_novidades']);
+      await new Promise((r) => setTimeout(r, 120)); // respeita o limite do Resend
+    }
+    await setSystemSetting(db, 'casa_novidades', 'enviada');
+    await db.persist();
+    console.log(`[casa-novidades] enviados=${enviados} erros=${erros} de ${pessoas.length}`);
+  } finally {
+    novidadesDaCasaRodando = false;
+  }
+  return enviados;
+}
+
 // ─── Envio único: aviso dos Planos para casais e mulheres ativos na semana ───
 // Só com system_settings.planos_aviso = 'enviar@<data ISO>' (o dono aprova antes). Vai no sino e
 // no push, das 9h às 21h de quem recebe. Fica de fora quem já marcou ou disse que não quer sair.
@@ -3899,6 +3946,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     void runVoltaPremium(db, env).catch((err) => console.error('[volta-premium] fatal', err));
     void runAvisoPlanos(db, avisoDePlano(db, env)).catch((err) => console.error('[planos-aviso] fatal', err));
     void runConvitePlanos(db, env).catch((err) => console.error('[planos-convite] fatal', err));
+    void runNovidadesDaCasa(db, env).catch((err) => console.error('[casa-novidades] fatal', err));
     void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
   };
   setInterval(check, 5 * 60 * 1000);

@@ -595,11 +595,15 @@ export default function Casa() {
     setParams(params, { replace: true });
     if (!info.aberta && !info.proximoEncontro?.reservado) void reservar(true);
   }, [params, setParams, info, reservar]);
+  // Aviso "Fulano está ao vivo": /casa?sala=...&vivo=... entra na sala e abre o vídeo.
+  const [vivoDoAviso, setVivoDoAviso] = useState<string | null>(null);
+  const vivoAberto = useCallback(() => setVivoDoAviso(null), []);
   // Convite da Lola ("a sala está pegando fogo"): o link /casa?sala=... já entra na sala.
   useEffect(() => {
     const sala = params.get('sala');
     if (!sala || !info) return;
-    params.delete('sala');
+    if (params.get('vivo')) setVivoDoAviso(params.get('vivo'));
+    params.delete('sala'); params.delete('vivo');
     setParams(params, { replace: true });
     if (info.aberta && info.salas.some((s) => s.id === sala)) void entrar(sala);
   }, [params, setParams, info, entrar]);
@@ -1720,7 +1724,7 @@ export default function Casa() {
       )}
 
       <ExibicaoDaSala sala={estado.sala.id} exibicoes={estado.exibicoes ?? SEM_EXIBICOES} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
-        soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} />
+        soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} abrirVivo={vivoDoAviso} onVivoAberto={vivoAberto} />
 
       {/* Desafio do momento: fica fixo no topo enquanto a conversa corre embaixo. */}
       {estado.jogo && !jogosDispensados.includes(estado.jogo.id)

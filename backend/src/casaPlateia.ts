@@ -26,6 +26,33 @@ export const MAX_EXIBINDO_SALA = 6;
 const MAX_MINIATURA = 40_000;
 export const miniaturaValida = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_MINIATURA && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 export const MAX_ASSISTINDO_CABINE = 10;
+/** Conversa de cada ao vivo da sala: só na memória, some quando ele termina. */
+export const MAX_COMENTARIOS = 60;
+export const MAX_CORACOES_POR_PESSOA = 50;
+export const ESPERA_COMENTARIO_MS = 1500;
+/** Aviso "está ao vivo" para quem está fora da Casa: poucos por noite e espaçados. */
+export const MAX_AVISADOS = 300;
+export const MAX_AVISOS_DE_VIVO = 3;
+export const ESPACO_AVISOS_DE_VIVO_MS = 20 * 60_000;
+/** As mesmas reações do feed (src/lib/reactions.ts). */
+export const REACOES_DA_LIVE = ['heart', 'love', 'wow', 'devil', 'fire', 'splash'] as const;
+export type ReacaoDaLive = (typeof REACOES_DA_LIVE)[number];
+export const reacaoValida = (v: unknown): v is ReacaoDaLive => REACOES_DA_LIVE.includes(v as ReacaoDaLive);
+export type ComentarioDaLive = {
+  id: string;
+  autorId: string;
+  autor: { id: string; nome: string; avatar: string | null };
+  texto: string;
+  resposta?: { id: string; nome: string; trecho: string };
+  /** Uma reação por pessoa, as mesmas do feed. */
+  curtiram: Map<string, ReacaoDaLive>;
+};
+export const comentarioPublico = (t: Pick<Transmissao, 'donoId'>, c: ComentarioDaLive, userId: string) => ({
+  id: c.id, autor: c.autor, texto: c.texto, ...(c.resposta ? { resposta: c.resposta } : {}),
+  doDono: c.autorId === t.donoId, meu: c.autorId === userId,
+  reacoes: REACOES_DA_LIVE.map((id) => ({ id, n: [...c.curtiram.values()].filter((r) => r === id).length })).filter((r) => r.n > 0),
+  minhaReacao: c.curtiram.get(userId) ?? null, donoReagiu: c.curtiram.get(t.donoId) ?? null,
+});
 /**
  * Consumo contado por pessoa assistindo cada câmera. O vídeo é limitado a ~0,6 Mb/s
  * (~0,3 GB por hora com o som); contamos o dobro, para a trava fechar antes da conta.
@@ -59,6 +86,13 @@ export type Transmissao = {
   bloqueados: Set<string>;
   denuncias: Set<string>;
   tentativas: Map<string, number>;
+  comentarios: ComentarioDaLive[];
+  ultimoComentario: Map<string, number>;
+  /** Corações por pessoa (com teto) e o total do ao vivo. */
+  coracoes: Map<string, number>;
+  curtidas: number;
+  /** Quem recebeu o aviso fora da Casa: a faixa some da tela quando o ao vivo termina. */
+  avisados: Set<string>;
 };
 
 const chaveDaPlateia = (env: Ambiente) => {
@@ -97,6 +131,8 @@ export function criarRetransmissor(env: Ambiente, buscar: typeof fetch = fetch) 
       });
       const dados = (await r.json().catch(() => null)) as any;
       // Resposta 200 ainda pode trazer erro no geral ou em uma das faixas.
+      // A pessoa já tinha fechado o vídeo: cortar de novo não é erro.
+      if (r.status === 410 && caminho.endsWith('/close')) return {};
       const erro = !r.ok ? r.status : dados?.errorCode ?? (dados?.tracks ?? []).find((t: any) => t?.errorCode)?.errorCode;
       if (erro) { console.warn('[plateia] Cloudflare respondeu', caminho.split('/').pop(), erro); return null; }
       return dados ?? {};

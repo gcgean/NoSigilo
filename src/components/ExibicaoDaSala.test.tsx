@@ -185,12 +185,87 @@ describe('Assistir ao vivo da sala', () => {
   });
 });
 
+describe('Conversa do ao vivo', () => {
+  const c = (extra: object = {}) => ({ id: 'c1', autor: { id: 'p5', nome: 'Rui', avatar: null }, texto: 'Que delícia', doDono: false, meu: false, reacoes: [], minhaReacao: null, donoReagiu: null, ...extra });
+  const conversa = (comentarios: object[], curtidas = 0) => vi.mocked(apiClient.get).mockImplementation(async (u: string) => ({ data: u.endsWith('/conversa') ? { comentarios, curtidas } : { fotos: {} } }) as any);
+  const abrir = async () => { const r = render(tela({ exibicoes: [doLeo] })); fireEvent.click(screen.getByTestId('card-exibicao')); await act(async () => {}); return r; };
+
+  it('quem assiste comenta, responde e reage com as reações do feed', async () => {
+    conversa([c()], 7);
+    await abrir();
+    expect(await screen.findByText('Que delícia')).toBeTruthy();
+    expect(screen.getByText(/💜 7/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Comentar no ao vivo de Leo'), { target: { value: ' Oi ' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enviar comentário' })); });
+    expect(apiClient.post).toHaveBeenCalledWith('/casa/plateia/e1/comentar', { texto: 'Oi' });
+    fireEvent.click(screen.getByText('Que delícia'));
+    expect(screen.queryByRole('button', { name: /Tirar do ao vivo/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Responder/ }));
+    fireEvent.change(screen.getByLabelText('Comentar no ao vivo de Leo'), { target: { value: 'Concordo' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enviar comentário' })); });
+    expect(apiClient.post).toHaveBeenCalledWith('/casa/plateia/e1/comentar', { texto: 'Concordo', respostaA: 'c1' });
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Curtir o ao vivo' }));
+    for (const e of ['🔥', '🔥', '💦']) fireEvent.click(screen.getByRole('button', { name: `Reagir ao vivo com ${e}` }));
+    act(() => { vi.advanceTimersByTime(600); });
+    const reacoes = vi.mocked(apiClient.post).mock.calls.filter((x) => String(x[0]).endsWith('/reagir')).map((x) => x[1]);
+    expect(reacoes).toEqual([{ reacao: 'heart', n: 1 }, { reacao: 'fire', n: 2 }, { reacao: 'splash', n: 1 }]);
+  });
+
+  it('chega e some na hora; de outro ao vivo não mistura', async () => {
+    conversa([]);
+    await abrir();
+    avisa('casa.plateia.comentario', { id: 'outro', comentario: c() });
+    expect(screen.queryByText('Que delícia')).toBeNull();
+    avisa('casa.plateia.comentario', { id: 'e1', comentario: c() });
+    avisa('casa.plateia.comentario', { id: 'e1', comentario: c({ reacoes: [{ id: 'fire', n: 2 }], donoReagiu: 'fire' }) });
+    expect(screen.getAllByText('Que delícia')).toHaveLength(1);
+    expect(screen.getByText('🔥 de quem está ao vivo')).toBeTruthy();
+    avisa('casa.plateia.apagado', { id: 'e1', comentarios: ['c1'] });
+    expect(screen.queryByText('Que delícia')).toBeNull();
+  });
+
+  it('quem se exibe vê, responde, reage e tira alguém do ao vivo', async () => {
+    conversa([c()], 3);
+    const r = await entrarNoAr();
+    r.rerender(tela({ exibicoes: [{ ...doLeo, id: 'e9', minha: true }] }));
+    fireEvent.click(await screen.findByText('Que delícia'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reagir com 😈' }));
+    expect(apiClient.post).toHaveBeenCalledWith('/casa/plateia/e9/reagir-comentario', { comentarioId: 'c1', reacao: 'devil' });
+    fireEvent.click(screen.getByText('Que delícia'));
+    fireEvent.click(screen.getByRole('button', { name: /Tirar do ao vivo/ }));
+    expect(vi.mocked(apiClient.post).mock.calls.some((x) => String(x[0]).endsWith('/tirar'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Tirar do ao vivo' }));
+    expect(apiClient.post).toHaveBeenCalledWith('/casa/plateia/e9/tirar', { comentarioId: 'c1' });
+    expect(screen.getByLabelText('Falar com quem está assistindo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Curtir o ao vivo' })).toBeNull();
+  });
+
+  it('avisar quem curtiu é escolha de quem se exibe; o link do aviso abre o vídeo certo', async () => {
+    render(tela({ pedindo: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
+    fireEvent.click(await screen.findByRole('button', { name: /avisar quem já me curtiu/ }));
+    await screen.findByTestId('minha-exibicao');
+    expect(vi.mocked(publicar).mock.calls[0][4]).toBe(true);
+    const aberto = vi.fn();
+    const r = render(tela({ exibicoes: [doLeo], abrirVivo: 'e2', onVivoAberto: aberto }));
+    expect(assistir).not.toHaveBeenCalled();
+    r.rerender(tela({ exibicoes: [doLeo, daBia], abrirVivo: 'e2', onVivoAberto: aberto }));
+    await waitFor(() => expect(vi.mocked(assistir).mock.calls[0]?.[0]).toBe('e2'));
+    expect(aberto).toHaveBeenCalled();
+  });
+});
+
 describe('Cabine com plateia', () => {
   const cabine = (vivo: any, podePlateia: boolean, pedindo = false) => <AoVivoDaCabine cabineId="c1" vivo={vivo} pedindo={pedindo} onFecharPedido={() => {}} onCabine={() => {}} podePlateia={podePlateia} />;
-  it('com a porta aberta, quem chama escolhe; quem é chamado é avisado', async () => {
+  it('com a porta aberta quem espia vê, sem outra opção; os dois são avisados', async () => {
     const r = render(cabine(null, true, true));
+    expect(screen.getByText(/feche a porta antes/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
-    fireEvent.click(await screen.findByRole('button', { name: /deixar espiarem/ }));
+    const chamar = await screen.findByRole('button', { name: /Chamar para o ao vivo/ });
+    expect(screen.getByText(/quem espia vai ver\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /só nós dois/ })).toBeNull();
+    fireEvent.click(chamar);
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/casa/cabine/c1/vivo', { acao: 'chamar', plateia: true }));
     r.unmount();
     render(cabine({ id: 'v1', fase: 'convite', euChamei: false, com: 'Bia', assistindo: null, plateia: true }, true));
@@ -202,6 +277,6 @@ describe('Cabine com plateia', () => {
     render(cabine(null, false, true));
     fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
     expect(await screen.findByRole('button', { name: /Chamar para o ao vivo/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /espiarem/ })).toBeNull();
+    expect(screen.queryByText(/quem espia vai ver/)).toBeNull();
   });
 });

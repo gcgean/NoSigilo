@@ -1607,6 +1607,44 @@ export async function sendConvitePlanosEmail(
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '')));
 }
 
+// ─── Novidades d'A Casa para quem já se inscreveu ou já entrou (26/12/2026) ──
+export function montarNovidadesDaCasaEmail(payload: { userName: string; portugal: boolean; entrar: string }) {
+  const primeiro = (payload.userName || 'você').split(' ')[0] || 'você';
+  const nome = escapeHtml(primeiro);
+  const horario = payload.portugal ? 'da 1h às 5h da manhã, hora de Lisboa' : 'das 22h às 2h, hora de Brasília';
+  const novidades = [
+    '🎥 <b>Gente ao vivo nas salas.</b> Quem quiser se exibe em vídeo, e você escolhe quem assistir.',
+    '💬 <b>Comente e reaja durante o ao vivo.</b> Quem está se exibindo pode responder você na hora.',
+    '🚪 <b>Cabine com câmera.</b> Com a porta aberta, a sala espia. Fechou a porta, fica só entre vocês.',
+    '👀 <b>Espie as cabines de porta aberta</b> e pule de uma para outra.',
+    '🏠 <b>Mapa novo.</b> Mostra quantas pessoas e quantos ao vivo tem em cada sala.',
+  ];
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#1a0f14;font-family:Arial,sans-serif;">
+<div style="max-width:580px;margin:0 auto;padding:24px 16px;">
+  <div style="background:#25141b;border-radius:20px;border:1px solid #4a2230;padding:36px 24px;text-align:center;">
+    <div style="font-size:44px;margin-bottom:8px;">🔥</div>
+    <h1 style="margin:0 0 12px;font-size:24px;font-weight:800;color:#ffffff;">${nome}, hoje tem A Casa, e ela mudou</h1>
+    <p style="font-size:16px;line-height:1.6;color:#e8d3db;margin:0 0 18px;">Sábado é a melhor noite da semana. A Casa abre hoje, <b style="color:#ffffff;">${horario}</b>. Olha o que tem de novo:</p>
+    ${novidades.map((l) => `<div style="padding:12px 14px;border-radius:12px;background:#341a24;margin:0 0 8px;font-size:15px;line-height:1.45;color:#ffe3ec;text-align:left;">${l}</div>`).join('')}
+    <p style="font-size:15px;line-height:1.5;color:#e8d3db;margin:18px 0 0;">Ainda não assina? Pode entrar e dar uma olhada mesmo assim.</p>
+    <div style="margin:24px 0 0;">
+      <a href="${payload.entrar}" style="display:inline-block;background:linear-gradient(135deg,#e83e68,#c0264a);color:white;font-size:17px;font-weight:800;padding:17px 32px;border-radius:14px;text-decoration:none;">Conhecer A Casa</a>
+    </div>
+    ${AVISO_ENTRAR}
+    <p style="font-size:12px;color:#9a6b7a;margin:22px 0 0;">🔒 Só aparece em vídeo quem quer. O NoSigilo não grava. Só para maiores de 18.</p>
+  </div>
+</div>
+</body></html>`.trim();
+  return { assunto: `🎥 ${primeiro}, hoje A Casa tem vídeo ao vivo`, html };
+}
+export async function sendNovidadesDaCasaEmail(
+  options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
+  payload: Parameters<typeof montarNovidadesDaCasaEmail>[0] & { to: string }
+) {
+  const { assunto, html } = montarNovidadesDaCasaEmail(payload);
+  return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '')));
+}
+
 // ─── Premium ativo e sumido há 7 a 30 dias (envio único, 23/12/2026) ─────────
 export function montarVoltaPremiumEmail(payload: { userName: string; fimMs: number; visitas: number; curtidas: number; mensagens: number; entrar: string }) {
   const nome = escapeHtml((payload.userName || 'você').split(' ')[0] || 'você');

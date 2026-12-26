@@ -4,6 +4,7 @@ import apiClient from '@/utils/apiClient';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { useMusicaBaixa } from '@/utils/musicaDaCasa';
 import { publicar, type Publicacao } from '@/utils/plateia';
 
 /**
@@ -28,11 +29,12 @@ export const abrirCamera = async (frente: boolean, comSom: boolean) => {
   const video = { facingMode: frente ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
   if (!comSom) return navigator.mediaDevices.getUserMedia({ video });
   // Microfone negado não impede a câmera.
-  return navigator.mediaDevices.getUserMedia({ video, audio: true }).catch(() => navigator.mediaDevices.getUserMedia({ video }));
+  const audio = { autoGainControl: true, echoCancellation: true, noiseSuppression: true };
+  return navigator.mediaDevices.getUserMedia({ video, audio }).catch(() => navigator.mediaDevices.getUserMedia({ video }));
 };
 
 export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido, onCabine, meuNome, podePlateia, espiando = 0 }: {
-  /** Porta aberta e recurso liberado: quem chama escolhe se quem espia também vê. */
+  /** Porta aberta e recurso liberado: quem espia também vê a câmera. */
   podePlateia?: boolean;
   espiando?: number;
   /** Marca d'água sobre o vídeo do outro: se vazar, mostra de qual conta saiu. */
@@ -325,6 +327,8 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
 
   // Não conectou, ou caiu e não voltou: encerra em vez de deixar a tela preta.
   const naChamada = !!vivo && vivo.fase === 'ligado' && meuVivo.current === vivo.id;
+  useMusicaBaixa(naChamada, 'assistindo');
+  useMusicaBaixa(naChamada && somLigado, 'microfone');
   useEffect(() => {
     if (!naChamada || conexao === 'ligada') return;
     const t = window.setTimeout(() => void encerrar(conexao === 'ligando' ? 'Não deu para conectar as câmeras. Tente de novo.' : 'A conexão da câmera caiu.'),
@@ -454,7 +458,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
               <>
                 <p className="text-lg font-black">🎥 Antes de ligar a câmera</p>
                 <ul className="space-y-2.5 text-sm leading-snug">
-                  {(vivo?.plateia || (!recebi && !vivo && podePlateia)) && <li>👀 {vivo?.plateia ? <><b>Quem espia pela porta vai ver vocês.</b></> : <>A porta está aberta: você escolhe se <b>quem espia</b> também vê.</>}</li>}
+                  {(vivo?.plateia || (!recebi && !vivo && podePlateia)) && <li>👀 {vivo?.plateia ? <><b>Quem espia pela porta vai ver vocês.</b></> : <>A porta está aberta: <b>quem espia vai ver vocês</b>. Para ficar só entre os dois, feche a porta antes.</>}</li>}
                   <li>🙈 <b>Não mostre o rosto</b> nem nada que identifique vocês.</li>
                   <li>📵 Não gravamos, mas <b>a outra pessoa pode filmar a tela</b>.</li>
                   <li>🛑 Encerre ou denuncie quando quiser.</li>
@@ -472,14 +476,9 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
                   <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60"><RefreshCw className="h-5 w-5" /></button>
                 </div>
                 <p className="text-sm text-white/80">Só você está vendo. O microfone começa <b>desligado</b>.</p>
-                {!vivo && podePlateia ? (
-                  <>
-                    <button type="button" disabled={enviando} onClick={() => void confirmar(false)} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">🔒 Chamar, só nós dois</button>
-                    <button type="button" disabled={enviando} onClick={() => void confirmar(true)} className="min-h-12 rounded-full border border-amber-400 px-4 font-bold text-amber-200 active:scale-[0.98] disabled:opacity-60">👀 Chamar e deixar espiarem</button>
-                  </>
-                ) : (
-                  <button type="button" disabled={enviando} onClick={() => void confirmar()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{souSoPlateia ? 'Ligar a minha câmera 🔥' : recebi ? 'Entrar ao vivo 🔥' : 'Chamar para o ao vivo 🔥'}</button>
-                )}
+                {/* Porta aberta = quem espia assiste (pedido do dono, 26/12/2026). Para ficar a dois, fecha a porta. */}
+                {!vivo && podePlateia && <p className="text-sm font-semibold text-amber-200">👀 A porta está aberta: quem espia vai ver.</p>}
+                <button type="button" disabled={enviando} onClick={() => void confirmar(!vivo && !!podePlateia)} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{souSoPlateia ? 'Ligar a minha câmera 🔥' : recebi ? 'Entrar ao vivo 🔥' : 'Chamar para o ao vivo 🔥'}</button>
                 <button type="button" onClick={desistir} className="min-h-11 text-sm text-white/70">Desistir</button>
               </>
             )}

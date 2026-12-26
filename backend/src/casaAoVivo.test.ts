@@ -236,6 +236,8 @@ describe('A Casa: câmera ao vivo na cabine', () => {
   it('trava de gasto: chegou no limite, desliga quem está ao vivo, avisa uma vez e não deixa chamar', async () => {
     const depois = (ms: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(Date.now() + ms)); };
     const guardado = async () => JSON.parse(((await queryAll(db, "SELECT value FROM system_settings WHERE key = 'casa_ao_vivo_uso'", [])) as any[])[0]?.value ?? 'null');
+    // Sem a noite própria de Portugal (como em produção): num sábado de manhã, 9 h depois cairia nela.
+    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_portugal_ativo', '0', ?)", [new Date().toISOString()]);
     await ligarAoVivo('todos');
     depois(9 * 3600_000);
     const a = await criar('Gil', 'Homem');

@@ -6,6 +6,7 @@ import BotaoEfeitosDaCasa from '@/components/BotaoEfeitosDaCasa';
 import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { cn } from '@/lib/utils';
+import { aplicarVolume, useFatorDaMusica } from '@/utils/musicaDaCasa';
 
 /**
  * Rádio d'A Casa: todo mundo ouve a mesma faixa no mesmo ponto (o servidor diz
@@ -45,6 +46,8 @@ export default function RadioDaCasa({ compacto = false }: { compacto?: boolean }
   const [volume, setVolume] = useState(() => Number(ler(CHAVE_VOLUME, '0.6')) || 0.6);
   const [bloqueado, setBloqueado] = useState(false);
   const [mostrarVolume, setMostrarVolume] = useState(false);
+  /** Com um ao vivo aberto a música abaixa sozinha, sem mexer no volume guardado. */
+  const fator = useFatorDaMusica();
 
   const sintonizar = useCallback(async (soSeMudou = false) => {
     try {
@@ -81,9 +84,9 @@ export default function RadioDaCasa({ compacto = false }: { compacto?: boolean }
     return () => clearInterval(t);
   }, [sintonizar]);
   useEffect(() => {
-    if (audio.current) audio.current.volume = volume;
-    gravar(CHAVE_VOLUME, String(volume));
-  }, [volume]);
+    if (audio.current) aplicarVolume(audio.current, volume, fator);
+  }, [volume, fator]);
+  useEffect(() => { gravar(CHAVE_VOLUME, String(volume)); }, [volume]);
   useEffect(() => {
     gravar(CHAVE_LIGADO, ligado ? '1' : '0');
     const el = audio.current;

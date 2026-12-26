@@ -4,6 +4,7 @@ import { useRestaurarRolagem } from '@/hooks/useRestaurarRolagem';
 import CasaAbertaBanner from '@/components/CasaAbertaBanner';
 import { useCasaStatus } from '@/utils/useCasaAberta';
 import CasaAoVivoConvite from '@/components/CasaAoVivoConvite';
+import AvisoDeAoVivo from '@/components/AvisoDeAoVivo';
 import { useAuth } from '@/contexts/AuthContext';
 import { ehAppInstalado, jaEngajou, registrarVisitaDoDia } from '@/utils/modoDeUso';
 import { appService } from '@/services/api';
@@ -800,6 +801,7 @@ export default function Layout() {
           <LancamentoDaCasa /> {/* convite diário para a próxima noite d'A Casa */}
           <CasaAoVivoConvite /> {/* com a Casa aberta: "está ao vivo, quer entrar?" 1x por noite */}
           <FirstAccessTutorial />
+          <AvisoDeAoVivo escondido={isCasaRoute} />
         </>
       )}
       {/* Header */}
