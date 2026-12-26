@@ -30,6 +30,7 @@ import { avisoDeMencao, contaComoNovaNaCabine, enviarComNovaTentativa } from '@/
 import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDaCasa';
 import { profileService } from '@/services/api';
 import PerfilNaCasa from '@/components/PerfilNaCasa';
+import CasaisNaCasa from '@/components/CasaisNaCasa';
 import ProtecaoDaCasa from '@/components/ProtecaoDaCasa';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
 import MapaDaCasa, { type CabineDoMapa } from '@/components/MapaDaCasa';
@@ -1231,7 +1232,8 @@ export default function Casa() {
     try {
       await apiClient.post(`/casa/${salaAtual}/convidar`, { para: p.id });
       toast({ title: `Convite enviado para ${p.nome} 🚪`, description: 'Se aceitar, a cabine abre na hora.' });
-    } catch (e) { toast({ title: erroDe(e, 'Não foi possível chamar agora.'), variant: 'destructive' }); }
+      return true;
+    } catch (e) { toast({ title: erroDe(e, 'Não foi possível chamar agora.'), variant: 'destructive' }); return false; }
   };
   // Os avisos do socket usam as ações mais recentes sem refazer a inscrição.
   const olharRef = useRef(olhar); olharRef.current = olhar;
@@ -1955,6 +1957,10 @@ export default function Casa() {
           </div>
         );
       })()}
+      {estado.eu.podeFalar && !estado.sala_anonima && minhasCabines.length === 0 && estado.presentes.find((x) => x.id === estado.eu.idPublico)?.cat === 'casal' && (
+        <CasaisNaCasa sala={estado.sala.id} vontades={(estado.eu.vontades ?? []).join()} avatar={(p) => <Avatar p={p} tamanho="h-14 w-14" />} onChamar={convidar} onVerPerfil={setPerfilAberto}
+          escondido={!!texto || !!respondendo || videoNaSala || tourPasso !== null || (estado.eu.primeiraNoite && !dicaPrimeiraFechada && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico))} />
+      )}
       {estado.eu.podeFalar && !texto && !respondendo && !(estado.eu.primeiraNoite && !dicaPrimeiraFechada) && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico) && (
         <div className="flex gap-1.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none]">
           {QUEBRA_GELO.map((t) => (

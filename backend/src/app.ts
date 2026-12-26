@@ -8568,7 +8568,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
   app.post('/api/casa/uso', requireAuth(env, db), async (req, res) => {
     try {
       const parsed = z.object({
-        evento: z.enum(['mapa_abriu', 'mapa_modo', 'sala_escolha', 'dentro_saiu', 'fundo3d']),
+        evento: z.enum(['mapa_abriu', 'mapa_modo', 'sala_escolha', 'dentro_saiu', 'fundo3d', 'casais_viu', 'casais_chamou', 'casais_fechou']),
         detalhe: z.string().trim().max(40).optional(),
       }).safeParse(req.body);
       if (!parsed.success) { res.json({ ok: true }); return; }

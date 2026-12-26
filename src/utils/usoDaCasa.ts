@@ -8,7 +8,10 @@ export type EventoUsoCasa =
   | 'mapa_modo'       // detalhe: 3d | planta | dentro (trocou pelo botão)
   | 'sala_escolha'    // detalhe: chat | dentro | cancelou
   | 'dentro_saiu'     // detalhe: segundos que ficou por dentro
-  | 'fundo3d';        // detalhe: ligou | desligou
+  | 'fundo3d'         // detalhe: ligou | desligou
+  | 'casais_viu'      // cartão "Combinam com vocês"; detalhe: quantas pessoas
+  | 'casais_chamou'   // detalhe: mesma_sala | outra_sala
+  | 'casais_fechou';
 
 const ultimos = new Map<string, number>();
 

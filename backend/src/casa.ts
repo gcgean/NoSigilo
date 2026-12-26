@@ -37,6 +37,7 @@ import {
 } from './casaAoVivo.js';
 import { comentarioPublico, criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, ESPACO_AVISOS_DE_VIVO_MS, ESPERA_COMENTARIO_MS, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_AVISADOS, MAX_AVISOS_DE_VIVO, MAX_COMENTARIOS, MAX_CORACOES_POR_PESSOA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, reacaoValida, type ComentarioDaLive, type Transmissao } from './casaPlateia.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
+import { MAX_PARA_CASAIS, ordenarParaCasais } from './casaParaCasais.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
 /** Pulseira da noite, como nas casas de swing de verdade. */
@@ -5162,11 +5163,43 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   });
 
   // Convite para a cabine (a qualquer momento, para alguém da mesma sala).
+  // "Combinam com vocês" (casaParaCasais.ts): só para casal, nunca de dentro nem de quem está
+  // na sala anônima. Não conta a vontade de ninguém além do que a sala já mostra a quem combina.
+  app.get('/api/casa/:sala/para-casais', deps.requireAuth, async (req, res) => {
+    const sala = salaDe(req);
+    const userId = userDe(req);
+    const eu = sala?.presentes.get(userId);
+    if (!sala || !eu || sala.anonima || eu.cat !== 'casal' || !eu.podeFalar || eu.pulseira === 'vermelha') { res.json({ pessoas: [] }); return; }
+    const naCabine = new Set([...cabines.values()].flatMap((c) => [...c.membros.keys()]));
+    const recusaram = new Set(((await db.queryAll(
+      "SELECT user_id FROM casa_eventos WHERE noite = ? AND tipo = 'convite_recusado' AND outro_id = ?", [chaveDaNoite, userId],
+    )) as any[]).map((r) => String(r.user_id)));
+    const candidatos = [...salas.values()].filter((s) => !s.anonima).flatMap((s) => [...s.presentes.values()]
+      .filter((p) => p.id !== userId && (p.cat === 'casal' || p.cat === 'mulher') && p.podeFalar && !p.semSinal && p.pulseira !== 'vermelha')
+      .filter((p) => !naCabine.has(p.id) && !recusaram.has(p.id) && !bloqueiosDe.get(userId)?.has(p.id) && !bloqueiosDe.get(p.id)?.has(userId))
+      .filter((p) => procuraAceita(eu, p) && procuraAceita(p, eu))
+      .map((p) => {
+        const combina = combinaCom(eu, p);
+        const mesmoEstado = !!eu.uf && p.uf === eu.uf;
+        return { p, s, texto: combina, combina: !!combina, mesmoEstado, mesmaCidade: mesmoEstado && !!eu.cidade && p.cidade === eu.cidade, mulher: p.cat === 'mulher', ultimaMsg: p.ultimaMsg };
+      }));
+    const pessoas = [];
+    for (const { p, s, texto, mesmoEstado } of ordenarParaCasais(candidatos).slice(0, MAX_PARA_CASAIS * 2)) {
+      if (pessoas.length >= MAX_PARA_CASAIS) break;
+      if (await deps.motivoContatoBloqueado(userId, p.id)) continue;
+      pessoas.push({ id: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, cidade: mesmoEstado ? p.cidade : null, combina: texto, sala: s.id === sala.id ? null : s.nome,
+        chamado: [...convites.values()].some((c) => c.de === userId && c.para === p.id) });
+    }
+    res.json({ pessoas });
+  });
   app.post('/api/casa/:sala/convidar', deps.requireAuth, async (req, res) => {
     const sala = salaDe(req);
     const userId = userDe(req);
     const p = sala?.presentes.get(userId);
-    const alvo = sala ? acharPublico(sala, String((req.body as any)?.para || '')) : undefined;
+    const para = String((req.body as any)?.para || '');
+    // Pelo cartão "Combinam com vocês" o casal chama também quem está em outra sala (menos a anônima).
+    const alvo = sala ? acharPublico(sala, para) ?? (p?.cat === 'casal' && !sala.anonima
+      ? [...salas.values()].filter((s) => !s.anonima).map((s) => acharPublico(s, para)).find((x) => x && (x.cat === 'casal' || x.cat === 'mulher')) : undefined) : undefined;
     const paraId = alvo?.id ?? '';
     if (!sala || !p || !alvo || paraId === userId) { res.status(404).json({ error: 'fora_da_sala', message: 'Essa pessoa não está mais na sala.' }); return; }
     if (!p.podeFalar) { res.status(403).json({ error: 'premium_required' }); return; }
@@ -5706,7 +5739,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const aceitar = !!(req.body as any)?.aceitar;
     const sala = salas.get(c.sala);
     const de = sala?.presentes.get(c.de);
-    const eu = sala?.presentes.get(userId);
+    // Pode ter sido chamado estando em outra sala.
+    const eu = sala?.presentes.get(userId) ?? presenteNaCasa(userId);
     if (!aceitar) {
       registrarEvento(c.sala, 'convite_recusado', userId, c.de);
       emitirPara(c.de, 'casa.convite.resposta', { aceito: false });
