@@ -20,6 +20,7 @@ import { CartaoEsquentar, PainelEsquentar, type EsquentarDaMensagem } from '@/co
 import { CartaoCombinou, CartaoEncontro, PainelEncontro } from '@/components/Encontro';
 import DepoimentoDoEncontro from '@/components/DepoimentoDoEncontro';
 import type { Encontro, EncontroDaMensagem } from '@/utils/planos';
+import { useMensagemProntaDoEncontro } from '@/hooks/useMensagemProntaDoEncontro';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
@@ -1434,6 +1435,10 @@ export default function Chat() {
   // automaticamente 3s depois da última tecla — sem precisar de blur explícito.
   const recebeuNestaConversa = messages.some((m) => m.senderId !== user?.id && !String(m.id).startsWith('temp-'));
   const podeConversar = premiumAccess || (ehCasal && recebeuNestaConversa);
+  const mensagemPronta = useMensagemProntaDoEncontro({
+    conversa: selectedChat, mensagens: messages, carregando: isLoadingMessages, podeConversar, texto: message, setTexto: setMessage,
+    souCasal: ehCasal, outroEhCasal: String(activeConversation?.user?.gender ?? '').startsWith('Casal'),
+  });
   const mostrarMarcar = podeConversar && !!encontrosDaqui?.liberado && !encontroAberto;
   const mostrarEsquentar = podeConversar && conversaEngatou && !!opcoesDaqui?.liberado && !recusouEsquentar;
 
@@ -2946,6 +2951,8 @@ export default function Chat() {
                 </button>
               </div>
             )}
+
+            {mensagemPronta && <p className="mb-1 px-3 text-xs text-muted-foreground">Mensagem pronta: envie assim ou mude o que quiser.</p>}
 
             {/* View-once active banner */}
             {isViewOnceEnabled && (

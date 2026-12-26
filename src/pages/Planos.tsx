@@ -31,7 +31,6 @@ export default function Planos() {
   // Texto digitado na busca de cidade; null = não vai viajar.
   const [viagem, setViagem] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [deuPar, setDeuPar] = useState<{ nome: string; conversationId: string } | null>(null);
 
   const [depor, setDepor] = useState<{ encontroId: string; outroId: string; nome: string } | null>(null);
 
@@ -60,7 +59,11 @@ export default function Planos() {
     setOcupado(p.id);
     try {
       const r = await planosService.responder(p.id, resposta);
-      if (r.combinou && r.conversationId) { setDeuPar({ nome: r.nome || p.name, conversationId: r.conversationId }); await carregar(); }
+      if (r.combinou && r.conversationId) {
+        // Direto para a conversa: a primeira mensagem já aparece escrita no campo.
+        toast({ title: `${r.nome || p.name} também topou! 💞`, description: 'O chat está aberto. Combinem o dia e a hora.' });
+        navigate(`/chat?conversationId=${encodeURIComponent(r.conversationId)}`);
+      }
       else {
         setDados((d) => (d ? { ...d, perfis: (d.perfis || []).filter((x) => x.id !== p.id), respondidos: [{ ...p, minhaResposta: resposta }, ...(d.respondidos || []).filter((x) => x.id !== p.id)] } : d));
         if (resposta === 'topo') toast({ title: 'Guardado em segredo 🤫', description: `${p.name} pode receber um aviso de que alguém topou, sem o seu nome. Se topar também, o chat abre.` });
@@ -202,13 +205,6 @@ export default function Planos() {
   return casca(
     <>
       {titulo}
-      {deuPar && (
-        <section role="status" className="rounded-2xl bg-gradient-primary p-5 text-center text-white">
-          <p className="text-2xl font-bold">{deuPar.nome} também topou!</p>
-          <p className="mt-1 text-sm opacity-90">O chat já está aberto. Combinem o dia e a hora.</p>
-          <Button type="button" variant="secondary" className="mt-4 h-12 w-full" onClick={() => navigate(`/chat?conversationId=${encodeURIComponent(deuPar.conversationId)}`)}>Combinar no chat</Button>
-        </section>
-      )}
       {encontros}
       <section className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4">
         <div className="min-w-0 flex-1 text-sm">

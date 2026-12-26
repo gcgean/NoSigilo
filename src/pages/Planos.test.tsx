@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import Planos from './Planos';
 import { planosService } from '@/services/api';
 
@@ -12,7 +12,8 @@ vi.mock('@/services/api', () => ({ planosService: { ver: vi.fn(), salvar: vi.fn(
 const perfil = (id: string, extra: object = {}) => ({ id, name: `Perfil ${id}`, avatar: null, city: 'Natal', distanceKm: 40, emComum: { dias: ['sabado'], oQue: ['conhecer'] }, ...extra });
 const plano = { dias: ['sexta', 'sabado'], comQuem: ['casal'], oQue: ['conhecer'], raioKm: 25, cidade: null, uf: null };
 const dados = (extra: object = {}) => ({ liberado: true, aberto: true, temLocal: true, tipo: 'casal', dias: ['sabado', 'domingo'], datas: {}, plano, perfis: [], toparam: [], respondidos: [], encontros: [], alguemTopou: false, sugestao: null, ...extra });
-const abrir = async (extra: object) => { vi.mocked(planosService.ver).mockResolvedValue(dados(extra) as any); render(<MemoryRouter><Planos /></MemoryRouter>); await act(async () => {}); };
+const Rota = () => { const l = useLocation(); return <i data-testid="rota">{l.pathname + l.search}</i>; };
+const abrir = async (extra: object) => { vi.mocked(planosService.ver).mockResolvedValue(dados(extra) as any); render(<MemoryRouter><Planos /><Rota /></MemoryRouter>); await act(async () => {}); };
 
 describe('Encontros: lista', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -33,6 +34,13 @@ describe('Encontros: lista', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ver até 100 km' })); });
     expect(planosService.salvar).toHaveBeenCalledWith({ ...plano, raioKm: 100, dias: ['sabado'] });
     expect(planosService.ver).toHaveBeenCalledTimes(2);
+  });
+  it('os dois toparam: vai direto para a conversa', async () => {
+    vi.mocked(planosService.responder).mockResolvedValue({ combinou: true, conversationId: 'c9', nome: 'Perfil 1' });
+    await abrir({ perfis: [perfil('1')] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Topamos' })); });
+    expect(screen.getByTestId('rota').textContent).toBe('/chat?conversationId=c9');
+    expect(toast.mock.calls[0][0].title).toContain('Perfil 1 também topou');
   });
   it('sem ninguém nem mais longe, não oferece botão', async () => {
     await abrir({});

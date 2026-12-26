@@ -45,5 +45,16 @@ export const planosPodemEstarAbertos = () => { try { return localStorage.getItem
 export const guardarLiberacao = (sim: boolean) => { try { localStorage.setItem(CHAVE_LIBERADO, sim ? '1' : '0'); } catch { /* sem armazenamento */ } };
 /** Junta "a, b e c". */
 export const juntar = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} e ${x[x.length - 1]}`);
+/** Primeira mensagem depois que os dois toparam, já com os dias que ainda não passaram. */
+export function mensagemDoEncontro(c: { dias: Dia[]; datas: Partial<Record<Dia, string>> }, { hoje, souCasal, outroEhCasal }: { hoje: string; souCasal: boolean; outroEhCasal: boolean }) {
+  const dias = c.dias.filter((d) => (c.datas[d] ?? '') >= hoje);
+  if (!dias.length) return null;
+  const nome = (d: Dia) => (c.datas[d] === hoje ? 'hoje' : nomeDoDia(d).toLowerCase());
+  const oi = `Oi! ${souCasal ? 'Adoramos' : 'Adorei'} que ${outroEhCasal ? 'vocês toparam' : 'você topou'} 😊`;
+  const voces = outroEhCasal ? 'vocês' : 'você';
+  if (dias.length > 1) return `${oi} Fica melhor para ${voces} ${dias.slice(0, -1).map(nome).join(', ')} ou ${nome(dias[dias.length - 1])}?`;
+  const [d] = dias;
+  return `${oi} Que horas fica bom para ${voces} ${nome(d) === 'hoje' ? 'hoje' : `${d === 'sexta' ? 'na' : 'no'} ${nome(d)}`}?`;
+}
 export const alternar = <T,>(lista: T[], item: T) => (lista.includes(item) ? lista.filter((x) => x !== item) : [...lista, item]);
 export const somarDias = (data: string, n: number) => new Date(Date.parse(`${data}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
