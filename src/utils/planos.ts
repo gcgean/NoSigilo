@@ -56,5 +56,21 @@ export function mensagemDoEncontro(c: { dias: Dia[]; datas: Partial<Record<Dia, 
   const [d] = dias;
   return `${oi} Que horas fica bom para ${voces} ${nome(d) === 'hoje' ? 'hoje' : `${d === 'sexta' ? 'na' : 'no'} ${nome(d)}`}?`;
 }
+/**
+ * Encontro quase marcado: o primeiro dia em comum que ainda dá, com hora e lugar pelo que os dois querem.
+ * Hoje só entra com 2 h de folga e até as 22h; null = não sobrou dia, a pessoa escolhe no painel.
+ */
+export function sugestaoDeEncontro(c: { dias: Dia[]; oQue: OQue[]; datas: Partial<Record<Dia, string>> }, { hoje, horaAgora }: { hoje: string; horaAgora: number }): { dia: string; hora: string; lugar: Lugar; texto: string } | null {
+  const [lugar, onde] = c.oQue.includes('conhecer') ? ['bar', 'num barzinho'] as const : c.oQue.includes('casa') ? ['casa', 'numa casa de swing'] as const : ['motel', 'num motel'] as const;
+  for (const d of c.dias) {
+    const dia = c.datas[d];
+    if (!dia || dia < hoje) continue;
+    let h = lugar === 'casa' && d !== 'domingo' ? 22 : 20;
+    if (dia === hoje) h = Math.max(h, Math.ceil(horaAgora) + 2);
+    if (h > 22) continue;
+    return { dia, hora: `${h}:00`, lugar, texto: `${dia === hoje ? 'Hoje' : nomeDoDia(d)}, ${h}h, ${onde}` };
+  }
+  return null;
+}
 export const alternar = <T,>(lista: T[], item: T) => (lista.includes(item) ? lista.filter((x) => x !== item) : [...lista, item]);
 export const somarDias = (data: string, n: number) => new Date(Date.parse(`${data}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

@@ -3,12 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import DailyAvailabilityModal from './DailyAvailabilityModal';
 import { planosService } from '@/services/api';
-import { encontrosPendentes, marcarEncontrosVistos } from '@/utils/disponibilidade';
+import { encontrosPendentes, guardarRespostasPendentes, marcarEncontrosVistos, respostasPendentes } from '@/utils/disponibilidade';
 import { abrirJanelaDoDia, casaLiberouAVez, esquecerJanelas } from '@/utils/janelaDoDia';
 
 const { user, updateUser } = vi.hoisted(() => ({ user: { id: 'u1', avatar: 'a.jpg', gender: 'Casal (Ele/Ela)', city: 'Fortaleza', birthDate: '1990-05-05', lookingFor: ['Mulher'], availabilityStatus: 'week' as string | null }, updateUser: vi.fn() }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user, updateUser }) }));
-vi.mock('@/services/api', () => ({ planosService: { ver: vi.fn() } }));
+vi.mock('@/services/api', () => ({ planosService: { ver: vi.fn(), responder: vi.fn() } }));
 
 const Onde = () => <i data-testid="onde">{useLocation().pathname}</i>;
 const abrir = async (rota = '/feed') => { await act(async () => { render(<MemoryRouter initialEntries={[rota]}><DailyAvailabilityModal /><Onde /></MemoryRouter>); }); };
@@ -72,5 +72,16 @@ describe('pergunta de disponibilidade no fim de semana', () => {
     localStorage.setItem('nosigilo:avail-shown-date', new Date().toDateString());
     await abrir();
     expect(planosService.ver).not.toHaveBeenCalled();
+  });
+  it('marcou e falta responder: na sexta passa na frente da Casa, uma vez por dia', async () => {
+    marcarEncontrosVistos(); guardarRespostasPendentes(2); esquecerJanelas();
+    expect(encontrosPendentes('week')).toBe(true);
+    const perfis = [{ id: 'p1', name: 'Perfil 1', avatar: null, distanceKm: 3, emComum: { dias: ['sabado'], oQue: ['conhecer'] } }];
+    vi.mocked(planosService.ver).mockResolvedValue({ liberado: true, aberto: true, tipo: 'casal', plano: { dias: ['sabado'] }, perfis } as any);
+    await abrir();
+    expect(screen.getByText('Vocês topam sair?')).toBeTruthy();
+    expect(abrirJanelaDoDia('casa')).toBe(false);
+    expect(respostasPendentes()).toBe('nao');
+    expect(respostasPendentes(new Date(2026, 11, 26, 12))).toBe('sim');
   });
 });

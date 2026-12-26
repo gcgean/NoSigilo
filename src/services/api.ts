@@ -1,3 +1,4 @@
+import { guardarRespostasPendentes } from '@/utils/disponibilidade';
 import { guardarLiberacao, type ComQuem, type Dia, type Encontro, type Lugar, type OQue, type Plano } from '@/utils/planos';
 import apiClient from '@/utils/apiClient';
 import { compressImageFile, ehFotoHeic, fotoLidaNaMemoria } from '@/utils/mediaCompression';
@@ -716,6 +717,7 @@ export const planosService = {
   ver: async () => {
     const r = (await apiClient.get('/planos')).data as RespostaPlanos;
     guardarLiberacao(!!r.liberado);
+    guardarRespostasPendentes(r.aberto && r.plano ? r.perfis?.length ?? 0 : 0);
     return r;
   },
   salvar: async (p: Plano) => (await apiClient.put('/planos', p)).data as { ok: boolean },

@@ -2702,6 +2702,8 @@ export default function Chat() {
                             <p className="text-[14px] italic opacity-80">{isMine ? 'Você preferiu não enviar agora' : 'Preferiu não enviar a foto agora'}</p>
                           ) : msg.encontro?.tipo === 'combinou' ? (
                             <CartaoCombinou dados={msg.encontro} texto={msg.content || ''} minha={isMine} podeMarcar={mostrarMarcar || !podeConversar}
+                              hoje={encontrosDaqui?.hoje} ocupado={enviandoEncontro}
+                              onSugerido={(c) => podeConversar ? void agirNoEncontro({ acao: 'propor', ...c }) : redirectToPlans()}
                               onMarcar={() => podeConversar ? setPainelEncontro({ sugerindo: null }) : redirectToPlans()} />
                           ) : msg.encontro ? (() => {
                             const e = encontrosDaqui?.encontros.find((x) => x.mensagemId === msg.id) ?? null;

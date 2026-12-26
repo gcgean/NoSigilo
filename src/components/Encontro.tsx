@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { CalendarHeart, Check, ShieldCheck, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { LUGARES, O_QUE, diaMes, juntar, lugarDe, nomeDoDia, somarDias, type Encontro, type EncontroDaMensagem, type Lugar } from '@/utils/planos';
+import { LUGARES, O_QUE, diaMes, juntar, lugarDe, nomeDoDia, somarDias, sugestaoDeEncontro, type Encontro, type EncontroDaMensagem, type Lugar } from '@/utils/planos';
 
 const HORAS = ['18:00', '19:00', '20:00', '21:00', '22:00', '23:00'];
 const semana = (data: string) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(`${data}T12:00:00Z`).getUTCDay()];
@@ -89,7 +89,13 @@ const principal = (minha: boolean) => cn(botao, 'font-semibold', minha ? 'bg-whi
 const discreto = cn(botao, 'px-3 opacity-85 hover:bg-foreground/5');
 
 /** Cartão "os dois toparam". */
-export function CartaoCombinou({ dados, texto, podeMarcar, minha, onMarcar }: { dados: Extract<EncontroDaMensagem, { tipo: 'combinou' }>; texto: string; podeMarcar: boolean; minha: boolean; onMarcar: () => void }) {
+export function CartaoCombinou({ dados, texto, podeMarcar, minha, hoje, ocupado = false, onMarcar, onSugerido }: {
+  dados: Extract<EncontroDaMensagem, { tipo: 'combinou' }>; texto: string; podeMarcar: boolean; minha: boolean;
+  /** Data de hoje no relógio de lá; sem ela não há sugestão pronta. */
+  hoje?: string; ocupado?: boolean; onMarcar: () => void; onSugerido?: (c: { dia: string; hora: string; lugar: Lugar }) => void;
+}) {
+  const agora = new Date();
+  const pronto = podeMarcar && hoje && onSugerido ? sugestaoDeEncontro(dados, { hoje, horaAgora: agora.getHours() + agora.getMinutes() / 60 }) : null;
   if (!dados.dias.length) return <p className="text-[15px]">{texto}</p>;
   return (
     <div className="flex flex-col gap-2">
@@ -99,7 +105,16 @@ export function CartaoCombinou({ dados, texto, podeMarcar, minha, onMarcar }: { 
         {juntar(dados.oQue.map((o) => O_QUE.find((x) => x.id === o)!).map((x, i) => `${x.emoji} ${i ? x.curto.toLowerCase() : x.curto}`))}
         {dados.cidade && <><br />{dados.cidade}</>}
       </p>
-      {podeMarcar && <button type="button" onClick={onMarcar} className={cn(principal(minha), 'self-start')}>Marcar dia e hora</button>}
+      {pronto ? (
+        <div className="rounded-xl bg-foreground/10 p-3">
+          <p className="text-[13px] opacity-85">Que tal?</p>
+          <p className="text-[16px] font-bold leading-6">{pronto.texto}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <button type="button" disabled={ocupado} onClick={() => onSugerido!({ dia: pronto.dia, hora: pronto.hora, lugar: pronto.lugar })} className={principal(minha)}>{ocupado ? 'Enviando…' : 'Convidar'}</button>
+            <button type="button" disabled={ocupado} onClick={onMarcar} className={discreto}>Mudar</button>
+          </div>
+        </div>
+      ) : podeMarcar && <button type="button" onClick={onMarcar} className={cn(principal(minha), 'self-start')}>Marcar dia e hora</button>}
     </div>
   );
 }

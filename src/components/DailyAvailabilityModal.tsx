@@ -1,8 +1,9 @@
 import { outrasJanelasEsperam } from '@/utils/primeiroAcesso';
-import { CHAVE_DOMINGO, CHAVE_PERGUNTA, diaDePlano, encontrosPendentes, marcarEncontrosVistos, quandoPerguntar } from '@/utils/disponibilidade';
+import { CHAVE_DOMINGO, CHAVE_PERGUNTA, diaDePlano, encontrosPendentes, marcarEncontrosVistos, quandoPerguntar, respostasPendentes } from '@/utils/disponibilidade';
 import { planosNoMenu, planosPodemEstarAbertos } from '@/utils/planos';
 import { abrirJanelaDoDia, diaDeCasa, esperarACasa, faltaNoPerfil, perguntaDoPerfilFeita, temCidade } from '@/utils/janelaDoDia';
-import { planosService } from '@/services/api';
+import { planosService, type RespostaPlanos } from '@/services/api';
+import ResponderEncontros from '@/components/ResponderEncontros';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Zap, X } from 'lucide-react';
@@ -20,6 +21,7 @@ const OPTIONS = [
   { value: 'not_looking', emoji: '🔒', label: 'Não estou buscando',  hint: 'Oculto nos filtros · vale 30 dias',color: 'border-zinc-600/70 bg-zinc-500/20 text-zinc-800 dark:border-zinc-500 dark:bg-zinc-500/10 dark:text-zinc-400' },
 ] as const;
 
+const marcarPerguntaDeHoje = () => { try { localStorage.setItem(CHAVE_PERGUNTA, new Date().toDateString()); } catch { /* sem armazenamento */ } };
 const ler = (chave: string) => { try { return localStorage.getItem(chave); } catch { return new Date().toDateString(); } };
 /** De quinta a domingo, onde os "Planos do fim de semana" já chegaram, quem quer sair segue para eles. */
 const planosAbertos = () => planosNoMenu() && diaDePlano(new Date());
@@ -30,7 +32,10 @@ export default function DailyAvailabilityModal() {
   const levaAoPlano = (valor: string) => planosAbertos() && (valor === 'now' || valor === 'week');
   const { pathname } = useLocation();
   // Ainda não viu os Encontros neste fim de semana: esta pergunta vem antes das outras janelas.
-  const [primeiraDoFds] = useState(() => encontrosPendentes(user?.availabilityStatus));
+  // Marcou e falta responder a quem combina: também passa na frente, uma vez por dia.
+  const [perguntaPrimeiro] = useState(() => encontrosPendentes(user?.availabilityStatus));
+  const [primeiraDoFds] = useState(() => perguntaPrimeiro || respostasPendentes() !== 'nao');
+  const [responder, setResponder] = useState<RespostaPlanos | null>(null);
   // Decide uma vez, ao abrir o app; 'planos' ainda olha no servidor se a pessoa já marcou.
   const [decisao] = useState(() => (!user || !user.avatar || user.isAdmin || !temCidade(user) || outrasJanelasEsperam(user.id)
     || (!primeiraDoFds && faltaNoPerfil(user) && !perguntaDoPerfilFeita(user.id))
@@ -47,6 +52,7 @@ export default function DailyAvailabilityModal() {
   useEffect(() => {
     if (decisao === 'nao' || visible) return;
     let vivo = true;
+    let pararDeEsperar = () => { /* nada esperando */ };
     // A resposta do servidor pode chegar com a pessoa já em outra tela.
     const livre = () => vivo && !/^\/(planos|chat|casa)(\/|$)/.test(caminhoAtual.current) && !document.querySelector('[role="dialog"]');
     const mostrar = () => { if (livre() && abrirJanelaDoDia('disponibilidade')) setVisible(true); };
@@ -54,18 +60,24 @@ export default function DailyAvailabilityModal() {
       if (decisao === 'sim') { mostrar(); return; }
       planosService.ver()
         .then((r) => {
-          if (r.liberado && r.aberto ? !r.plano : semResposta) mostrar();
+          if (r.liberado && r.aberto && r.plano && r.perfis?.length) {
+            marcarEncontrosVistos();
+            if (livre() && abrirJanelaDoDia('disponibilidade')) { marcarPerguntaDeHoje(); setResponder(r); }
+          }
+          // Passou na frente só para saber se faltava responder: a pergunta espera a vez d'A Casa.
+          else if (r.liberado && r.aberto ? !r.plano : semResposta) { if (perguntaPrimeiro) mostrar(); else pararDeEsperar = esperarACasa(mostrar); }
           else marcarEncontrosVistos(); // já marcou (ou fechou): a vez é das outras janelas
         })
         .catch(() => { /* sem a consulta, fica para a próxima */ });
     };
     // Quem já viu os Encontros neste fim de semana: sexta e sábado o convite d'A Casa vem antes.
-    if (primeiraDoFds) { perguntar(); return () => { vivo = false; }; }
-    const pararDeEsperar = esperarACasa(perguntar);
+    if (primeiraDoFds) perguntar();
+    else pararDeEsperar = esperarACasa(perguntar);
     return () => { vivo = false; pararDeEsperar(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decisao]);
 
+  const fecharResposta = useCallback(() => setResponder(null), []);
   const dismiss = useCallback(() => {
     setVisible(false);
   }, []);
@@ -73,7 +85,7 @@ export default function DailyAvailabilityModal() {
   // Conta como vista ao aparecer: recarregar o app sem responder não traz a pergunta de novo.
   useEffect(() => {
     if (!visible) return;
-    try { localStorage.setItem(CHAVE_PERGUNTA, new Date().toDateString()); } catch { /* sem armazenamento */ }
+    marcarPerguntaDeHoje();
     if (planosAbertos()) marcarEncontrosVistos();
   }, [visible]);
 
@@ -133,6 +145,7 @@ export default function DailyAvailabilityModal() {
     };
   }, [visible, dismiss]);
 
+  if (responder) return <ResponderEncontros dados={responder} onFechar={fecharResposta} />;
   if (!visible) return null;
 
   const handleSelect = async (value: string) => {

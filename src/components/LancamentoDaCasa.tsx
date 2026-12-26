@@ -1,5 +1,5 @@
 import { conviteDaCasaPodeAbrir, usePrimeirosPassosAtivos } from '@/utils/primeiroAcesso';
-import { encontrosPendentes } from '@/utils/disponibilidade';
+import { encontrosPendentes, respostasPendentes } from '@/utils/disponibilidade';
 import { abrirJanelaDoDia, casaLiberouAVez } from '@/utils/janelaDoDia';
 import { useAuth } from '@/contexts/AuthContext';
 import { ehPortugal } from '@/components/BandeiraPortugal';
@@ -78,7 +78,7 @@ export default function LancamentoDaCasa() {
         setAberto(true);
         try { localStorage.setItem(CHAVE, hoje); } catch { /* ok */ }
       } catch { /* sem aviso */ } finally { casaLiberouAVez(); }
-    }, encontrosPendentes(user?.availabilityStatus) ? 8000 : 4000); // deixa a tela carregar (e os Encontros decidirem) antes
+    }, encontrosPendentes(user?.availabilityStatus) || respostasPendentes() !== 'nao' ? 8000 : 4000); // deixa a tela carregar (e os Encontros decidirem) antes
     return () => clearTimeout(t);
     // Só na primeira tela do dia.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -15,7 +15,21 @@ const sabadoDe = (d: Date) => { const s = new Date(d); s.setDate(s.getDate() + (
  */
 export function encontrosPendentes(status: string | null | undefined, agora = new Date()): boolean {
   if (![5, 6, 0].includes(agora.getDay()) || status === 'online_only' || status === 'not_looking' || !planosPodemEstarAbertos()) return false;
-  try { return localStorage.getItem(CHAVE_ENCONTROS) !== sabadoDe(agora); } catch { return false; }
+  try { return localStorage.getItem(CHAVE_ENCONTROS) !== sabadoDe(agora) || respostasPendentes(agora) === 'sim'; } catch { return false; }
+}
+
+/** Quem marcou e ainda não respondeu a quem combina: "fim de semana|quantos", pelo que o servidor disse por último. */
+const CHAVE_RESPONDER = 'nosigilo:encontros-responder';
+export function guardarRespostasPendentes(quantos: number, agora = new Date()) {
+  try { localStorage.setItem(CHAVE_RESPONDER, `${sabadoDe(agora)}|${quantos}`); } catch { /* sem armazenamento */ }
+}
+/** 'nao_sei': este aparelho ainda não perguntou ao servidor neste fim de semana. Uma vez por dia. */
+export function respostasPendentes(agora = new Date()): 'sim' | 'nao' | 'nao_sei' {
+  try {
+    if (![5, 6, 0].includes(agora.getDay()) || !planosPodemEstarAbertos() || localStorage.getItem(CHAVE_PERGUNTA) === agora.toDateString()) return 'nao';
+    const [fds, n] = (localStorage.getItem(CHAVE_RESPONDER) ?? '').split('|');
+    return fds !== sabadoDe(agora) ? 'nao_sei' : Number(n) > 0 ? 'sim' : 'nao';
+  } catch { return 'nao'; }
 }
 export function marcarEncontrosVistos(agora = new Date()) {
   if (![5, 6, 0].includes(agora.getDay())) return; // na quinta ainda não conta
