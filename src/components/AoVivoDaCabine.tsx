@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  * O microfone começa desligado (a voz também identifica) e a câmera pausa quando a
  * pessoa sai da tela. Nada é gravado.
  */
-export type VivoDaCabine = { id: string; fase: 'convite' | 'ligado'; euChamei: boolean; com: string };
+export type VivoDaCabine = { id: string; fase: 'convite' | 'ligado'; euChamei: boolean; com: string; /** Quem está só assistindo, sem câmera (undefined = servidor antigo). */ assistindo?: 'eu' | 'outro' | null };
 type Sinal = { tipo: 'oferta' | 'resposta'; sdp: string } | { tipo: 'caminho'; candidato: RTCIceCandidateInit | null };
 
 const ESPERA_CONECTAR_MS = 25_000;
@@ -54,11 +54,14 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   const [grande, setGrande] = useState(false);
   const [denunciando, setDenunciando] = useState(false);
   const [temImagemDoOutro, setTemImagemDoOutro] = useState(false);
+  const [mudo, setMudo] = useState(false);
 
   const minha = useRef<MediaStream | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   /** O ao vivo que ESTA tela combinou (a conta pode estar aberta em outro aparelho). */
   const meuVivo = useRef<string | null>(null);
+  /** Entrei só para assistir: a conexão abre sem a minha câmera. */
+  const assisto = useRef(false);
   const fila = useRef<Sinal[]>([]);
   const caminhosAntes = useRef<RTCIceCandidateInit[]>([]);
   const imagemRef = useRef(true);
@@ -73,8 +76,14 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   }, []);
   const mostrarDoOutro = useCallback((el: HTMLVideoElement | null) => {
     videoDoOutro.current = el;
-    if (el && streamDoOutro.current && el.srcObject !== streamDoOutro.current) { el.srcObject = streamDoOutro.current; void el.play?.()?.catch?.(() => {}); }
-  }, []);
+    if (el && streamDoOutro.current && el.srcObject !== streamDoOutro.current) { el.srcObject = streamDoOutro.current; void tocar(el); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // O iPhone só toca vídeo com som depois de um toque: começa mudo e mostra "Ouvir".
+  const tocar = (el: HTMLVideoElement) => Promise.resolve(el.play?.()).catch((e) => {
+    if (e?.name !== 'NotAllowedError') return;
+    el.muted = true; setMudo(true);
+    void el.play()?.catch?.(() => {});
+  });
 
   const desligarTudo = useCallback(() => {
     if (pc.current) { pc.current.onicecandidate = null; pc.current.ontrack = null; pc.current.onconnectionstatechange = null; pc.current.close(); pc.current = null; }
@@ -84,10 +93,11 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
     if (videoMeu.current) videoMeu.current.srcObject = null;
     if (videoDoOutro.current) videoDoOutro.current.srcObject = null;
     meuVivo.current = null;
+    assisto.current = false;
     fila.current = [];
     caminhosAntes.current = [];
     setPasso('nada'); setSomLigado(false); setTemSom(false); setImagemLigada(true); setConexao('ligando');
-    setGrande(false); setDenunciando(false); setTemImagemDoOutro(false);
+    setGrande(false); setDenunciando(false); setTemImagemDoOutro(false); setMudo(false);
   }, []);
 
   const agir = useCallback(async (acao: string, extra: Record<string, unknown> = {}) => {
@@ -111,7 +121,16 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   // Tocou no botão 🎥: começa pelo aviso.
   useEffect(() => { if (pedindo && passo === 'nada' && !vivo) setPasso('aviso'); }, [pedindo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const desistir = () => { desligarTudo(); onFecharPedido(); };
+  const desistir = () => {
+    if (assisto.current && meuVivo.current) {
+      // Desistiu de ligar a câmera, mas continua assistindo.
+      minha.current?.getTracks().forEach((t) => t.stop());
+      minha.current = null;
+      setPasso('nada');
+      return;
+    }
+    desligarTudo(); onFecharPedido();
+  };
 
   const irParaPrevia = async () => {
     setAbrindo(true);
@@ -138,14 +157,51 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
     if (!trilha || minha.current !== atual) { trilha?.stop(); return; }
     trilha.enabled = imagemRef.current;
     atual.addTrack(trilha);
-    await pc.current?.getSenders().find((x) => x.track?.kind === 'video' || (!x.track && x))?.replaceTrack(trilha).catch(() => {});
+    // Na prévia de quem só assiste, nada sai antes de confirmar.
+    if (!assisto.current) await pc.current?.getSenders().find((x) => x.track?.kind === 'video' || (!x.track && x))?.replaceTrack(trilha).catch(() => {});
     if (videoMeu.current) { videoMeu.current.srcObject = null; videoMeu.current.srcObject = atual; void videoMeu.current.play?.()?.catch?.(() => {}); }
     setFrente(nova);
+  };
+
+  const assistir = async () => {
+    if (enviando || !vivo) return;
+    setEnviando(true);
+    try {
+      const r = await agir('aceitar', { vivoId: vivo.id, soAssistir: true });
+      if (r?.cabine?.vivo?.id !== vivo.id) return;
+      meuVivo.current = vivo.id;
+      assisto.current = true;
+      void ligar(vivo.id, false);
+    } finally { setEnviando(false); }
+  };
+
+  const limitarEnvio = (envio?: RTCRtpSender) => {
+    const params = envio?.getParameters?.();
+    if (envio && params?.encodings?.[0]) { params.encodings[0].maxBitrate = MAX_BITS_VIDEO; void envio.setParameters(params).catch(() => {}); }
+  };
+
+  /** Estava só assistindo: a conexão já tem o lugar da minha câmera, é só pôr a imagem. */
+  const ligarMinhaTambem = async () => {
+    const id = meuVivo.current;
+    const p = pc.current;
+    if (!id || !p || !minha.current || !(await agir('camera', { vivoId: id }))) { desistir(); return; }
+    if (meuVivo.current !== id || !minha.current) return;
+    assisto.current = false;
+    let som = false;
+    for (const t of minha.current.getTracks()) {
+      const lugar = p.getTransceivers().find((x) => x.receiver.track.kind === t.kind);
+      if (!lugar) continue;
+      await lugar.sender.replaceTrack(t).catch(() => {});
+      if (t.kind === 'video') limitarEnvio(lugar.sender); else som = true;
+    }
+    setTemSom(som);
+    setPasso('nada');
   };
 
   const confirmar = async () => {
     setEnviando(true);
     try {
+      if (assisto.current) { await ligarMinhaTambem(); return; }
       const convite = vivo && vivo.fase === 'convite' && !vivo.euChamei ? vivo : null;
       const r = convite ? await agir('aceitar', { vivoId: convite.id }) : await agir('chamar');
       const id = r?.cabine?.vivo?.id as string | undefined;
@@ -174,6 +230,8 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
       await p.setRemoteDescription({ type: sinal.tipo === 'oferta' ? 'offer' : 'answer', sdp: sinal.sdp });
       for (const c of caminhosAntes.current.splice(0)) await p.addIceCandidate(c).catch(() => {});
       if (sinal.tipo === 'oferta') {
+        // Só assistindo: já deixa o lugar da minha câmera, para ligar depois sem refazer a conexão.
+        if (assisto.current) p.getTransceivers().forEach((t) => { t.direction = 'sendrecv'; });
         await p.setLocalDescription(await p.createAnswer());
         await mandarSinal(id, { tipo: 'resposta', sdp: p.localDescription!.sdp });
       }
@@ -183,20 +241,21 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   receberRef.current = receber;
 
   const ligar = async (id: string, euOfereço: boolean) => {
-    if (pc.current || !minha.current) return;
+    if (pc.current || (!minha.current && !assisto.current)) return;
     setConexao('ligando');
     let config: { iceServers: RTCIceServer[]; soRetransmissor: boolean };
     try { config = (await apiClient.get(`/casa/cabine/${cabineId}/vivo/config`)).data; }
     catch { void encerrar('A câmera ao vivo está indisponível agora.'); return; }
     // Enquanto buscava, alguém encerrou ou outra tentativa já ligou.
-    if (meuVivo.current !== id || pc.current || !minha.current) return;
+    if (meuVivo.current !== id || pc.current || (!minha.current && !assisto.current)) return;
     const p = new RTCPeerConnection({ iceServers: config.iceServers, iceTransportPolicy: config.soRetransmissor ? 'relay' : 'all' });
     pc.current = p;
     const stream = minha.current;
-    stream.getTracks().forEach((t) => p.addTrack(t, stream));
+    stream?.getTracks().forEach((t) => p.addTrack(t, stream));
     p.onicecandidate = (e) => { if (e.candidate) void mandarSinal(id, { tipo: 'caminho', candidato: e.candidate.toJSON() }); };
     p.ontrack = (e) => {
-      streamDoOutro.current = e.streams[0] ?? new MediaStream([e.track]);
+      if (e.streams[0]) streamDoOutro.current = e.streams[0];
+      else { streamDoOutro.current ??= new MediaStream(); streamDoOutro.current.addTrack(e.track); }
       setTemImagemDoOutro(true);
       mostrarDoOutro(videoDoOutro.current);
     };
@@ -204,9 +263,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
       if (pc.current !== p) return;
       if (p.connectionState === 'connected') {
         setConexao('ligada');
-        const envio = p.getSenders().find((x) => x.track?.kind === 'video');
-        const params = envio?.getParameters?.();
-        if (envio && params?.encodings?.[0]) { params.encodings[0].maxBitrate = MAX_BITS_VIDEO; void envio.setParameters(params).catch(() => {}); }
+        limitarEnvio(p.getSenders().find((x) => x.track?.kind === 'video'));
       }
       else if (p.connectionState === 'disconnected') setConexao('voltando');
       else if (p.connectionState === 'failed') void encerrar('A conexão da câmera caiu.');
@@ -282,15 +339,18 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   };
 
   const recebi = vivo?.fase === 'convite' && !vivo.euChamei;
+  const souSoPlateia = vivo?.assistindo === 'eu';
+  const outroSoAssiste = vivo?.assistindo === 'outro';
   const redondo = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white active:scale-95';
 
   return (
     <>
       {recebi && passo === 'nada' && (
-        <div className="relative flex items-center gap-2 border-b border-fuchsia-400/50 bg-fuchsia-600/20 px-3 py-2" role="alert">
-          <p className="min-w-0 flex-1 text-sm font-semibold">🎥 <b>{vivo!.com}</b> quer ligar a câmera ao vivo com você. Topa?</p>
+        <div className="relative flex flex-wrap items-center justify-end gap-2 border-b border-fuchsia-400/50 bg-fuchsia-600/20 px-3 py-2" role="alert">
+          <p className="w-full text-sm font-semibold">🎥 <b>{vivo!.com}</b> quer ligar a câmera ao vivo com você. Topa?</p>
           <button type="button" onClick={() => void agir('recusar', { vivoId: vivo!.id })} className="min-h-9 shrink-0 rounded-full px-3 text-xs text-white/75">Agora não</button>
-          <button type="button" onClick={() => setPasso('aviso')} className="min-h-9 shrink-0 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-3 text-xs font-bold active:scale-95">Topo 🔥</button>
+          {vivo!.assistindo !== undefined && <button type="button" disabled={enviando} onClick={() => void assistir()} className="min-h-10 shrink-0 rounded-full bg-white/15 px-4 text-xs font-bold active:scale-95 disabled:opacity-60">👀 Só assistir</button>}
+          <button type="button" onClick={() => setPasso('aviso')} className="min-h-10 shrink-0 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-4 text-xs font-bold active:scale-95">Topo 🔥</button>
         </div>
       )}
       {vivo?.fase === 'convite' && vivo.euChamei && (
@@ -309,27 +369,36 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
 
       {naChamada && (
         <div className={cn('relative w-full shrink-0 overflow-hidden bg-black', grande ? 'h-[70dvh]' : 'h-[42dvh]')} data-testid="ao-vivo">
-          <video ref={mostrarDoOutro} autoPlay playsInline className="h-full w-full object-contain" onContextMenu={(e) => e.preventDefault()} />
-          {meuNome && (
+          {/* O outro só assiste: no lugar da imagem dele, vejo a minha grande, para me enquadrar. */}
+          {outroSoAssiste
+            ? <video key="minha" ref={mostrarMinha} autoPlay muted playsInline className={cn('h-full w-full object-contain', frente && '-scale-x-100', !imagemLigada && 'opacity-0')} />
+            : <video key="outro" ref={mostrarDoOutro} autoPlay playsInline className="h-full w-full object-contain" onContextMenu={(e) => e.preventDefault()} />}
+          {meuNome && !outroSoAssiste && (
             <div className="pointer-events-none absolute inset-0 flex select-none flex-col justify-around overflow-hidden" aria-hidden="true">
               {[0, 1, 2].map((i) => <p key={i} className={cn('whitespace-nowrap text-sm font-bold text-white/25 [text-shadow:0_0_3px_rgba(0,0,0,0.6)]', i === 1 ? 'text-right' : 'pl-6')}>visto por {meuNome} · NoSigilo</p>)}
             </div>
           )}
-          {(!temImagemDoOutro || conexao !== 'ligada') && (
+          {((!temImagemDoOutro && !outroSoAssiste) || conexao !== 'ligada') && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-sm">
               <Loader2 className="h-6 w-6 animate-spin" />{conexao === 'voltando' ? 'Reconectando…' : 'Ligando as câmeras…'}
             </div>
           )}
           <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-black">● AO VIVO</span>
+          {outroSoAssiste && <span className="absolute left-2 top-10 max-w-[70%] truncate rounded-full bg-black/60 px-2.5 py-1 text-xs">👀 {vivo!.com} está só assistindo você</span>}
+          {mudo && !outroSoAssiste && (
+            <button type="button" onClick={() => { const el = videoDoOutro.current; if (el) { el.muted = false; void el.play()?.catch?.(() => {}); } setMudo(false); }}
+              className="absolute left-2 top-10 min-h-10 rounded-full bg-black/70 px-3 text-xs font-bold">🔊 Ouvir</button>
+          )}
           <button type="button" onClick={() => setDenunciando(true)} className="absolute right-2 top-2 flex min-h-9 items-center gap-1 rounded-full bg-black/60 px-3 text-xs"><Flag className="h-3.5 w-3.5" /> Denunciar</button>
-          <div className="absolute bottom-16 right-2 h-28 w-20 overflow-hidden rounded-xl border border-white/40 bg-zinc-900">
+          {!outroSoAssiste && !souSoPlateia && <div className="absolute bottom-16 right-2 h-28 w-20 overflow-hidden rounded-xl border border-white/40 bg-zinc-900">
             <video ref={mostrarMinha} autoPlay muted playsInline className={cn('h-full w-full object-cover', frente && '-scale-x-100', !imagemLigada && 'opacity-0')} />
             {!imagemLigada && <VideoOff className="absolute inset-0 m-auto h-5 w-5 text-white/60" />}
-          </div>
+          </div>}
           <div className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2">
-            {temSom && <button type="button" onClick={alternarSom} aria-label={somLigado ? 'Desligar o microfone' : 'Ligar o microfone'} className={cn(redondo, somLigado && 'bg-white text-black')}>{somLigado ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</button>}
-            <button type="button" onClick={alternarImagem} aria-label={imagemLigada ? 'Esconder a minha câmera' : 'Mostrar a minha câmera'} className={cn(redondo, !imagemLigada && 'bg-white text-black')}>{imagemLigada ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}</button>
-            <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className={redondo}><RefreshCw className="h-5 w-5" /></button>
+            {souSoPlateia && <button type="button" onClick={() => setPasso('aviso')} className="flex h-11 items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-4 text-sm font-bold active:scale-95"><Video className="h-5 w-5" /> Ligar a minha</button>}
+            {!souSoPlateia && temSom && <button type="button" onClick={alternarSom} aria-label={somLigado ? 'Desligar o microfone' : 'Ligar o microfone'} className={cn(redondo, somLigado && 'bg-white text-black')}>{somLigado ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</button>}
+            {!souSoPlateia && <button type="button" onClick={alternarImagem} aria-label={imagemLigada ? 'Esconder a minha câmera' : 'Mostrar a minha câmera'} className={cn(redondo, !imagemLigada && 'bg-white text-black')}>{imagemLigada ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}</button>}
+            {!souSoPlateia && <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className={redondo}><RefreshCw className="h-5 w-5" /></button>}
             <button type="button" onClick={() => setGrande((v) => !v)} aria-label={grande ? 'Diminuir o vídeo' : 'Aumentar o vídeo'} className={redondo}>{grande ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}</button>
             <button type="button" onClick={() => void encerrar()} className="flex h-11 items-center gap-1.5 rounded-full bg-red-600 px-4 text-sm font-bold active:scale-95"><PhoneOff className="h-5 w-5" /> Encerrar</button>
           </div>
@@ -357,6 +426,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
                   <li>🙈 <b>Não mostre o rosto</b> nem nada que identifique vocês.</li>
                   <li>📵 Não gravamos, mas <b>a outra pessoa pode filmar a tela</b>.</li>
                   <li>🛑 Encerre ou denuncie quando quiser.</li>
+                  {!recebi && !souSoPlateia && <li>👀 A outra pessoa pode ligar a câmera também ou <b>só assistir</b>.</li>}
                   <li>🔞 Só maiores de 18, e só quem topou aparecer.</li>
                 </ul>
                 <button type="button" disabled={abrindo} onClick={() => void irParaPrevia()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{abrindo ? 'Abrindo a câmera…' : 'Entendi'}</button>
@@ -370,7 +440,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
                   <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60"><RefreshCw className="h-5 w-5" /></button>
                 </div>
                 <p className="text-sm text-white/80">Só você está vendo. O microfone começa <b>desligado</b>.</p>
-                <button type="button" disabled={enviando} onClick={() => void confirmar()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{recebi ? 'Entrar ao vivo 🔥' : 'Chamar para o ao vivo 🔥'}</button>
+                <button type="button" disabled={enviando} onClick={() => void confirmar()} className="min-h-12 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-4 font-bold active:scale-[0.98] disabled:opacity-60">{souSoPlateia ? 'Ligar a minha câmera 🔥' : recebi ? 'Entrar ao vivo 🔥' : 'Chamar para o ao vivo 🔥'}</button>
                 <button type="button" onClick={desistir} className="min-h-11 text-sm text-white/70">Desistir</button>
               </>
             )}

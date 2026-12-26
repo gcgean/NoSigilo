@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import CabinesFechadas, { quemEstaDentro } from './CabinesFechadas';
+import CabinesFechadas, { CabinesAbertas, quemEstaDentro } from './CabinesFechadas';
 
 describe('cabines fechadas na entrada da Casa', () => {
   it('descreve quem está dentro só pelo tipo de perfil', () => {
@@ -21,5 +21,16 @@ describe('cabines fechadas na entrada da Casa', () => {
   it('sem cabine rolando, não mostra nada', () => {
     const { container } = render(<CabinesFechadas cabines={[]} pedindo={null} onPedir={() => {}} />);
     expect(container.textContent).toBe('');
+  });
+
+  it('porta aberta: mostra as carinhas e põe no topo onde falaram por último', () => {
+    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const cab = (id: string, nivel: number, min: number, nomes: string[]) => ({ id, aberta: true, pessoas: nomes.length, espiando: 0, tipos: ['homem'], nivel, ultimaFala: ha(min), membros: nomes.map((nome, i) => ({ nome, avatar: i ? null : '/uploads/a.jpg' })) });
+    render(<CabinesAbertas onEspiar={() => {}} salas={[
+      { id: 'salao', nome: 'Salão', emoji: '🍸', cabines: [cab('quente', 2, 28, ['Ana', 'Leo'])] },
+      { id: 'cuckold', nome: 'Cuckold', emoji: '😈', cabines: [cab('fria', 0, 3, ['Bia', 'Rui', 'Caio', 'Lia', 'Davi'])] },
+    ]} />);
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual(['Bia', 'Ana']);
+    expect(screen.getByText('+2')).toBeTruthy();
   });
 });

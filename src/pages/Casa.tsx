@@ -2,6 +2,8 @@ import { useDigitando } from '@/utils/useDigitando';
 import { registrarUsoCasa } from '@/utils/usoDaCasa';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import FundoAteABorda from '@/components/FundoAteABorda';
+import { acertarTelaNoIos } from '@/utils/viewportDoIos';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Camera, Crown, Send, Users, X } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
@@ -72,7 +74,7 @@ type Info = {
 };
 type DrinkRecebido = { de: { id: string; nome: string; avatar: string | null; cat: Categoria }; drink: string; tokens: number; mensagem?: string };
 type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean; pausada?: boolean; combina?: string };
-type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string } };
+type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string }; /** Recado da Lola que só eu (e quem ela citou) recebemos. */ reservada?: boolean };
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
   id: string; tipo: 'enquete' | 'eu_nunca' | 'quiz' | 'vd' | 'match' | 'foto' | 'duelo' | 'relampago' | 'palco'; fimEm: string;
@@ -532,17 +534,21 @@ export default function Casa() {
   }, []);
   useEffect(() => {
     void carregar();
-    // No saguão, o mapa da Casa se atualiza a cada 8 s; dentro de uma sala, a cada 30 s
+    // No saguão e com a lista de cabines aberta, atualiza a cada 8 s; dentro de uma sala, a cada 30 s
     // (barra das salas com quantos há em cada e o aviso das cabines rolando).
-    const t = setInterval(() => { void carregar(); }, salaAtual ? 30_000 : 8_000);
+    const t = setInterval(() => { void carregar(); }, salaAtual && !cabinesDaCasaAberto ? 30_000 : 8_000);
     return () => clearInterval(t);
-  }, [carregar, salaAtual]);
+  }, [carregar, salaAtual, cabinesDaCasaAberto]);
 
   const entrar = useCallback(async (salaId: string, silencioso = false) => {
     setEntrando(salaId);
     try {
       const { data } = await apiClient.post(`/casa/${salaId}/entrar`);
-      setEstado(data);
+      // Os recados reservados não ficam no servidor: ao voltar para a mesma sala, continuam na tela.
+      setEstado((antes) => {
+        const recados = antes?.sala.id === data.sala.id ? antes!.mensagens.filter((m) => m.reservada) : [];
+        return recados.length ? { ...data, mensagens: [...data.mensagens, ...recados].sort((x: Msg, y: Msg) => x.criadoEm.localeCompare(y.criadoEm)) } : data;
+      });
     } catch (e) {
       const dados = (e as any)?.response?.data;
       if (String(dados?.error).startsWith('suruba_') && dados?.titulo) {
@@ -586,10 +592,21 @@ export default function Casa() {
     if (info.aberta && info.salas.some((s) => s.id === sala)) void entrar(sala);
   }, [params, setParams, info, entrar]);
 
+  // Sem assinatura, tocar numa cabine ou numa foto fechada abre a oferta direto
+  // (antes só aparecia o aviso "Assine para espiar as cabines", 25/12/2026).
+  const soOlhando = estado ? !estado.eu.podeFalar : info ? !info.podeFalar : false;
+  const abrirOferta = useCallback(() => navigate('/subscriptions?origem=casa'), [navigate]);
+  const espiarCabine = async (cabineId: string, salaId?: string) => {
+    if (soOlhando) { abrirOferta(); return; }
+    if (salaId && salaId !== estado?.sala.id) await entrar(salaId);
+    setCabineAberta({ id: cabineId, modo: 'espiar' });
+  };
+
   // Pedir para entrar numa cabine fechada (lista da entrada). Quem ainda não está em
   // nenhuma sala entra antes na sala da cabine, sem alarde.
   const [pedindoCabine, setPedindoCabine] = useState<string | null>(null);
   const pedirCabineFechada = async (c: CabineFechada) => {
+    if (soOlhando) { abrirOferta(); return; }
     setPedindoCabine(c.id);
     const pedir = () => apiClient.post(`/casa/cabine/${c.id}/pedir`);
     try {
@@ -1370,9 +1387,10 @@ export default function Casa() {
     return (
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         <button type="button" className="rounded-full bg-black/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-black/50"
-          onClick={() => { const c = acharCabine(); if (c && c.aberta !== false) setCabineAberta({ id: c.id, modo: 'espiar' }); else if (c) fechada(); else toast({ title: 'Essa cabine já fechou 🌙' }); }}>👀 Espiar</button>
+          onClick={() => { const c = acharCabine(); if (soOlhando) abrirOferta(); else if (c && c.aberta !== false) void espiarCabine(c.id); else if (c) fechada(); else toast({ title: 'Essa cabine já fechou 🌙' }); }}>👀 Espiar</button>
         <button type="button" className="rounded-full bg-black/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-black/50"
           onClick={async () => {
+            if (soOlhando) { abrirOferta(); return; }
             const c = acharCabine();
             if (!c) { toast({ title: 'Essa cabine já fechou 🌙' }); return; }
             try {
@@ -1396,6 +1414,7 @@ export default function Casa() {
     return `· ${ROTULO_CAT[autor.cat]}${cidade ? ` · ${cidade}` : ''}`;
   };
   const AcoesDaMsg = ({ m }: { m: Msg }) => {
+    if (m.reservada) return null;
     const promotor = m.tipo === 'promotor' || !!m.autor?.id.startsWith('promotor:');
     const reacoes = Object.entries(m.reacoes ?? {}).filter(([, ids]) => ids.length > 0);
     return (
@@ -1474,13 +1493,18 @@ export default function Casa() {
     const html = document.documentElement, body = document.body;
     const antes = { html: html.style.overflow, body: body.style.overflow };
     html.style.overflow = 'hidden'; body.style.overflow = 'hidden';
-    return () => { html.style.overflow = antes.html; body.style.overflow = antes.body; };
+    const t = setTimeout(acertarTelaNoIos, 350);
+    return () => { clearTimeout(t); html.style.overflow = antes.html; body.style.overflow = antes.body; };
   }, [dentroDaSala]);
 
   // ─── Sala ────────────────────────────────────────────────────────────────
   const sala = estado && createPortal(
+    <>
+    <FundoAteABorda className={cn('z-[9989]', temaDaSala(estado.sala.id).fundo)}>
+      <CenaDaSala salaId={estado.sala.id} foto={estado.sala.fundo} />
+    </FundoAteABorda>
     <div
-      className={cn('fixed inset-0 z-[9990] flex flex-col overflow-hidden text-white', temaDaSala(estado.sala.id).fundo)}
+      className="fixed inset-0 z-[9990] flex flex-col overflow-hidden text-white"
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       {/* Sala com foto configurada pelo admin: a foto é o fundo, o 3D não a cobre. */}
@@ -1508,7 +1532,7 @@ export default function Casa() {
                 onAgirCom={(salaId, pessoaId) => { setPorDentro(false); void agirCom(salaId, pessoaId); }}
                 onEntrarChamando={async (id, nome) => { setPorDentro(false); if (id !== estado.sala.id) await entrar(id); setTexto(`@${nome} `); }}
                 onEntrar={(id) => { setPorDentro(false); if (id !== estado.sala.id) void entrar(id); }}
-                onEspiar={async (salaId, cabineId) => { setPorDentro(false); if (salaId !== estado.sala.id) await entrar(salaId); setCabineAberta({ id: cabineId, modo: 'espiar' }); }}
+                onEspiar={async (salaId, cabineId) => { setPorDentro(false); await espiarCabine(cabineId, salaId); }}
               />
             </Suspense>
           </div>
@@ -1519,7 +1543,6 @@ export default function Casa() {
         @keyframes nsFoco1 { 0%,100% { transform: translate(-30%, -10%); } 50% { transform: translate(40%, 30%); } }
         @keyframes nsFoco2 { 0%,100% { transform: translate(40%, 60%); } 50% { transform: translate(-20%, 10%); } }
       `}</style>
-      <CenaDaSala salaId={estado.sala.id} foto={estado.sala.fundo} />
       <div className={cn('pointer-events-none absolute -left-20 top-0 h-80 w-80 rounded-full blur-3xl', temaDaSala(estado.sala.id).foco1)} style={{ animation: 'nsFoco1 14s ease-in-out infinite' }} />
       <div className={cn('pointer-events-none absolute -right-20 top-1/3 h-80 w-80 rounded-full blur-3xl', temaDaSala(estado.sala.id).foco2)} style={{ animation: 'nsFoco2 18s ease-in-out infinite' }} />
 
@@ -1659,7 +1682,7 @@ export default function Casa() {
             <button
               key={c.id}
               type="button"
-              onClick={() => setCabineAberta({ id: c.id, modo: 'espiar' })}
+              onClick={() => void espiarCabine(c.id)}
               className="flex shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs"
             >
               <span>👀 Espiar</span>
@@ -1745,7 +1768,7 @@ export default function Casa() {
                   {m.legenda && <p className="break-words text-sm">{m.legenda}</p>}
                   {m.midia?.livre ? (
                     !estado.eu.podeFalar ? (
-                      <p className="mt-0.5 rounded-2xl bg-white/5 px-3 py-2 text-sm text-white/50">🔒 Assine para ver</p>
+                      <button type="button" onClick={abrirOferta} className="mt-0.5 rounded-2xl bg-white/10 px-3 py-2 text-sm font-semibold">🔒 Assine para ver</button>
                     ) : urlsLivres[m.id] ? (
                       <button type="button" onClick={() => { setComentarioMidia(''); setVendo({ ...urlsLivres[m.id], msg: m }); }} className="relative mt-1 block overflow-hidden rounded-2xl">
                         {/* #t=0.1 faz o iPhone mostrar o primeiro quadro (sem isso o vídeo fica em branco);
@@ -1765,8 +1788,8 @@ export default function Casa() {
                   ) : (
                   <button
                     type="button"
-                    disabled={minha || vista || !estado.eu.podeFalar}
-                    onClick={() => void verMidia(m)}
+                    disabled={minha || vista}
+                    onClick={() => (estado.eu.podeFalar ? void verMidia(m) : abrirOferta())}
                     className={cn('mt-0.5 flex items-center gap-2 rounded-2xl px-3 py-2 text-sm',
                       minha || vista ? 'bg-white/5 text-white/50' : 'bg-gradient-to-r from-rose-600 to-fuchsia-600 font-semibold')}
                   >
@@ -1804,7 +1827,7 @@ export default function Casa() {
           </div>
         ) : m.tipo === 'lola' ? (
           <div key={m.id} className="max-w-[90%] rounded-2xl rounded-tl-sm bg-gradient-to-br from-fuchsia-700 to-rose-700 px-3 py-2 shadow">
-            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-100">💋 Lola · anfitriã IA</p>
+            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-100">💋 Lola · {m.reservada ? 'recado reservado' : 'anfitriã IA'}</p>
             {m.resposta && (
               <Citacao nome={m.resposta.nome} trecho={m.resposta.trecho} onIr={() => irParaCitada(m.resposta!.id)} className="border-white/60 bg-black/20 text-white/80" />
             )}
@@ -2257,6 +2280,7 @@ export default function Casa() {
           onChamarParaOutra={(p) => void convidar(p)}
           onVoltar={() => setCabineAberta(null)}
           onSaiu={sairDaCabineAberta}
+          onPrecisaAssinar={abrirOferta}
           {...(cabineAberta.modo === 'espiar' ? {
             paraEspiar: espiaveis.map((c) => c.id),
             onPular: (id: string) => setCabineAberta({ id, modo: 'espiar' }),
@@ -2272,8 +2296,7 @@ export default function Casa() {
           <div className="space-y-4">
             <CabinesAbertas salas={info?.salas ?? []} onEspiar={async (salaId, cabineId) => {
               setCabinesDaCasaAberto(false);
-              if (salaId !== estado?.sala.id) await entrar(salaId);
-              setCabineAberta({ id: cabineId, modo: 'espiar' });
+              await espiarCabine(cabineId, salaId);
             }} />
             <CabinesFechadas cabines={(info?.cabinesFechadas ?? []).filter((c) => !minhasCabines.includes(c.id))} pedindo={pedindoCabine} onPedir={(c) => void pedirCabineFechada(c)} />
             {contagemCabines.total === 0 && <p className="text-sm text-white/60">Nenhuma cabine rolando agora. Puxa alguém pra uma 😉</p>}
@@ -2489,7 +2512,8 @@ export default function Casa() {
           )}
         </DialogContent>
       </Dialog>
-    </div>,
+    </div>
+    </>,
     document.body,
   );
 
@@ -2580,10 +2604,7 @@ export default function Casa() {
               const s = info.salas.find((x) => x.id === id);
               if (s?.lotadaParaMim) void entrarNaFila(id); else void entrar(id);
             }}
-            onEspiar={async (salaId, cabineId) => {
-              await entrar(salaId);
-              setCabineAberta({ id: cabineId, modo: 'espiar' });
-            }}
+            onEspiar={(salaId, cabineId) => void espiarCabine(cabineId, salaId)}
             fechadas={info.cabinesFechadas ?? []}
             pedindo={pedindoCabine}
             onPedir={(id) => { const c = (info.cabinesFechadas ?? []).find((x) => x.id === id); if (c) void pedirCabineFechada(c); }}
@@ -2651,7 +2672,7 @@ export default function Casa() {
           })}
         </div>
 
-        {info?.aberta && <CabinesAbertas salas={info.salas ?? []} onEspiar={async (salaId, cabineId) => { await entrar(salaId); setCabineAberta({ id: cabineId, modo: 'espiar' }); }} />}
+        {info?.aberta && <CabinesAbertas salas={info.salas ?? []} onEspiar={(salaId, cabineId) => void espiarCabine(cabineId, salaId)} />}
         {info?.aberta && <CabinesFechadas cabines={info.cabinesFechadas ?? []} pedindo={pedindoCabine} onPedir={(c) => void pedirCabineFechada(c)} />}
 
         <div className="rounded-3xl bg-gradient-to-br from-fuchsia-800/60 to-rose-800/60 p-5">

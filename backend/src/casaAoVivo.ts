@@ -53,6 +53,8 @@ export type Vivo = {
   id: string; fase: 'convite' | 'ligado'; de: string; para: string;
   /** Vencimento do convite. */
   ate: number; desde: number | null;
+  /** Quem foi chamado aceitou só assistir, com a própria câmera desligada (25/12/2026). */
+  soAssiste?: boolean;
   /** Até quando o tempo já entrou na conta do gasto. */
   contadoEm?: number;
   /** Senhas temporárias entregues: canceladas quando o ao vivo acaba. */

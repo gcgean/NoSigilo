@@ -100,6 +100,25 @@ describe('A Casa: câmera ao vivo na cabine', () => {
     expect((await config(a, id)).status).toBe(403);
   }, 60_000);
 
+  it('quem foi chamado pode só assistir e ligar a câmera depois; quem chamou sabe', async () => {
+    await ligarAoVivo('todos');
+    const a = await criar('Duda', 'Casal (Ele/Ela)');
+    const b = await criar('Enzo', 'Homem');
+    const id = await abrirCabine(a, b);
+    const vivoId = (await cab(a, id, 'vivo', { acao: 'chamar' })).body.cabine.vivo.id;
+    expect((await cab(b, id, 'vivo', { acao: 'camera', vivoId })).status).toBe(409);
+    expect((await cab(b, id, 'vivo', { acao: 'aceitar', vivoId, soAssistir: true })).body.cabine.vivo).toMatchObject({ fase: 'ligado', assistindo: 'eu' });
+    const dela = await ver(a, id);
+    expect(dela.vivo.assistindo).toBe('outro');
+    expect(dela.mensagens.at(-1).texto).toContain('Enzo está só assistindo Duda');
+    expect((await config(b, id)).status).toBe(200);
+    // Só quem está assistindo liga a própria câmera.
+    expect((await cab(a, id, 'vivo', { acao: 'camera', vivoId })).status).toBe(409);
+    expect((await cab(b, id, 'vivo', { acao: 'camera', vivoId })).body.cabine.vivo.assistindo).toBeNull();
+    expect((await ver(a, id)).vivo.assistindo).toBeNull();
+    await cab(a, id, 'vivo', { acao: 'encerrar', vivoId }).expect(200);
+  }, 60_000);
+
   it('recusa segura novo convite, convite vence, sair desliga e denúncia encerra', async () => {
     const a = await criar('Caio', 'Homem');
     const b = await criar('Duda', 'Mulher');

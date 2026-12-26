@@ -1,3 +1,4 @@
+import FundoAteABorda from '@/components/FundoAteABorda';
 import { useDigitando } from '@/utils/useDigitando';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -141,7 +142,7 @@ function Foto({ p, tamanho = 'h-8 w-8' }: { p: Pessoa; tamanho?: string }) {
 
 export default function CabineDaCasa({
   cabineId, modo, meuIdPublico: meuIdDaSala, convidaveis, onVoltar, onSaiu, outrasCabines = [], onTrocar, onVerPerfil, onChamarParaOutra,
-  paraEspiar = [], onPular, onVerOutras,
+  paraEspiar = [], onPular, onVerOutras, onPrecisaAssinar,
 }: {
   /** Outras cabines em que estou (para alternar). */
   outrasCabines?: { id: string; nomes: string; novas?: number }[];
@@ -161,6 +162,8 @@ export default function CabineDaCasa({
   onPular?: (id: string) => void;
   /** Só há esta na sala, mas tem outras na Casa. */
   onVerOutras?: () => void;
+  /** Sem assinatura: abre a oferta em vez de só avisar. */
+  onPrecisaAssinar?: () => void;
 }) {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -225,10 +228,11 @@ export default function CabineDaCasa({
       const { data } = await apiClient.post(`/casa/cabine/${cabineId}/${rota}`);
       setCab(data.cabine);
     } catch (e) {
+      if (onPrecisaAssinar && (e as any)?.response?.data?.error === 'premium_required') { onPrecisaAssinar(); return; }
       toast({ title: erroDe(e, 'Essa cabine fechou.') });
       onSaiu();
     }
-  }, [cabineId, modo, toast, onSaiu]);
+  }, [cabineId, modo, toast, onSaiu, onPrecisaAssinar]);
   useEffect(() => { void carregar(); }, [carregar]);
   // Parou de espiar (voltou ou pulou de cabine): sai da lista de quem olha na hora, sem esperar 75 s.
   useEffect(() => {
@@ -450,7 +454,11 @@ export default function CabineDaCasa({
   }
   const idsDentro = new Set(cab.membros.map((m) => m.id));
   return (
-    <div className="fixed inset-0 z-[9993] flex flex-col bg-gradient-to-b from-[#2a0010] via-[#160008] to-black text-white"
+    <>
+    <FundoAteABorda className="z-[9992] bg-gradient-to-b from-[#2a0010] via-[#160008] to-black">
+      {cab.fundo && <CenaDaSala salaId="quarto" foto={cab.fundo} />}
+    </FundoAteABorda>
+    <div className="fixed inset-0 z-[9993] flex flex-col text-white"
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       onTouchStart={(e) => { toque.current = podePular && !vendo && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
       onTouchEnd={(e) => {
@@ -459,7 +467,6 @@ export default function CabineDaCasa({
         const x = e.changedTouches[0].clientX - de.x;
         if (Math.abs(x) > 70 && Math.abs(x) > 2 * Math.abs(e.changedTouches[0].clientY - de.y)) pular(x < 0 ? 1 : -1);
       }}>
-      {cab.fundo && <CenaDaSala salaId="quarto" foto={cab.fundo} />}
       {/* Luz vermelha de cabine: deixa claro que aqui não é a sala. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_at_top,rgba(225,29,72,0.35),transparent_70%)]" />
       {filaDeEfeitos.atual && <EfeitoDaCasa key={filaDeEfeitos.atual.id} efeito={filaDeEfeitos.atual.efeito} onFim={filaDeEfeitos.terminar} />}
@@ -977,5 +984,6 @@ export default function CabineDaCasa({
         </div>
       )}
     </div>
+    </>
   );
 }

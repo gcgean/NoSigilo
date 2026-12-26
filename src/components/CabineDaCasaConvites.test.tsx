@@ -100,8 +100,8 @@ describe('Cabine com pouco texto e porta aberta', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Próxima cabine' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cabine anterior' }));
     const arrastar = (x: number, y = 0) => {
-      fireEvent.touchStart(container.firstElementChild!, { touches: [{ clientX: 200, clientY: 200 }] });
-      fireEvent.touchEnd(container.firstElementChild!, { changedTouches: [{ clientX: 200 + x, clientY: 200 + y }] });
+      fireEvent.touchStart(container.lastElementChild!, { touches: [{ clientX: 200, clientY: 200 }] });
+      fireEvent.touchEnd(container.lastElementChild!, { changedTouches: [{ clientX: 200 + x, clientY: 200 + y }] });
     };
     arrastar(-120); arrastar(120);
     arrastar(-90, 300); // rolando a conversa: não troca
@@ -116,5 +116,13 @@ describe('Cabine com pouco texto e porta aberta', () => {
     expect(screen.queryByRole('button', { name: 'Próxima cabine' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Outras/ }));
     expect(verOutras).toHaveBeenCalled();
+  });
+
+  it('sem assinatura: abre a oferta direto, em vez de só avisar', async () => {
+    const assinar = vi.fn(), saiu = vi.fn();
+    vi.mocked(apiClient.post).mockRejectedValue({ response: { status: 403, data: { error: 'premium_required' } } });
+    render(<MemoryRouter><CabineDaCasa cabineId="c1" modo="espiar" meuIdPublico="eu" convidaveis={[]} onVoltar={() => {}} onSaiu={saiu} onPrecisaAssinar={assinar} /></MemoryRouter>);
+    await waitFor(() => expect(assinar).toHaveBeenCalled());
+    expect(saiu).not.toHaveBeenCalled();
   });
 });

@@ -188,6 +188,8 @@ type Msg = {
   resposta?: { id: string; nome: string; trecho: string };
   /** Observação que quem enviou a foto/vídeo escreveu junto. */
   legenda?: string;
+  /** Recado da Lola que só chega em quem interessa (a sala não vê). */
+  reservada?: boolean;
   /** Botões dentro da mensagem da Lola na cabine (13/11/2026): 'brincar' = ações
    *  leves, 'liberar' = topar esquentar, 'jogos' = dado e provocação. */
   convite?: 'brincar' | 'liberar' | 'jogos' | 'voltar';
@@ -887,7 +889,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       nivelLiberado: nivelPeloCalor(c),
       vivoLiberado: souMembro && vivoLiberado(c),
       vivo: souMembro && c.vivo && (c.vivo.fase === 'ligado' || Date.now() <= c.vivo.ate)
-        ? { id: c.vivo.id, fase: c.vivo.fase, euChamei: c.vivo.de === userId, com: c.membros.get(c.vivo.de === userId ? c.vivo.para : c.vivo.de)?.nome ?? '' }
+        ? { id: c.vivo.id, fase: c.vivo.fase, euChamei: c.vivo.de === userId, com: c.membros.get(c.vivo.de === userId ? c.vivo.para : c.vivo.de)?.nome ?? '',
+          assistindo: c.vivo.soAssiste ? (c.vivo.para === userId ? 'eu' : 'outro') : null }
         : null,
       mensagens: c.mensagens.slice(-150),
     };
@@ -1249,6 +1252,20 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     if (!chaveDaNoite) return;
     void db.run('INSERT INTO casa_pontos (id, noite, user_id, pontos, motivo, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       [randomUUID(), chaveDaNoite, userId, pontos, motivo, new Date().toISOString()]).catch(() => {});
+  };
+
+  // Recado da Lola só para quem interessa (25/12/2026): "Fulano puxou papo", "já conhece?",
+  // "também é de SP" e a ajuda eram 115 das 184 falas dela nas duas salas mais cheias, e a
+  // sala inteira via. Não entra em sala.mensagens; no histórico fica uma linha por pessoa.
+  const lolaReservada = (sala: Sala, paraQuem: string[], msg: Pick<Msg, 'texto' | 'resposta'>) => {
+    const completa: Msg = { ...msg, tipo: 'lola', reservada: true, id: randomUUID(), criadoEm: new Date().toISOString() };
+    for (const id of new Set(paraQuem)) {
+      if (chaveDaNoite) {
+        void db.run('INSERT INTO casa_mensagens (id, noite, sala, tipo, autor_id, texto, media_id, destino_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [randomUUID(), chaveDaNoite, sala.id, 'lola', null, completa.texto, null, id, completa.criadoEm]).catch((e) => console.error('[casa] histórico', e));
+      }
+      emitirPara(id, 'casa.mensagem', { sala: sala.id, msg: completa });
+    }
   };
 
   // Mídia que vai só para uma pessoa (desafio sugerido "só pra mim"): não entra na sala.
@@ -2219,11 +2236,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       chamadoParaResponder.set(parceiro.id, agora);
       const deOnde = autor.cidade && autor.cidade === parceiro.cidade ? ` também é de ${autor.cidade} e`
         : autor.uf && autor.uf === parceiro.uf ? ` também é de ${autor.uf} e` : '';
-      publicarMsg(sala, {
-        tipo: 'lola',
-        texto: `💘 @${parceiro.nome}, ${autor.nome}${deOnde} puxou papo aqui. Responde aí 😏`,
-        resposta: { id: oi.msgId, nome: autor.nome, trecho: oi.texto.slice(0, 80) },
-      });
+      const resposta = { id: oi.msgId, nome: autor.nome, trecho: oi.texto.slice(0, 80) };
+      lolaReservada(sala, [parceiro.id], { texto: `💘 @${parceiro.nome}, ${autor.nome}${deOnde} puxou papo aqui. Responde aí 😏`, resposta });
+      // Quem puxou papo sabe que não ficou no vácuo.
+      lolaReservada(sala, [autor.id], { texto: `💘 Chamei @${parceiro.nome} pra responder você 😏`, resposta });
       return;
     }
   };
@@ -2250,8 +2266,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     pontesFeitas.add(chave);
     const lugar = daCidade.length ? autor.cidade : autor.uf;
     const nomes = escolhidos.map((o) => `@${o.nome}`).join(' e ');
-    publicarMsg(sala, {
-      tipo: 'lola',
+    lolaReservada(sala, [autor.id, ...escolhidos.map((o) => o.id)], {
       texto: `📍 ${nomes} ${escolhidos.length > 1 ? 'também são' : 'também é'} de ${lugar}! ${autor.nome} tá procurando gente perto, puxa papo 😏`,
       resposta: { id: msgId, nome: autor.nome, trecho: texto.slice(0, 80) },
     });
@@ -2290,7 +2305,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       : a.pulseira && a.pulseira === b.pulseira ? `os dois estão de pulseira ${PULSEIRAS[a.pulseira]}`
       : b.cat === 'mulher' || a.cat === 'mulher' ? 'tô sentindo uma química aqui'
       : 'casal com casal combina 😏';
-    lola(sala, `💘 @${a.nome}, já conhece @${b.nome}? ${motivo}… puxa papo, manda um oi 😈`);
+    lolaReservada(sala, [a.id, b.id], { texto: `💘 @${a.nome}, já conhece @${b.nome}? ${motivo}… puxa papo, manda um oi 😈` });
   };
 
   // Pulseira vermelha = "só olhando": nunca é sorteada para desafio, duelo ou match.
@@ -3513,6 +3528,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           cabines: [...cabines.values()].filter((c) => c.salaId === s.id).map((c) => ({
             id: c.id, aberta: c.aberta, pessoas: c.membros.size, espiando: c.espectadores.size,
             tipos: c.aberta ? [...c.membros.values()].map((m) => m.cat) : [],
+            // Fotos só de porta aberta (quem está na sala já vê os nomes), nunca na sala anônima.
+            ...(comFotos && c.aberta && !s.anonima ? { membros: [...c.membros.values()].filter((m) => !bloqueadosNoMapa.has(m.id)).map((m) => ({ nome: m.nome, avatar: m.avatar })) } : {}),
             // Só o clima, sem dizer quem está dentro nem o que está acontecendo.
             nivel: nivelPeloCalor(c),
             // Última mensagem de gente (a Lola não conta): mostra quais estão rolando de verdade.
@@ -4178,7 +4195,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (ajuda && Date.now() - (ajudaDada.get(`${p.id}:${ajuda.slice(0, 20)}`) ?? 0) > 3 * 60_000) {
       ajudaDada.set(`${p.id}:${ajuda.slice(0, 20)}`, Date.now());
       if (ajudaDada.size > 5000) ajudaDada.clear();
-      publicarMsg(sala, { tipo: 'lola', texto: ajuda, resposta: { id: publicada.id, nome: p.nome, trecho: texto.slice(0, 80) } });
+      lolaReservada(sala, [p.id], { texto: ajuda, resposta: { id: publicada.id, nome: p.nome, trecho: texto.slice(0, 80) } });
     }
     if (respondida?.tipo === 'lola') void responderComoLola(sala, p, texto, respondida.texto, publicada.id);
     if (respondida?.tipo === 'anfitriao') void responderComoAnfitrioes(sala, p, texto, publicada.id);
@@ -5727,7 +5744,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     } else if (c.aberta && !estava) {
       msgCabine(c, { tipo: 'lola', texto: '👀 Porta aberta! Agora quem está na sala pode espiar… e pedir para entrar 😈' });
       const sala = salas.get(c.salaId);
-      if (sala) lola(sala, `🚪👀 A cabine de ${[...c.membros.values()].map((x) => x.nome).join(', ')} está com a porta aberta… quem quiser, vai espiar 😈`);
+      if (sala) lolaExtra(sala, `🚪👀 A cabine de ${[...c.membros.values()].map((x) => x.nome).join(', ')} está com a porta aberta… quem quiser, vai espiar 😈`);
     } else if (abrir) {
       msgCabine(c, { tipo: 'sistema', texto: `${m.nome} quer abrir a porta 👀 (${c.porta.size}/${c.membros.size})` });
       for (const id of c.membros.keys()) {
@@ -5785,7 +5802,15 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       v.contadoEm = v.desde;
       segundosDoVivo += 60;
       registrarEvento(c.salaId, 'vivo', v.de, v.para);
-      msgCabine(c, { tipo: 'sistema', texto: '🎥🔥 Câmera ao vivo ligada. Nada fica gravado aqui, e qualquer um encerra quando quiser' });
+      v.soAssiste = (req.body as any)?.soAssistir === true;
+      msgCabine(c, { tipo: 'sistema', texto: v.soAssiste
+        ? `🎥👀 ${m.nome} está só assistindo ${c.membros.get(v.de)?.nome ?? ''} ao vivo. Nada fica gravado aqui, e qualquer um encerra quando quiser`
+        : '🎥🔥 Câmera ao vivo ligada. Nada fica gravado aqui, e qualquer um encerra quando quiser' });
+    } else if (acao === 'camera') {
+      // Estava só assistindo e resolveu ligar a câmera também.
+      if (v.para !== userId || v.fase !== 'ligado' || !v.soAssiste) { res.status(409).json({ error: 'nao_pode' }); return; }
+      v.soAssiste = false;
+      msgCabine(c, { tipo: 'sistema', texto: `🎥🔥 ${m.nome} ligou a câmera também` });
     } else if (acao === 'recusar') {
       if (v.para !== userId || v.fase !== 'convite') { res.status(409).json({ error: 'nao_pode' }); return; }
       c.vivo = null;
@@ -5851,7 +5876,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     c.aberta = c.aberta && [...c.membros.keys()].every((id) => c.porta.has(id));
     msgCabine(c, { tipo: 'lola', texto: `🔥 ${e.pessoa.nome} entrou na cabine! Agora são ${c.membros.size} 😈` });
     const sala = salas.get(c.salaId);
-    if (sala) lola(sala, `🔥 ${e.pessoa.nome} entrou na cabine de ${[...c.membros.values()].filter((x) => x.id !== idReal).map((x) => x.nome).join(', ')}…`);
+    if (sala) lolaExtra(sala, `🔥 ${e.pessoa.nome} entrou na cabine de ${[...c.membros.values()].filter((x) => x.id !== idReal).map((x) => x.nome).join(', ')}…`);
     emitirPara(idReal, 'casa.cabine', { cabineId: c.id, com: 'a cabine' });
   };
 

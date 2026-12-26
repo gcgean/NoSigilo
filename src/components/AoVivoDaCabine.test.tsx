@@ -116,4 +116,40 @@ describe('Câmera ao vivo na cabine', () => {
     dois.unmount();
     expect(chamadas('vivo').at(-1)).toEqual({ acao: 'encerrar', vivoId: 'v1' });
   });
+
+  it('só assistir: entra sem abrir a câmera e pode ligar a sua depois, sem mandar nada antes de confirmar', async () => {
+    const lugares = ['audio', 'video'].map((kind) => ({ receiver: { track: { kind } }, direction: 'recvonly', sender: { replaceTrack: vi.fn(async () => {}) } }));
+    (Conexao.prototype as any).getTransceivers = () => lugares;
+    const r = render(tela({ ...convite, assistindo: null }));
+    fireEvent.click(screen.getByRole('button', { name: /Só assistir/ }));
+    await waitFor(() => expect(chamadas('vivo')).toEqual([{ acao: 'aceitar', vivoId: 'v1', soAssistir: true }]));
+    r.rerender(tela({ ...convite, fase: 'ligado', assistindo: 'eu' }));
+    await waitFor(() => expect(conexoes).toHaveLength(1));
+    await act(async () => ouvintes.get('casa.cabine.vivo.sinal')!({ cabineId: 'c1', vivoId: 'v1', sinal: { tipo: 'oferta', sdp: 'v=0 oferta' } }));
+    await waitFor(() => expect(chamadas('vivo/sinal')).toHaveLength(1));
+    expect(abrirCamera).not.toHaveBeenCalled();
+    expect(conexoes[0].addTrack).not.toHaveBeenCalled();
+    expect(lugares.every((l) => l.direction === 'sendrecv')).toBe(true);
+    expect(screen.queryByLabelText('Esconder a minha câmera')).toBeNull();
+
+    // Desistir na prévia continua assistindo.
+    fireEvent.click(screen.getByRole('button', { name: /Ligar a minha/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Desistir' }));
+    expect(video.stop).toHaveBeenCalled();
+    expect(conexoes[0].close).not.toHaveBeenCalled();
+    expect(lugares[1].sender.replaceTrack).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ligar a minha/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Ligar a minha câmera/ }));
+    await waitFor(() => expect(lugares[1].sender.replaceTrack).toHaveBeenCalledWith(video));
+    expect(chamadas('vivo').at(-1)).toEqual({ acao: 'camera', vivoId: 'v1' });
+    expect(som.enabled).toBe(false);
+  });
+
+  it('servidor antigo não mostra "Só assistir"', () => {
+    render(tela(convite));
+    expect(screen.queryByRole('button', { name: /Só assistir/ })).toBeNull();
+  });
 });

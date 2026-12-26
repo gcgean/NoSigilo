@@ -1,3 +1,5 @@
+import { resolveServerUrl } from '@/utils/serverUrl';
+
 /**
  * Cabines fechadas com conversa rolando, na entrada d'A Casa. Só os tipos de
  * perfil aparecem (nada de nome nem foto de quem está dentro): dá para saber que
@@ -21,9 +23,8 @@ const ultimaMsg = (iso?: string) => {
   if (!Number.isFinite(min)) return '';
   return min < 1 ? 'última msg agora' : `última msg há ${haQuanto(iso)}`;
 };
-/** Mais quentes primeiro; no mesmo clima, quem falou por último. */
-const maisQuentesPrimeiro = (a: { nivel?: number; ultimaFala?: string }, b: { nivel?: number; ultimaFala?: string }) =>
-  (b.nivel ?? 0) - (a.nivel ?? 0) || (b.ultimaFala ?? '').localeCompare(a.ultimaFala ?? '');
+/** Sempre no topo a cabine onde alguém falou por último. */
+const quemFalouPorUltimo = (a: { ultimaFala?: string }, b: { ultimaFala?: string }) => (b.ultimaFala ?? '').localeCompare(a.ultimaFala ?? '');
 
 const EMOJI_DO_TIPO: Record<string, string> = { casal: '👫', mulher: '👩', homem: '👨' };
 const NOME_DO_TIPO: Record<string, [string, string]> = { casal: ['casal', 'casais'], mulher: ['mulher', 'mulheres'], homem: ['homem', 'homens'] };
@@ -43,12 +44,25 @@ function haQuanto(iso: string) {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 }
 
-type SalaComCabines = { id: string; nome: string; emoji: string; trancada?: boolean; bloqueadaParaMim?: boolean; cabines?: { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: string[]; nivel?: number; ultimaFala?: string }[] };
+type SalaComCabines = { id: string; nome: string; emoji: string; trancada?: boolean; bloqueadaParaMim?: boolean; cabines?: { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: string[]; nivel?: number; ultimaFala?: string; membros?: { nome: string; avatar: string | null }[] }[] };
+
+/** As carinhas de quem está na cabine, uma por cima da outra. */
+function Carinhas({ membros }: { membros: { nome: string; avatar: string | null }[] }) {
+  const extras = membros.length - 3;
+  return (
+    <div className="flex shrink-0 -space-x-3">
+      {membros.slice(0, 3).map((m, i) => (m.avatar
+        ? <img key={i} src={resolveServerUrl(m.avatar)} alt={m.nome} draggable={false} className="h-10 w-10 rounded-full bg-zinc-800 object-cover ring-2 ring-zinc-900" />
+        : <span key={i} title={m.nome} className="flex h-10 w-10 items-center justify-center rounded-full bg-fuchsia-900 text-sm font-bold ring-2 ring-zinc-900">{m.nome.trim().charAt(0).toUpperCase()}</span>))}
+      {extras > 0 && <span className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold ring-2 ring-zinc-900">+{extras}</span>}
+    </div>
+  );
+}
 
 /** Cabines de porta aberta: qualquer um espia; entrar só com a aprovação de quem está dentro. */
 export function CabinesAbertas({ salas, onEspiar }: { salas: SalaComCabines[]; onEspiar: (salaId: string, cabineId: string) => void }) {
   const abertas = salas.filter((s) => !s.trancada && !s.bloqueadaParaMim).flatMap((s) => (s.cabines ?? []).filter((c) => c.aberta).map((c) => ({ s, c })))
-    .sort((x, y) => maisQuentesPrimeiro(x.c, y.c));
+    .sort((x, y) => quemFalouPorUltimo(x.c, y.c));
   if (abertas.length === 0) return null;
   return (
     <div className="space-y-2">
@@ -56,13 +70,16 @@ export function CabinesAbertas({ salas, onEspiar }: { salas: SalaComCabines[]; o
       <p className="-mt-1 text-xs text-white/55">Dá para espiar à vontade. Entrar e interagir só se quem está dentro deixar.</p>
       {abertas.map(({ s, c }) => (
         <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-amber-500/10 p-3 ring-1 ring-amber-400/30">
+          {!!c.membros?.length && <Carinhas membros={c.membros} />}
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <p className="truncate text-sm font-semibold">{c.tipos.length ? quemEstaDentro(c.tipos) : `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}`}</p>
-              <SeloClima nivel={c.nivel} />
-            </div>
+            <p className="truncate text-sm font-semibold">
+              {c.membros?.length ? c.membros.map((m) => m.nome).join(' & ') : c.tipos.length ? quemEstaDentro(c.tipos) : `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}`}
+            </p>
             <p className="truncate text-xs text-white/55">{s.emoji} {s.nome}{c.espiando > 0 ? ` · ${c.espiando} espiando` : ''}</p>
-            {c.ultimaFala && <p className="truncate text-[11px] text-white/45">{ultimaMsg(c.ultimaFala)}</p>}
+            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+              <SeloClima nivel={c.nivel} />
+              {c.ultimaFala && <p className="truncate text-[11px] text-white/45">{ultimaMsg(c.ultimaFala).replace(/última msg (há )?/, '')}</p>}
+            </div>
           </div>
           <button type="button" onClick={() => onEspiar(s.id, c.id)} className="shrink-0 rounded-full bg-amber-500 px-3 py-2 text-xs font-bold text-black">👀 Espiar</button>
         </div>
@@ -81,7 +98,7 @@ export default function CabinesFechadas({ cabines, pedindo, onPedir }: {
     <div className="space-y-2">
       <p className="text-sm font-bold">🚪 Cabines fechadas rolando agora</p>
       <p className="-mt-1 text-xs text-white/55">Ninguém vê quem pediu além de quem está dentro. Se toparem, você entra na hora.</p>
-      {[...cabines].sort(maisQuentesPrimeiro).map((c) => (
+      {[...cabines].sort(quemFalouPorUltimo).map((c) => (
         <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
