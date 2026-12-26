@@ -9,9 +9,10 @@ import { initDb, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { entrarNosTestes } from './entrarNosTestes.js';
-import { criarRetransmissor, limparFaixas, segundosNaTrava, temPlateia } from './casaPlateia.js';
+import { criarRetransmissor, limparFaixas, miniaturaValida, segundosNaTrava, temPlateia } from './casaPlateia.js';
 
 const SDP = 'v=0\r\n';
+const FOTO = 'data:image/jpeg;base64,/9j/AAAA';
 const FAIXAS = [{ mid: '0', tipo: 'video' }, { mid: '1', tipo: 'audio' }];
 
 describe('ao vivo com plateia: regras soltas', () => {
@@ -29,6 +30,10 @@ describe('ao vivo com plateia: regras soltas', () => {
     expect(buscar.mock.calls.every(([u]) => u.startsWith('https://rtc.live.cloudflare.com/v1/apps/app/') && !u.includes('segredo'))).toBe(true);
     expect(buscar.mock.calls[0][1].headers.Authorization).toBe('Bearer segredo');
     expect(await criarRetransmissor({ SFU_APP_ID: 'a', SFU_APP_SECRET: 'b' }, (async () => { throw new Error('rede'); }) as any).publicar(SDP, FAIXAS as any)).toBeNull();
+  });
+  it('miniatura: só JPEG pequeno', () => {
+    expect(miniaturaValida(FOTO)).toBe(true);
+    for (const x of [null, 'data:image/svg+xml;base64,PHN2', 'https://x.com/a.jpg', `${FOTO}" onerror="`, `data:image/jpeg;base64,/9j/${'A'.repeat(41_000)}`]) expect(miniaturaValida(x)).toBe(false);
   });
   it('uma hora de alguém assistindo conta 0,6 GB na trava única', () => {
     expect((segundosNaTrava(3600) / 3600) * 2).toBeCloseTo(0.6);
@@ -91,7 +96,7 @@ describe('A Casa: ao vivo com plateia', () => {
   const publicar = (u: U, onde: object) => post(u, 'plateia/publicar', { ...onde, sdp: SDP, faixas: FAIXAS });
   const cortes = () => pedidos.filter((p) => p.url.endsWith('/tracks/close')).map((p) => p.url.split('/').at(-3));
 
-  it('na sala: um por vez; assinante assiste; quem não assina, bloqueado e quem sai não vê', async () => {
+  it('na sala: assinante assiste; quem não assina, bloqueado e quem sai não vê', async () => {
     const [ana, leo, rui, bloq] = [await criar('Ana', 'Casal (Ele/Ela)'), await criar('Leo'), await criar('Rui'), await criar('Bloq')];
     const olha = await criar('Olha', 'Homem', false);
     await run(db, 'INSERT INTO blocks (id, blocker_user_id, blocked_user_id, created_at) VALUES (?, ?, ?, ?)', ['b1', ana.id, bloq.id, new Date().toISOString()]);
@@ -100,12 +105,11 @@ describe('A Casa: ao vivo com plateia', () => {
     expect((await publicar(olha, { sala: 'cuckold' })).body.error).toBe('premium_required');
     const { id, sdp } = (await publicar(ana, { sala: 'cuckold' }).expect(200)).body;
     expect(sdp).toBe(SDP);
-    // Enquanto conecta ninguém vê, e a vez já é dela.
-    expect((await post(leo, 'cuckold/entrar')).body.exibicao).toBeNull();
+    // Enquanto conecta ninguém vê.
+    expect((await post(leo, 'cuckold/entrar')).body.exibicoes).toEqual([]);
     expect((await post(leo, `plateia/${id}/assistir`)).status).toBe(409);
-    expect((await publicar(rui, { sala: 'cuckold' })).body.error).toBe('ocupado');
     await post(ana, `plateia/${id}/pronta`).expect(200);
-    const visto = (await post(leo, 'cuckold/entrar')).body.exibicao;
+    const [visto] = (await post(leo, 'cuckold/entrar')).body.exibicoes;
     expect(visto).toMatchObject({ id, minha: false, dono: { nome: 'Ana' }, assistindo: 0 });
     expect(JSON.stringify(visto)).not.toContain('"s1"');
 
@@ -114,41 +118,88 @@ describe('A Casa: ao vivo com plateia', () => {
     expect(pedidos.some((p) => p.metodo === 'PUT' && p.url.endsWith('/renegotiate'))).toBe(true);
     expect((await post(ana, `plateia/${id}/pulso`)).body.assistindo).toBe(1);
 
-    expect((await post(olha, 'cuckold/entrar')).body.exibicao.dono.nome).toBe('Ana');
+    expect((await post(olha, 'cuckold/entrar')).body.exibicoes[0].dono.nome).toBe('Ana');
     expect((await post(olha, `plateia/${id}/assistir`)).body.error).toBe('premium_required');
-    expect((await post(bloq, 'cuckold/entrar')).body.exibicao).toBeNull();
+    expect((await post(bloq, 'cuckold/entrar')).body.exibicoes).toEqual([]);
     expect((await post(bloq, `plateia/${id}/assistir`)).status).toBe(410);
-    expect(enviados.filter((e) => e.para === bloq.id && e.evento === 'casa.exibicao').every((e) => e.dados.exibicao === null)).toBe(true);
+    expect(enviados.filter((e) => e.para === bloq.id && e.evento === 'casa.exibicao').every((e) => e.dados.exibicoes.length === 0)).toBe(true);
 
     // Saiu da sala: o vídeo é cortado na Cloudflare, não só na tela.
     pedidos = [];
     await post(leo, 'cuckold/sair').expect(200);
     expect((await post(ana, `plateia/${id}/pulso`)).body.assistindo).toBe(0);
     await vi.waitFor(() => expect(cortes()).toHaveLength(1));
-    // Quem se exibe saiu: acaba, e outra pessoa pode.
+    // Quem se exibe saiu: some da sala na hora, e outra pessoa pode.
+    enviados = [];
     await post(ana, 'cuckold/sair').expect(200);
+    expect(enviados.find((e) => e.para === rui.id && e.evento === 'casa.exibicao')?.dados.exibicoes).toEqual([]);
     expect((await post(rui, `plateia/${id}/assistir`)).status).toBe(410);
     const outra = (await publicar(rui, { sala: 'cuckold' }).expect(200)).body.id;
-    // Caiu e voltou logo: entra na hora. Ficou 5 minutos: dá a vez.
+    // Caiu e voltou logo: entra na hora.
     await post(rui, `plateia/${outra}/encerrar`).expect(200);
     const volta = (await publicar(rui, { sala: 'cuckold' }).expect(200)).body.id;
-    const agora = Date.now();
-    const relogio = vi.spyOn(Date, 'now').mockReturnValue(agora + 6 * 60_000);
-    try {
-      expect((await post(rui, `plateia/${volta}/encerrar`)).status).toBe(410); // sem sinal de vida já tinha acabado
-      expect((await publicar(rui, { sala: 'cuckold' })).body.error).toBe('espera');
-    } finally { relogio.mockRestore(); }
+    await post(rui, `plateia/${volta}/encerrar`).expect(200);
   }, 60_000);
 
-  it('dois ao mesmo tempo: só um entra; sala anônima não tem; parou enquanto conectava, corta', async () => {
+  it('vários na mesma sala: miniaturas, um vídeo por vez, contagem no mapa e limite de seis', async () => {
+    const olha = await criar('Solha', 'Homem', false);
+    const quem: U[] = [];
+    for (let i = 0; i < 8; i++) quem.push(await criar(`Ex${i}`, i ? 'Homem' : 'Casal (Ele/Ela)'));
+    const vendo = quem[7];
+    await run(db, 'INSERT INTO blocks (id, blocker_user_id, blocked_user_id, created_at) VALUES (?, ?, ?, ?)', ['b2', quem[1].id, vendo.id, new Date().toISOString()]);
+    for (const u of [...quem, olha]) await post(u, 'cuckold/entrar').expect(200);
+    const ids: string[] = [];
+    const abrir = async (u: U) => { const { id } = (await publicar(u, { sala: 'cuckold' }).expect(200)).body; await post(u, `plateia/${id}/pronta`).expect(200); return id as string; };
+    for (const u of quem.slice(0, 5)) ids.push(await abrir(u));
+    // Sobra um lugar e dois pedem juntos: só um entra.
+    demora = 80;
+    const r = await Promise.all([publicar(quem[5], { sala: 'cuckold' }), publicar(quem[6], { sala: 'cuckold' })]);
+    demora = 0;
+    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(r.find((x) => x.status === 409)!.body.error).toBe('ocupado');
+
+    for (const i of [0, 1, 2]) await post(quem[i], `plateia/${ids[i]}/miniatura`, { img: FOTO }).expect(200);
+    await post(quem[0], `plateia/${ids[0]}/miniatura`, { img: 'https://x' }).expect(400);
+    expect((await post(vendo, `plateia/${ids[0]}/miniatura`, { img: FOTO })).status).not.toBe(200);
+    const fotos = (u: U) => request(app).get('/api/casa/plateia/miniaturas/cuckold').set('Authorization', `Bearer ${u.token}`);
+    // Quem me bloqueou não aparece; sem assinatura não recebe foto nenhuma.
+    expect(Object.keys((await fotos(vendo).expect(200)).body.fotos).sort()).toEqual([ids[0], ids[2]].sort());
+    await fotos(olha).expect(403);
+    const noMapa = async (u: U) => (await request(app).get('/api/casa').set('Authorization', `Bearer ${u.token}`)).body.salas.find((s: any) => s.id === 'cuckold').aoVivo;
+    expect(await noMapa(quem[0])).toBe(5); // o sexto ainda está conectando
+    expect(await noMapa(vendo)).toBe(4);
+
+    await post(vendo, `plateia/${ids[0]}/assistir`).expect(200);
+    pedidos = [];
+    await post(vendo, `plateia/${ids[2]}/assistir`).expect(200);
+    await vi.waitFor(() => expect(cortes()).toHaveLength(1));
+    expect((await post(quem[0], `plateia/${ids[0]}/pulso`)).body.assistindo).toBe(0);
+    expect((await post(quem[2], `plateia/${ids[2]}/pulso`)).body.assistindo).toBe(1);
+
+    // Sala cheia: quem ficou 5 minutos e saiu dá a vez; os outros seguem no ar.
+    const agora = Date.now();
+    const relogio = vi.spyOn(Date, 'now').mockReturnValue(agora + 40_000);
+    const dono6 = r[0].status === 200 ? quem[5] : quem[6];
+    const id6 = r.find((x) => x.status === 200)!.body.id;
+    const todos = [...quem.slice(0, 5).map((u, i) => [u, ids[i]] as const), [dono6, id6] as const];
+    try {
+      for (let k = 1; k <= 9; k++) { relogio.mockReturnValue(agora + k * 40_000); for (const [u, id] of todos) await post(u, `plateia/${id}/pulso`).expect(200); }
+      await post(quem[0], `plateia/${ids[0]}/encerrar`).expect(200);
+      expect((await publicar(quem[0], { sala: 'cuckold' })).body.error).toBe('espera');
+      await post(quem[1], `plateia/${ids[1]}/encerrar`).expect(200);
+      await publicar(quem[0], { sala: 'cuckold' }).expect(200);
+    } finally { relogio.mockRestore(); }
+    for (const u of quem) await post(u, 'cuckold/sair').expect(200);
+  }, 90_000);
+
+  it('dois ao mesmo tempo entram; parou enquanto conectava, corta', async () => {
     const [a, b] = [await criar('Um'), await criar('Dois')];
     for (const u of [a, b]) await post(u, 'cuckold/entrar').expect(200);
     demora = 80;
     const r = await Promise.all([publicar(a, { sala: 'cuckold' }), publicar(b, { sala: 'cuckold' })]);
-    expect(r.map((x) => x.status).sort()).toEqual([200, 409]);
-    const [dono, outro] = r[0].status === 200 ? [a, b] : [b, a];
-    const id = r.find((x) => x.status === 200)!.body.id;
-    await post(dono, `plateia/${id}/encerrar`).expect(200);
+    expect(r.map((x) => x.status)).toEqual([200, 200]);
+    const outro = b;
+    for (const [u, i] of [[a, 0], [b, 1]] as const) await post(u, `plateia/${r[i].body.id}/encerrar`).expect(200);
     pedidos = [];
     const [pub] = await Promise.all([publicar(outro, { sala: 'cuckold' }), new Promise((ok) => setTimeout(ok, 30)).then(() => post(outro, 'cuckold/sair'))]);
     expect(pub.status).toBe(410);

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, RefreshCw, X } from 'lucide-react';
+import { Maximize2, Mic, MicOff, Minimize2, RefreshCw, X } from 'lucide-react';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { publicar, type Publicacao } from '@/utils/plateia';
 import { abrirCamera } from '@/components/AoVivoDaCabine';
@@ -10,15 +11,33 @@ import VerAoVivo from '@/components/VerAoVivo';
 
 export type Exibicao = { id: string; minha: boolean; dono: { id: string; nome: string; avatar: string | null; cat: string }; ate: number; assistindo: number };
 const OCULTO_MS = 20_000;
+/** Igual ao servidor (MAX_EXIBINDO_SALA): só para avisar antes de abrir a câmera. */
+const MAX_EXIBINDO = 6;
+const MINIATURA_MS = 10_000;
+const MINI_L = 168, MINI_A = 224;
+
+/** Foto pequena do vídeo (recorte do meio, em pé), para a miniatura que os outros veem. */
+function tirarMiniatura(v: HTMLVideoElement | null): string | null {
+  if (!v || !v.videoWidth || document.visibilityState === 'hidden') return null;
+  const c = document.createElement('canvas');
+  c.width = MINI_L; c.height = MINI_A;
+  const escala = Math.max(MINI_L / v.videoWidth, MINI_A / v.videoHeight);
+  const l = v.videoWidth * escala, a = v.videoHeight * escala;
+  try {
+    c.getContext('2d')!.drawImage(v, (MINI_L - l) / 2, (MINI_A - a) / 2, l, a);
+    return c.toDataURL('image/jpeg', 0.6);
+  } catch { return null; }
+}
 
 /**
- * "Me exibir ao vivo" na sala (backend: casaPlateia.ts): uma pessoa ou casal por vez.
- * Aviso → prévia → no ar. Quem está na sala toca em Assistir, comenta no chat e pode
+ * "Me exibir ao vivo" na sala (backend: casaPlateia.ts): até 6 ao mesmo tempo.
+ * Aviso → prévia → no ar. Quem está na sala vê as miniaturas, toca numa e ela abre grande
+ * (um vídeo por vez), com o chat embaixo ou em tela cheia. Dá para comentar e
  * chamar para a cabine. Entrou numa cabine, a exibição termina (ninguém fica no ar sem ver).
  */
-export default function ExibicaoDaSala({ sala, exibicao, pedindo, onFecharPedido, soOlhando, onPrecisaAssinar, meuNome, naCabine, onChamar, onVideoAberto }: {
+export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedido, soOlhando, onPrecisaAssinar, meuNome, naCabine, onChamar, onVideoAberto }: {
   sala: string;
-  exibicao: Exibicao | null;
+  exibicoes: Exibicao[];
   pedindo: boolean;
   onFecharPedido: () => void;
   soOlhando: boolean;
@@ -37,6 +56,8 @@ export default function ExibicaoDaSala({ sala, exibicao, pedindo, onFecharPedido
   const [temSom, setTemSom] = useState(false);
   const [som, setSom] = useState(false);
   const [vendo, setVendo] = useState<string | null>(null);
+  const [cheio, setCheio] = useState(false);
+  const [fotos, setFotos] = useState<Record<string, string>>({});
   const minha = useRef<MediaStream | null>(null);
   const pub = useRef<Publicacao | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -59,7 +80,15 @@ export default function ExibicaoDaSala({ sala, exibicao, pedindo, onFecharPedido
   const pararRef = useRef(parar);
   pararRef.current = parar;
 
-  useEffect(() => { if (pedindo) { setPasso((p) => (p === 'nada' ? 'aviso' : p)); onFecharPedido(); } }, [pedindo, onFecharPedido]);
+  const minhaExibicao = exibicoes.find((x) => x.minha);
+  const outras = exibicoes.filter((x) => !x.minha);
+  const lotada = outras.length >= MAX_EXIBINDO;
+  useEffect(() => {
+    if (!pedindo) return;
+    if (lotada) toast({ title: `Já tem ${MAX_EXIBINDO} ao vivo nesta sala. Sua vez já vem 😈` });
+    else setPasso((p) => (p === 'nada' ? 'aviso' : p));
+    onFecharPedido();
+  }, [pedindo, onFecharPedido, lotada, toast]);
   // Trocou de sala ou saiu da Casa: desliga tudo.
   useEffect(() => () => pararRef.current(), [sala]);
   useEffect(() => { setVendo(null); }, [sala]);
@@ -140,19 +169,56 @@ export default function ExibicaoDaSala({ sala, exibicao, pedindo, onFecharPedido
     setSom(!som);
   };
 
-  const dono = exibicao?.dono;
-  const assistindo = !!exibicao && !exibicao.minha && vendo === exibicao.id && !soOlhando;
-  const videoAberto = passo === 'noar' || assistindo;
+  const vendo_ = soOlhando ? undefined : outras.find((x) => x.id === vendo);
+  const miniaturas = outras.filter((x) => x !== vendo_);
+  const videoAberto = passo === 'noar' || !!vendo_;
+  const assistindo = !!vendo_;
+  // O vídeo fechou ou terminou: a próxima miniatura abre no tamanho normal.
+  useEffect(() => { if (!assistindo) setCheio(false); }, [assistindo]);
+  // Tela cheia: o "voltar" do celular só diminui o vídeo, não sai da Casa.
+  useEffect(() => {
+    if (!cheio) return;
+    window.history.pushState({ ...window.history.state, videoCheio: true }, '');
+    let voltou = false;
+    const aoVoltar = () => { voltou = true; setCheio(false); };
+    window.addEventListener('popstate', aoVoltar);
+    return () => { window.removeEventListener('popstate', aoVoltar); if (!voltou && window.history.state?.videoCheio) window.history.back(); };
+  }, [cheio]);
+  // No ar: manda uma foto pequena a cada 10 s (é a miniatura que os outros veem).
+  useEffect(() => {
+    if (passo !== 'noar') return;
+    const mandar = () => {
+      const img = tirarMiniatura(video.current);
+      if (img && pub.current) void apiClient.post(`/casa/plateia/${pub.current.id}/miniatura`, { img })?.catch?.(() => {});
+    };
+    const logo = setTimeout(mandar, 500);
+    const t = setInterval(mandar, MINIATURA_MS);
+    return () => { clearTimeout(logo); clearInterval(t); };
+  }, [passo]);
+  const quais = miniaturas.map((x) => x.id).join();
+  useEffect(() => {
+    if (!quais || soOlhando || naCabine) return;
+    let vivo = true;
+    const buscar = () => {
+      if (document.visibilityState === 'hidden') return;
+      void apiClient.get(`/casa/plateia/miniaturas/${sala}`)?.then((r) => { if (vivo) setFotos(r?.data?.fotos ?? {}); })?.catch(() => {});
+    };
+    buscar();
+    // Quem acabou de entrar no ar manda a primeira foto em instantes.
+    const logo = setTimeout(buscar, 2500);
+    const t = setInterval(buscar, MINIATURA_MS);
+    return () => { vivo = false; clearTimeout(logo); clearInterval(t); };
+  }, [quais, soOlhando, naCabine, sala]);
   useEffect(() => { onVideoAberto?.(videoAberto); }, [videoAberto, onVideoAberto]);
   const redondo = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white active:scale-95';
 
   return (
     <>
       {passo === 'noar' && (
-        <div className="relative h-[34dvh] w-full shrink-0 overflow-hidden bg-black" data-testid="minha-exibicao">
+        <div className={cn('relative w-full shrink-0 overflow-hidden bg-black', vendo_ ? 'h-[20dvh]' : 'h-[34dvh]')} data-testid="minha-exibicao">
           <video ref={mostrarMinha} autoPlay muted playsInline className={cn('h-full w-full object-contain', frente && '-scale-x-100')} />
           <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-black">● VOCÊ ESTÁ AO VIVO</span>
-          <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold">👀 {exibicao?.minha ? exibicao.assistindo : 0} assistindo</span>
+          <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold">👀 {minhaExibicao?.assistindo ?? 0} assistindo</span>
           <div className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2">
             {temSom && <button type="button" onClick={alternarSom} aria-label={som ? 'Desligar o microfone' : 'Ligar o microfone'} className={cn(redondo, som && 'bg-white text-black')}>{som ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</button>}
             <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className={redondo}><RefreshCw className="h-5 w-5" /></button>
@@ -161,25 +227,55 @@ export default function ExibicaoDaSala({ sala, exibicao, pedindo, onFecharPedido
         </div>
       )}
 
-      {exibicao && !exibicao.minha && dono && (assistindo ? (
-        <div className="shrink-0 border-b border-red-500/40">
-          <VerAoVivo id={exibicao.id} nome={dono.nome} meuNome={meuNome} className="h-[34dvh] w-full" />
+      {vendo_ && (
+        <div className={cn(cheio ? 'fixed inset-0 z-[9994] flex flex-col bg-black text-white' : 'shrink-0 border-b border-red-500/40')}
+          style={cheio ? { paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' } : undefined} data-testid="video-aberto">
+          <div className={cn('relative w-full', cheio ? 'min-h-0 flex-1' : passo === 'noar' ? 'h-[26dvh]' : 'h-[34dvh]')}>
+            <VerAoVivo key={vendo_.id} id={vendo_.id} nome={vendo_.dono.nome} meuNome={meuNome} className="h-full w-full" />
+            <button type="button" onClick={() => setCheio((v) => !v)} aria-label={cheio ? 'Diminuir o vídeo' : 'Vídeo em tela cheia'}
+              className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 active:scale-95">{cheio ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}</button>
+          </div>
           <div className="flex items-center gap-2 bg-black/50 px-3 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-xs text-white/70">👀 {exibicao.assistindo} assistindo · comente no chat</span>
-            <button type="button" onClick={() => onChamar(dono)} className="min-h-10 shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 text-xs font-bold active:scale-95">🚪 Chamar pra cabine</button>
-            <button type="button" onClick={() => setVendo(null)} aria-label="Fechar o vídeo" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10"><X className="h-4 w-4" /></button>
+            <span className="min-w-0 flex-1 truncate text-xs text-white/70">👀 {vendo_.assistindo} assistindo</span>
+            <button type="button" onClick={() => { setCheio(false); onChamar(vendo_.dono); }} className="min-h-11 shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 text-xs font-bold active:scale-95">🚪 Chamar pra cabine</button>
+            <button type="button" onClick={() => setVendo(null)} aria-label="Fechar o vídeo" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10"><X className="h-4 w-4" /></button>
           </div>
         </div>
-      ) : (
-        <button type="button" onClick={() => { if (soOlhando) onPrecisaAssinar(); else setVendo(exibicao.id); }}
-          className="flex w-full shrink-0 items-center gap-2.5 border-b border-red-500/40 bg-gradient-to-r from-red-700/50 to-fuchsia-800/40 px-3 py-2 text-left active:bg-red-700/60" data-testid="card-exibicao">
-          {dono.avatar
-            ? <img src={resolveServerUrl(dono.avatar)} alt="" draggable={false} className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-red-500" />
-            : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fuchsia-900 text-sm font-bold ring-2 ring-red-500">{dono.nome.trim().charAt(0).toUpperCase()}</span>}
-          <span className="min-w-0 flex-1 truncate text-sm"><b>{dono.nome}</b> está ao vivo 🔥</span>
-          <span className="shrink-0 rounded-full bg-red-600 px-3 py-2 text-xs font-bold">{soOlhando ? 'Assine pra ver' : '▶ Assistir'}</span>
-        </button>
-      ))}
+      )}
+
+      {/* Quem está ao vivo agora, em miniatura: tocou, o vídeo abre grande. */}
+      {miniaturas.length > 0 && (
+        <div className="flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain border-b border-red-500/40 bg-gradient-to-r from-red-950/70 to-fuchsia-950/50 px-3 py-2 [scrollbar-width:none]" data-testid="miniaturas">
+          {miniaturas.map((x) => {
+            const foto = soOlhando ? undefined : fotos[x.id];
+            return (
+              <button key={x.id} type="button" data-testid="card-exibicao" onClick={() => { if (soOlhando) onPrecisaAssinar(); else setVendo(x.id); }}
+                aria-label={soOlhando ? `${x.dono.nome} está ao vivo. Assine pra ver` : `Assistir ${x.dono.nome} ao vivo`}
+                className={cn('relative shrink-0 overflow-hidden rounded-xl bg-fuchsia-950 ring-2 ring-red-500 active:scale-95', videoAberto ? 'h-16 w-14' : 'h-32 w-24')}>
+                {foto
+                  ? <img src={foto} alt="" draggable={false} onContextMenu={(e) => e.preventDefault()} className="h-full w-full object-cover" />
+                  : x.dono.avatar
+                    ? <img src={resolveServerUrl(x.dono.avatar)} alt="" draggable={false} className={cn('h-full w-full object-cover', !soOlhando && 'opacity-70')} />
+                    : <span className="flex h-full w-full items-center justify-center text-2xl font-black">{x.dono.nome.trim().charAt(0).toUpperCase()}</span>}
+                <span className="absolute left-1 top-1 rounded-full bg-red-600 px-1.5 text-[9px] font-black leading-4">{videoAberto ? '●' : '● AO VIVO'}</span>
+                {!videoAberto && (
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    {soOlhando
+                      ? <span className="rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold">🔒 Assine pra ver</span>
+                      : <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 pl-0.5 text-sm">▶</span>}
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/90 to-transparent px-1 pb-0.5 pt-3 text-[10px] font-bold leading-tight">
+                  {x.dono.nome}{!videoAberto && x.assistindo > 0 && <span className="font-normal text-white/80"> · 👀 {x.assistindo}</span>}
+                </span>
+              </button>
+            );
+          })}
+          {miniaturas.length === 1 && !videoAberto && (
+            <p className="min-w-0 flex-1 text-sm leading-snug"><b>{miniaturas[0].dono.nome}</b> está ao vivo 🔥<br /><span className="text-xs text-white/70">{soOlhando ? 'Assine pra ver.' : 'Toque pra assistir.'}</span></p>
+          )}
+        </div>
+      )}
 
       {passo !== 'nada' && passo !== 'noar' && (
         <div className="fixed inset-0 z-[9995] flex items-end justify-center bg-black/80 text-white sm:items-center" role="dialog" aria-modal="true" aria-label="Me exibir ao vivo">

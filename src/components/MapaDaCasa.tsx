@@ -12,7 +12,7 @@ import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
  */
 type Cat = 'casal' | 'mulher' | 'homem' | 'outros';
 /** nivel: 0 conversando, 1 preliminares, 2 pegando fogo (sem dizer quem está dentro). */
-export type CabineDoMapa = { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: Cat[]; nivel?: number; ultimaFala?: string };
+export type CabineDoMapa = { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: Cat[]; nivel?: number; ultimaFala?: string; /** Quem espia vê a câmera dos dois. */ aoVivo?: boolean };
 /** Quem está na sala, com foto (só para quem pode falar na Casa). destaque = o mais ativo agora. */
 export type PessoaDoMapa = {
   id: string; nome: string; avatar: string | null; cat: Cat; destaque?: boolean;
@@ -24,6 +24,8 @@ export type PessoaDoMapa = {
 export type CabineFechadaDoMapa = { id: string; tipos: string[]; pedi: boolean };
 export type SalaDoMapa = {
   id: string; nome: string; emoji: string; total: number; espiando: number;
+  /** Quantos estão se exibindo ao vivo na sala agora. */
+  aoVivo?: number;
   pessoas?: Cat[]; cabines?: CabineDoMapa[]; presentes?: PessoaDoMapa[];
   bloqueadaParaMim?: boolean; lotadaParaMim?: boolean; trancada?: boolean; faltamParaAbrir?: number;
   /** Foto de fundo configurada no admin: aparece em miniatura no quarto do mapa. */
@@ -147,6 +149,7 @@ export default function MapaDaCasa(props: PropsDoMapa) {
           <div className="w-full max-w-md space-y-3 rounded-2xl border border-white/10 bg-[#26101a] p-4 text-white" role="dialog" aria-modal="true" aria-label={`${escolhendo.nome}: entrar ou ver por dentro`}>
             <p className="text-center font-bold">{escolhendo.emoji} {escolhendo.nome}</p>
             <p className="text-center text-xs text-white/60">{escolhendo.total} lá dentro{escolhendo.espiando > 0 ? ` · ${escolhendo.espiando} espiando` : ''}</p>
+            {!!escolhendo.aoVivo && <p className="text-center text-sm font-bold text-red-300">🎥 {escolhendo.aoVivo === 1 ? '1 se exibindo ao vivo agora' : `${escolhendo.aoVivo} se exibindo ao vivo agora`}</p>}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => { const id = escolhendo.id; registrarUsoCasa('sala_escolha', 'chat'); setEscolhendo(null); props.onEntrar(id); }} className="rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 py-3 text-sm font-bold">
                 💬 {escolhendo.lotadaParaMim ? 'Entrar na fila' : 'Entrar no chat'}
@@ -197,6 +200,7 @@ function PlantaDaCasa({ salas, onEntrar, onEspiar }: PropsDoMapa) {
               <div className="absolute inset-x-2 top-1.5 z-10 text-[11px] font-bold leading-tight text-white drop-shadow">
                 <span>{s.emoji} {s.nome}</span>
                 <span className="ml-1 inline-block rounded-full bg-black/50 px-1.5 text-[10px] font-normal text-white/80">{s.total}{s.espiando > 0 ? ` · 👀${s.espiando}` : ''}</span>
+                {!!s.aoVivo && <span className="ml-1 inline-block rounded-full bg-red-600 px-1.5 text-[10px] font-bold">🎥 {s.aoVivo}</span>}
               </div>
               {s.trancada && (
                 <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/60 text-center text-[11px] font-bold text-white">
@@ -233,7 +237,7 @@ function PlantaDaCasa({ salas, onEntrar, onEspiar }: PropsDoMapa) {
                         c.aberta ? 'border-amber-300 bg-amber-500/25 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.6)]' : 'border-white/25 bg-black/50 text-white/50')}
                       title={c.aberta ? 'Porta aberta: toque para espiar' : 'Porta fechada'}
                     >
-                      {c.aberta ? '🚪' : '🔒'}
+                      {c.aoVivo ? '🎥' : c.aberta ? '🚪' : '🔒'}
                       {c.aberta ? c.tipos.map((t) => EMOJI[t]).join('') : `${c.pessoas}`}
                       {c.aberta && c.espiando > 0 && <span className="ml-0.5">👀{c.espiando}</span>}
                     </button>

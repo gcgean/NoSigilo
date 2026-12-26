@@ -20,8 +20,10 @@ let video: ReturnType<typeof trilha>, som: ReturnType<typeof trilha>;
 const abrirCamera = vi.fn();
 const pararPub = vi.fn(), pararVer = vi.fn(), onChamar = vi.fn(), onPrecisaAssinar = vi.fn(), onVideoAberto = vi.fn(), fechar = vi.fn();
 const doLeo: Exibicao = { id: 'e1', minha: false, dono: { id: 'p1', nome: 'Leo', avatar: null, cat: 'homem' }, ate: 0, assistindo: 3 };
+const daBia: Exibicao = { ...doLeo, id: 'e2', dono: { id: 'p2', nome: 'Bia', avatar: null, cat: 'mulher' } };
+const FOTO = 'data:image/jpeg;base64,/9j/AAAA';
 const tela = (p: Partial<Parameters<typeof ExibicaoDaSala>[0]> = {}) => (
-  <ExibicaoDaSala sala="salao" exibicao={null} pedindo={false} onFecharPedido={fechar} soOlhando={false} onPrecisaAssinar={onPrecisaAssinar}
+  <ExibicaoDaSala sala="salao" exibicoes={[]} pedindo={false} onFecharPedido={fechar} soOlhando={false} onPrecisaAssinar={onPrecisaAssinar}
     meuNome="Ana" naCabine={false} onChamar={onChamar} onVideoAberto={onVideoAberto} {...p} />
 );
 const visibilidade = (v: string) => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: v }); act(() => { document.dispatchEvent(new Event('visibilitychange')); }); };
@@ -34,6 +36,7 @@ beforeEach(() => {
   HTMLMediaElement.prototype.play = vi.fn(async () => {});
   vi.mocked(publicar).mockResolvedValue({ id: 'e9', parar: pararPub, trocarVideo: vi.fn() });
   vi.mocked(assistir).mockResolvedValue({ parar: pararVer });
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { fotos: {} } } as any);
   vi.mocked(apiClient.post).mockResolvedValue({ data: { cabine: { vivo: null } } } as any);
 });
 afterEach(() => { vi.useRealTimers(); visibilidade('visible'); });
@@ -106,7 +109,7 @@ describe('Me exibir ao vivo na sala', () => {
 
 describe('Assistir ao vivo da sala', () => {
   it('o vídeo só abre quando a pessoa toca; dá para chamar pra cabine e fechar', async () => {
-    render(tela({ exibicao: doLeo }));
+    render(tela({ exibicoes: [doLeo] }));
     expect(assistir).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('card-exibicao'));
     await waitFor(() => expect(assistir).toHaveBeenCalledTimes(1));
@@ -119,14 +122,62 @@ describe('Assistir ao vivo da sala', () => {
   });
 
   it('quem não assina vai para a oferta e o vídeo não abre', () => {
-    render(tela({ exibicao: doLeo, soOlhando: true }));
+    render(tela({ exibicoes: [doLeo], soOlhando: true }));
     fireEvent.click(screen.getByTestId('card-exibicao'));
     expect(onPrecisaAssinar).toHaveBeenCalled();
     expect(assistir).not.toHaveBeenCalled();
   });
 
+  it('várias ao vivo: miniaturas com foto; tocar abre uma por vez, e trocar fecha a anterior', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { fotos: { e1: FOTO } } } as any);
+    render(tela({ exibicoes: [doLeo, daBia] }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Assistir Leo ao vivo' }).querySelector('img')?.getAttribute('src')).toBe(FOTO));
+    expect(apiClient.get).toHaveBeenCalledWith('/casa/plateia/miniaturas/salao');
+    expect(assistir).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Leo ao vivo' }));
+    await act(async () => {});
+    expect(screen.getAllByTestId('card-exibicao')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Bia ao vivo' }));
+    await act(async () => {});
+    expect(pararVer).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(assistir).mock.calls.map((c) => c[0])).toEqual(['e1', 'e2']);
+    expect(screen.getAllByTestId('ver-ao-vivo')).toHaveLength(1);
+  });
+
+  it('tela cheia não reabre o vídeo; voltar do celular só diminui; terminou, some', async () => {
+    const r = render(tela({ exibicoes: [doLeo] }));
+    fireEvent.click(screen.getByTestId('card-exibicao'));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Vídeo em tela cheia' }));
+    expect(screen.getByTestId('video-aberto').className).toContain('fixed');
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.getByTestId('video-aberto').className).not.toContain('fixed');
+    expect(assistir).toHaveBeenCalledTimes(1);
+    r.rerender(tela({ exibicoes: [] }));
+    expect(screen.queryByTestId('video-aberto')).toBeNull();
+  });
+
+  it('no ar também vê e assiste os outros; sala cheia avisa antes de abrir a câmera', async () => {
+    const r = await entrarNoAr();
+    r.rerender(tela({ exibicoes: [{ ...doLeo, id: 'e9', minha: true, assistindo: 4 }, daBia] }));
+    expect(screen.getByText(/4 assistindo/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Bia ao vivo' }));
+    await waitFor(() => expect(assistir).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('minha-exibicao')).toBeTruthy();
+    r.unmount();
+    abrirCamera.mockClear();
+    render(tela({ pedindo: true, exibicoes: Array.from({ length: 6 }, (_, i) => ({ ...doLeo, id: `x${i}` })) }));
+    expect(toast).toHaveBeenCalledWith({ title: expect.stringContaining('Já tem 6 ao vivo') });
+    expect(screen.queryByText(/Não mostre o rosto/)).toBeNull();
+  });
+
+  it('quem não assina não recebe miniatura', () => {
+    render(tela({ exibicoes: [doLeo], soOlhando: true }));
+    expect(apiClient.get).not.toHaveBeenCalled();
+  });
+
   it('denunciar manda o motivo', async () => {
-    render(tela({ exibicao: doLeo }));
+    render(tela({ exibicoes: [doLeo] }));
     fireEvent.click(screen.getByTestId('card-exibicao'));
     fireEvent.click(screen.getByRole('button', { name: 'Denunciar' }));
     fireEvent.click(screen.getByRole('button', { name: 'Parece ser menor de idade' }));

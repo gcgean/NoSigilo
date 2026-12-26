@@ -127,7 +127,7 @@ function Cabine3D({ c, x, y, cor, marcada, onTocar }: { c: CabineDoMapa; x: numb
         x={0} y={0} w={CABINE_W} d={CABINE_D} h={26}
         topo={marcada ? '#fde68a' : c.aberta ? '#92400e' : nivel > 0 ? '#7f1d1d' : '#1a0d14'} frente={c.aberta ? '#d97706' : cor} lado={c.aberta ? '#78350f' : '#1a0a12'}
       >
-        <span className={cn('text-[13px] font-bold leading-none', marcada ? 'text-black' : 'text-white')}>{nivel > 0 ? '🔥'.repeat(nivel) : c.aberta ? '👀' : '🔒'}{c.pessoas}</span>
+        <span className={cn('text-[13px] font-bold leading-none', marcada ? 'text-black' : 'text-white')}>{c.aoVivo ? '🎥' : nivel > 0 ? '🔥'.repeat(nivel) : c.aberta ? '👀' : '🔒'}{c.pessoas}</span>
       </Caixa>
     </button>
   );
@@ -149,7 +149,7 @@ function Sala3D({ s, calor, escolhida, onEntrar, onTocarCabine }: { s: SalaDoMap
     <div
       role="button"
       tabIndex={travada ? -1 : 0}
-      aria-label={`${s.nome}: ${s.total} pessoas, ${(s.cabines ?? []).length} cabines${travada ? ', fechada para você' : ''}`}
+      aria-label={`${s.nome}: ${s.total} pessoas, ${(s.cabines ?? []).length} cabines${s.aoVivo ? `, ${s.aoVivo} se exibindo ao vivo` : ''}${travada ? ', fechada para você' : ''}`}
       data-sala={s.id}
       onClick={() => { if (!travada) onEntrar(s.id); }}
       onKeyDown={(e) => { if (e.key === 'Enter' && !travada) onEntrar(s.id); }}
@@ -170,6 +170,9 @@ function Sala3D({ s, calor, escolhida, onEntrar, onTocarCabine }: { s: SalaDoMap
         const { x, y } = vaga(i);
         return <Cabine3D key={c.id} c={c} x={x} y={y} cor={p.cor} marcada={escolhida === c.id} onTocar={onTocarCabine} />;
       })}
+      {!!s.aoVivo && !travada && (
+        <span className="pointer-events-none absolute left-1/2 top-[55%] whitespace-nowrap rounded-full bg-red-600 px-2 py-0.5 text-[14px] font-black text-white shadow-[0_0_14px_rgba(239,68,68,0.9)]" style={{ transform: `translate(-50%, -50%) translateZ(34px) rotateX(${-INCLINACAO}deg)` }}>🎥 {s.aoVivo} ao vivo</span>
+      )}
       {fora.length > 0 && <span className="absolute right-2.5 top-1 rounded-full bg-black/60 px-2 text-[12px] text-white" style={{ transform: 'translateZ(30px)' }}>+{fora.length} cabines</span>}
     </div>
   );

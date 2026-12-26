@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
  *   no chat fica sabendo que tem cabine acontecendo.
  */
 export type SalaNaBarra = {
-  id: string; nome: string; emoji: string; total: number;
+  id: string; nome: string; emoji: string; total: number; aoVivo?: number;
   bloqueadaParaMim?: boolean; lotadaParaMim?: boolean; trancada?: boolean; faltamParaAbrir?: number;
   cabines?: { id: string; aberta: boolean }[];
 };
@@ -41,6 +41,7 @@ export function BarraDasSalas({ salas, atual, entrando, onEntrar }: {
             <span>{trancada ? '🔒' : s.emoji}</span>
             <span>{s.nome}</span>
             {!trancada && <span className={cn('tabular-nums', aqui ? 'text-zinc-600' : 'text-white/60')}>{s.total}</span>}
+            {!trancada && !!s.aoVivo && <span className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold leading-4 text-white" aria-label={`${s.aoVivo} se exibindo ao vivo`}>🎥 {s.aoVivo}</span>}
             {s.lotadaParaMim && !aqui && <span className="text-[10px] text-amber-300">fila</span>}
           </button>
         );

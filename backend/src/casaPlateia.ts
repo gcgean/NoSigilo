@@ -1,7 +1,8 @@
 /**
  * Ao vivo com plateia (25/12/2026): uma câmera, várias pessoas assistindo.
  *
- *  - na sala: "Me exibir ao vivo", uma pessoa ou casal por vez;
+ *  - na sala: "Me exibir ao vivo", até 6 ao mesmo tempo; cada um assiste a UM por vez (o
+ *    consumo não cresce) e escolhe pelas miniaturas;
  *  - na cabine: quem espia vê a câmera dos dois, só se os dois toparem.
  *
  * Quem se exibe manda UMA cópia para a Cloudflare (Realtime SFU) e ela entrega a cada um
@@ -19,6 +20,11 @@ export const EXIBIR_MAX_MS = 15 * 60_000;
 /** Sem sinal do aparelho por este tempo, a exibição (ou quem assiste) sai sozinha. */
 export const PULSO_EXPIRA_MS = 45_000;
 export const MAX_ASSISTINDO_SALA = 60;
+/** Exibições ao mesmo tempo em cada sala. */
+export const MAX_EXIBINDO_SALA = 6;
+/** Miniatura: uma foto pequena que o próprio aparelho manda a cada poucos segundos (não gasta Cloudflare). */
+const MAX_MINIATURA = 40_000;
+export const miniaturaValida = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_MINIATURA && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 export const MAX_ASSISTINDO_CABINE = 10;
 /**
  * Consumo contado por pessoa assistindo cada câmera. O vídeo é limitado a ~0,6 Mb/s
@@ -44,6 +50,8 @@ export type Transmissao = {
   faixas: Faixa[];
   /** Só aparece para os outros depois que a imagem conectou. */
   pronta: boolean;
+  /** Só na memória, trocada a cada envio e apagada quando o ao vivo termina. */
+  miniatura?: string;
   desde: number;
   ultimoPulso: number;
   plateia: Map<string, QuemAssiste>;

@@ -61,6 +61,8 @@ type SalaResumo = {
   id: string; nome: string; emoji: string; descricao: string; nivel: 'quente' | 'muito_quente';
   total: number; espiando: number; contagem: Record<Categoria, number>;
   bloqueadaParaMim: boolean; lotadaParaMim: boolean; posicaoNaFila: number | null;
+  /** Quantos estão se exibindo ao vivo na sala agora. */
+  aoVivo?: number;
   trancada?: boolean; faltamParaAbrir?: number;
   pessoas?: Categoria[]; cabines?: CabineDoMapa[];
   fundo?: FotoDeFundo | null;
@@ -77,6 +79,7 @@ type Info = {
 type DrinkRecebido = { de: { id: string; nome: string; avatar: string | null; cat: Categoria }; drink: string; tokens: number; mensagem?: string };
 type Pessoa = { id: string; nome: string; avatar: string | null; cat: Categoria; querBrincar: boolean; rei?: boolean; pulseira?: Pulseira | null; cidade?: string | null; ausente?: boolean; pausada?: boolean; combina?: string };
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'anfitriao' | 'promotor'; autor?: { id: string; nome: string; avatar: string | null; cat: Categoria; cidade?: string | null }; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; preco?: number; livre?: boolean }; resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; jogoId?: string; efeito?: string; efeitoDe?: string; efeitoPara?: string; efeitoTextoPara?: string; legenda?: string; opcoes?: string[]; sugerir?: { id: string; nome: string }; /** Recado da Lola que só eu (e quem ela citou) recebemos. */ reservada?: boolean };
+const SEM_EXIBICOES: Exibicao[] = [];
 const REACOES = ['🔥', '😈', '💦', '🍑', '🍆', '😍', '👀', '💋'];
 type Jogo = {
   id: string; tipo: 'enquete' | 'eu_nunca' | 'quiz' | 'vd' | 'match' | 'foto' | 'duelo' | 'relampago' | 'palco'; fimEm: string;
@@ -93,7 +96,7 @@ type Estado = {
   eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null; vontades?: string[]; opcoesVontades?: { id: string; emoji: string; rotulo: string }[] };
   sala_anonima?: boolean;
   /** Quem está se exibindo ao vivo na sala, e se eu posso me exibir. */
-  exibicao?: Exibicao | null; podeExibir?: boolean;
+  exibicoes?: Exibicao[]; podeExibir?: boolean;
   midiasVistas: string[];
 };
 type Convite = { id: string; de: { id: string; nome: string; avatar: string | null; cat: Categoria }; sala: string };
@@ -709,7 +712,8 @@ export default function Casa() {
   // Tempo real.
   useEffect(() => {
     const aoMsg = (d: { sala: string; msg: Msg }) => {
-      setEstado((e) => e && e.sala.id === d.sala ? { ...e, mensagens: [...e.mensagens.slice(-299), d.msg] } : e);
+      // Entrou bem na hora da mensagem: ela já veio no estado da sala, não repete.
+      setEstado((e) => e && e.sala.id === d.sala && !e.mensagens.some((m) => m.id === d.msg.id) ? { ...e, mensagens: [...e.mensagens.slice(-299), d.msg] } : e);
       digitandoRef.current.falou(d.msg.autor?.id);
       if (temEfeito(d.msg.efeito)) {
         const meu = estadoRef.current?.eu.idPublico ?? null;
@@ -850,7 +854,7 @@ export default function Casa() {
     };
     // O pedido de entrada agora chega como decisão (casa.cabine.decidir), com som e janela própria.
     const aoPedidoCabine = (_d: { cabineId: string; nome: string }) => {};
-    const aoExibicao = (d: { sala: string; exibicao: Exibicao | null }) => setEstado((e) => (e && e.sala.id === d.sala ? { ...e, exibicao: d.exibicao } : e));
+    const aoExibicao = (d: { sala: string; exibicoes?: Exibicao[] }) => setEstado((e) => (e && e.sala.id === d.sala ? { ...e, exibicoes: d.exibicoes ?? [] } : e));
     const aoDecidir = (d: DecisaoCabine) => {
       // Pedido de entrada: só vibra de leve e aparece a foto junto da porta da cabine,
       // sem janela no meio da conversa de quem está dentro.
@@ -907,6 +911,7 @@ export default function Casa() {
   // Rolagem estilo WhatsApp: só desce sozinho se a pessoa já está no fim.
   // @menções: quem está na sala (e meu nome aqui, que pode ser apelido).
   const meuNomeNaSala = estado?.presentes.find((x) => x.id === estado.eu.idPublico)?.nome;
+  const seExibindo = (info?.salas ?? []).reduce((n, s) => n + (s.bloqueadaParaMim ? 0 : s.aoVivo ?? 0), 0);
   const contagemCabines = contarCabines(info?.salas ?? [], info?.cabinesFechadas ?? [], minhasCabines);
   const temCabineDePortaAberta = contagemCabines.abertas > 0;
   const botoesDaVisao = (classe: string) => (
@@ -1585,7 +1590,7 @@ export default function Casa() {
             )}
           </button>
         )}
-        {estado.podeExibir && !estado.exibicao && temCameraAoVivo() && (
+        {estado.podeExibir && !estado.exibicoes?.some((x) => x.minha) && temCameraAoVivo() && (
           <button type="button" onClick={() => setQuerExibir(true)} aria-label="Me exibir ao vivo" title="Me exibir ao vivo para a sala"
             className="shrink-0 whitespace-nowrap rounded-full bg-gradient-to-r from-red-600 to-fuchsia-600 px-2.5 py-1.5 text-xs font-bold active:scale-95">🎥 Me exibir</button>
         )}
@@ -1641,7 +1646,7 @@ export default function Casa() {
       </div>
 
 
-      <BarraDasSalas salas={info?.salas ?? []} atual={estado.sala.id} entrando={entrando} onEntrar={(id) => void entrar(id)} />
+      <BarraDasSalas salas={(info?.salas ?? []).map((s) => (s.id === estado.sala.id ? { ...s, aoVivo: estado.exibicoes?.length ?? 0 } : s))} atual={estado.sala.id} entrando={entrando} onEntrar={(id) => void entrar(id)} />
       {!videoNaSala && <ResumoDasCabines total={contagemCabines.total} abertas={contagemCabines.abertas} onAbrir={() => { setCabinesDaCasaAberto(true); void carregar(); }} />}
 
       {/* Quem está na sala: toque para ver o perfil ou chamar pra cabine. */}
@@ -1705,7 +1710,7 @@ export default function Casa() {
         </div>
       )}
 
-      <ExibicaoDaSala sala={estado.sala.id} exibicao={estado.exibicao ?? null} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
+      <ExibicaoDaSala sala={estado.sala.id} exibicoes={estado.exibicoes ?? SEM_EXIBICOES} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
         soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} />
 
       {/* Desafio do momento: fica fixo no topo enquanto a conversa corre embaixo. */}
@@ -2545,6 +2550,7 @@ export default function Casa() {
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" /> ABERTA AGORA{info.tema ? ` · ${info.tema.nome}` : ''}
             </p>
             <p className="mt-1 text-xs text-white/70">{total > 0 ? `${total} ${total === 1 ? 'pessoa' : 'pessoas'} lá dentro agora` : 'a festa está começando'}</p>
+            {seExibindo > 0 && <p className="mt-2"><span className="rounded-full bg-red-600 px-3 py-1 text-xs font-bold">🎥 {seExibindo} se exibindo ao vivo agora</span></p>}
           </div>
         ) : (
         <div className="relative text-center">
@@ -2665,6 +2671,7 @@ export default function Casa() {
                         <span className="flex items-center gap-1"><Users className="h-3 w-3" />{s.total}</span>
                         <span>💑 {s.contagem.casal}</span><span>👩 {s.contagem.mulher}</span><span>👨 {s.contagem.homem}</span>
                         {s.espiando > 0 && <span>👀 {s.espiando}</span>}
+                        {!!s.aoVivo && <span className="rounded-full bg-red-600 px-2 font-bold text-white">🎥 {s.aoVivo === 1 ? '1 se exibindo' : `${s.aoVivo} se exibindo`}</span>}
                       </p>
                     )}
                   </div>

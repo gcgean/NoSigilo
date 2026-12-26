@@ -35,7 +35,7 @@ import {
   cancelarSenha, configDeVideo, gbDoUso, lerModoDoVivo, lerUso, limparSinal, marcoDoUso, somarUso, temVideo,
   VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, VIVO_LIMITE_GB, VIVO_MAX_MS, VIVO_MAX_SENHAS, type UsoDoVivo, type Vivo,
 } from './casaAoVivo.js';
-import { criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, PULSO_EXPIRA_MS, type Transmissao } from './casaPlateia.js';
+import { criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, type Transmissao } from './casaPlateia.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
@@ -859,8 +859,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   // ─── Ao vivo com plateia (casaPlateia.ts) ──────────────────────────────────
   const transmissoes = new Map<string, Transmissao>();
   const retransmissor = criarRetransmissor(process.env);
-  /** Sala com alguém ligando a câmera agora (a vez fica guardada enquanto conecta). */
-  const abrindoExibicao = new Map<string, string>();
+  /** Quem está ligando a câmera agora em cada sala (o lugar fica guardado enquanto conecta). */
+  const abrindoExibicao = new Map<string, Set<string>>();
   const semExibirAte = new Map<string, number>();
   const plateiaLiberada = (ids: Iterable<string>) => temPlateia(process.env) && gastoLiberado()
     && (vivoCache.plateia === 'todos' || (vivoCache.plateia === 'teste' && (vivoCache.noiteDeTeste || [...ids].some((id) => vivoCache.admins.has(id)))));
@@ -880,16 +880,15 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     void retransmissor.cortar(q.sessao, q.mids);
     emitirPara(userId, 'casa.plateia.fim', { id: t.id });
   };
-  const exibicaoDa = (sala: Sala) => [...transmissoes.values()].find((t) => t.salaId === sala.id && !t.cabineId) ?? null;
-  const exibicaoPara = (sala: Sala, userId: string) => {
-    const t = exibicaoDa(sala);
-    const dono = t && sala.presentes.get(t.donoId);
-    if (!t || !dono || (!t.pronta && t.donoId !== userId) || t.bloqueados.has(userId)) return null;
-    return { id: t.id, minha: t.donoId === userId, dono: { id: dono.idPublico, nome: dono.nome, avatar: dono.avatar, cat: dono.cat }, ate: t.desde + EXIBIR_MAX_MS, assistindo: t.plateia.size };
-  };
+  const exibicoesDa = (sala: Sala) => [...transmissoes.values()].filter((t) => t.salaId === sala.id && !t.cabineId);
+  const exibicoesPara = (sala: Sala, userId: string) => exibicoesDa(sala).flatMap((t) => {
+    const dono = sala.presentes.get(t.donoId);
+    if (!dono || (!t.pronta && t.donoId !== userId) || t.bloqueados.has(userId)) return [];
+    return [{ id: t.id, minha: t.donoId === userId, dono: { id: dono.idPublico, nome: dono.nome, avatar: dono.avatar, cat: dono.cat }, ate: t.desde + EXIBIR_MAX_MS, assistindo: t.plateia.size }];
+  });
   const podeExibir = (sala: Sala, p: Presente | null) => !!p?.podeFalar && !sala.anonima && plateiaLiberada([p.id]);
   const avisarExibicao = (sala: Sala) => {
-    for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.exibicao', { sala: sala.id, exibicao: exibicaoPara(sala, id) });
+    for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.exibicao', { sala: sala.id, exibicoes: exibicoesPara(sala, id) });
   };
   const encerrarTransmissao = (t: Transmissao, texto?: string) => {
     if (!transmissoes.delete(t.id)) return;
@@ -897,7 +896,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     void retransmissor.cortar(t.sessao, t.faixas.map((f) => f.mid));
     emitirPara(t.donoId, 'casa.plateia.fim', { id: t.id });
     if (t.cabineId) return;
-    // Ficou bastante tempo: dá a vez por 2 min. Quem só caiu volta na hora.
+    // Ficou bastante tempo: se a sala estiver cheia, dá a vez por 2 min. Quem só caiu volta na hora.
     if (Date.now() - t.desde >= 5 * 60_000) semExibirAte.set(t.donoId, Math.max(semExibirAte.get(t.donoId) ?? 0, Date.now() + 2 * 60_000));
     registrarEvento(t.salaId as SalaId, 'exibir_fim', t.donoId);
     const sala = salas.get(t.salaId as SalaId);
@@ -1630,6 +1629,8 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     };
   };
   const avisarPresentes = (sala: Sala) => {
+    // Quem se exibia ou assistia saiu: o vídeo é cortado e a vaga abre na hora.
+    if (transmissoes.size) conferirPlateias();
     for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.presentes', resumoPresentes(sala, id));
   };
 
@@ -3600,6 +3601,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           fundo: fundosDoMapa.get(s.id) ?? null,
           total: c.homem + c.mulher + c.casal + c.outros,
           espiando: s.espiando.size,
+          // Quantos estão se exibindo ao vivo agora (quem bloqueou ou foi bloqueado não conta).
+          aoVivo: exibicoesDa(s).filter((t) => t.pronta && !t.bloqueados.has(userId)).length,
           contagem: c,
           bloqueadaParaMim: s.semHomens && souHomem,
           trancada: trancada(s, noite) && !perfil?.admin,
@@ -3615,6 +3618,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
             tipos: c.aberta ? [...c.membros.values()].map((m) => m.cat) : [],
             // Fotos só de porta aberta (quem está na sala já vê os nomes), nunca na sala anônima.
             ...(comFotos && c.aberta && !s.anonima ? { membros: [...c.membros.values()].filter((m) => !bloqueadosNoMapa.has(m.id)).map((m) => ({ nome: m.nome, avatar: m.avatar })) } : {}),
+            // Porta aberta e os dois toparam mostrar a câmera para quem espia.
+            aoVivo: c.aberta && c.vivo?.fase === 'ligado' && !!c.vivo.plateia,
             // Só o clima, sem dizer quem está dentro nem o que está acontecendo.
             nivel: nivelPeloCalor(c),
             // Última mensagem de gente (a Lola não conta): mostra quais estão rolando de verdade.
@@ -3680,7 +3685,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       vontades: p?.vontades ?? [], opcoesVontades: p?.podeFalar ? vontadesPara(p.genero) : [],
       podePausar: p?.cat === 'mulher', pausaAte: pausaAtiva(userId) },
     sala_anonima: sala.anonima,
-    exibicao: exibicaoPara(sala, userId),
+    exibicoes: exibicoesPara(sala, userId),
     podeExibir: podeExibir(sala, p),
   });
 
@@ -5965,6 +5970,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const faixas = limparFaixas(corpo.faixas);
     if (!faixas || !sdpValido(corpo.sdp)) { res.status(400).json({ error: 'dados' }); return; }
     await lerVivo().catch(() => {});
+    conferirPlateias();
     const c = corpo.cabineId ? cabines.get(String(corpo.cabineId)) ?? null : null;
     const sala = c ? salas.get(c.salaId) : salas.get(String(corpo.sala || '') as SalaId);
     const p = sala?.presentes.get(userId) ?? null;
@@ -5977,12 +5983,15 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (!p?.podeFalar) { res.status(403).json({ error: 'premium_required', message: 'Assine para se exibir ao vivo.' }); return; }
       if (!podeExibir(sala, p)) { res.status(409).json({ error: 'indisponivel', message: 'O ao vivo está indisponível agora.' }); return; }
       const espera = (semExibirAte.get(userId) ?? 0) - Date.now();
-      if (espera > 0) { res.status(429).json({ error: 'espera', message: espera > 10 * 60_000 ? 'Você não pode se exibir ao vivo nesta noite.' : 'Dê a vez para os outros um pouquinho e tente de novo 😉' }); return; }
-      const atual = exibicaoDa(sala);
-      if ((atual && atual.donoId !== userId) || (abrindoExibicao.get(sala.id) ?? userId) !== userId) { res.status(409).json({ error: 'ocupado', message: 'Já tem alguém ao vivo nesta sala. Sua vez já vem 😈' }); return; }
-      if (atual) encerrarTransmissao(atual);
+      const ocupados = new Set([...exibicoesDa(sala).map((t) => t.donoId), ...(abrindoExibicao.get(sala.id) ?? [])]);
+      ocupados.delete(userId);
+      // Bloqueio pela denúncia vale sempre; a vez de 2 min, só quando falta lugar.
+      if (espera > 10 * 60_000 || (espera > 0 && ocupados.size >= MAX_EXIBINDO_SALA - 1)) { res.status(429).json({ error: 'espera', message: espera > 10 * 60_000 ? 'Você não pode se exibir ao vivo nesta noite.' : 'Dê a vez para os outros um pouquinho e tente de novo 😉' }); return; }
+      if (ocupados.size >= MAX_EXIBINDO_SALA) { res.status(409).json({ error: 'ocupado', message: `Já tem ${MAX_EXIBINDO_SALA} ao vivo nesta sala. Sua vez já vem 😈` }); return; }
       semExibirAte.delete(userId);
-      abrindoExibicao.set(sala.id, userId);
+      if (abrindoExibicao.get(sala.id)?.has(userId)) { res.status(409).json({ error: 'abrindo', message: 'Seu ao vivo já está abrindo.' }); return; }
+      if (!abrindoExibicao.has(sala.id)) abrindoExibicao.set(sala.id, new Set());
+      abrindoExibicao.get(sala.id)!.add(userId);
     }
     try {
       for (const t of [...transmissoes.values()]) if (t.donoId === userId) encerrarTransmissao(t);
@@ -5997,7 +6006,16 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       conferirPlateias();
       if (!transmissoes.has(t.id)) { res.status(410).json({ error: 'acabou' }); return; }
       res.json({ id: t.id, sdp: r.sdp });
-    } finally { if (!c && abrindoExibicao.get(sala.id) === userId) abrindoExibicao.delete(sala.id); }
+    } finally { if (!c) abrindoExibicao.get(sala.id)?.delete(userId); }
+  });
+
+  /** Miniaturas de quem está ao vivo na sala: só para quem poderia assistir. */
+  app.get('/api/casa/plateia/miniaturas/:sala', deps.requireAuth, (req, res) => {
+    const userId = userDe(req);
+    const sala = salas.get(String(req.params.sala) as SalaId);
+    res.set('Cache-Control', 'no-store');
+    if (!sala?.presentes.get(userId)?.podeFalar) { res.status(403).json({ error: 'nao_pode' }); return; }
+    res.json({ fotos: Object.fromEntries(exibicoesDa(sala).filter((t) => t.pronta && t.miniatura && t.donoId !== userId && !t.bloqueados.has(userId)).map((t) => [t.id, t.miniatura])) });
   });
 
   app.post('/api/casa/plateia/:id/:acao', deps.requireAuth, async (req, res) => {
@@ -6026,6 +6044,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         }
         res.json({ ok: true }); return;
       }
+      if (acao === 'miniatura') {
+        if (c || !miniaturaValida(corpo.img)) { res.status(400).json({ error: 'dados' }); return; }
+        t.miniatura = corpo.img;
+        res.json({ ok: true }); return;
+      }
       if (acao === 'encerrar') { encerrarTransmissao(t); if (c) avisarCabine(c); res.json({ ok: true }); return; }
       res.status(400).json({ error: 'acao' }); return;
     }
@@ -6041,6 +6064,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       t.tentativas.set(userId, vezes);
       if (vezes > 10) { res.status(429).json({ error: 'muitas', message: 'Muitas tentativas. Espere o próximo ao vivo.' }); return; }
       tirarDaPlateia(t, userId);
+      // Na sala, um vídeo por vez: escolheu outro, o anterior é cortado (não gasta em dobro).
+      if (!c) for (const o of exibicoesDa(sala)) if (o !== t && o.plateia.has(userId)) tirarDaPlateia(o, userId);
       if (t.plateia.size >= (c ? MAX_ASSISTINDO_CABINE : MAX_ASSISTINDO_SALA)) { res.status(409).json({ error: 'cheio', message: 'Já tem gente demais assistindo. Tente daqui a pouco 👀' }); return; }
       // Guarda o lugar antes de esperar a Cloudflare.
       const q = { sessao: null as string | null, mids: [] as string[], ultimoPulso: Date.now(), contadoEm: Date.now() };
