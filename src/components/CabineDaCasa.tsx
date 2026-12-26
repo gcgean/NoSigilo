@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDaCasa';
 import BotaoEfeitosDaCasa from '@/components/BotaoEfeitosDaCasa';
 import CameraAoVivo, { MAX_VIDEO_SEG } from '@/components/CameraAoVivo';
+import VerAoVivo from '@/components/VerAoVivo';
 import AoVivoDaCabine, { temCameraAoVivo, type VivoDaCabine } from '@/components/AoVivoDaCabine';
 import BotaoSomDaCasa from '@/components/BotaoSomDaCasa';
 import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
@@ -126,6 +127,8 @@ type Cabine = {
   quente: boolean; votosQuente: number; voteiQuente: boolean; nivel: number; calor?: number; nivelLiberado?: number;
   /** Câmera ao vivo entre os dois (só cabine a dois). */
   vivoLiberado?: boolean; vivo?: VivoDaCabine | null;
+  /** Dá para deixar quem espia ver as câmeras; e as câmeras que eu, espiando, posso ver. */
+  plateiaLiberada?: boolean; cameras?: { id: string; nome: string }[];
 };
 
 const erroDe = (e: unknown, padrao: string) => (e as any)?.response?.data?.message || padrao;
@@ -533,20 +536,26 @@ export default function CabineDaCasa({
           ))}
         </div>
       )}
-      {cab.souMembro && <AoVivoDaCabine cabineId={cabineId} vivo={cab.vivo ?? null} pedindo={pedindoVivo} onFecharPedido={fecharPedidoVivo} onCabine={setCab} meuNome={meuNomeNaCabine} />}
+      {cab.souMembro && <AoVivoDaCabine cabineId={cabineId} vivo={cab.vivo ?? null} pedindo={pedindoVivo} onFecharPedido={fecharPedidoVivo} onCabine={setCab} meuNome={meuNomeNaCabine}
+        podePlateia={!!cab.plateiaLiberada && cab.aberta} espiando={cab.espectadores} />}
+      {cab.souEspectador && !cab.souMembro && !!cab.cameras?.length && (
+        <div className="relative flex h-[36dvh] w-full shrink-0 gap-px bg-black">
+          {cab.cameras.map((x) => <VerAoVivo key={x.id} id={x.id} nome={x.nome} meuNome={convidaveis.find((y) => y.id === meuIdPublico)?.nome ?? meuNomeNaCabine} className="h-full min-w-0 flex-1" />)}
+        </div>
+      )}
       {cab.souMembro && (
         <div className="space-y-2 border-b border-white/10 px-3 py-1.5">
           {/* Uma linha só (rola para o lado no celular) para sobrar tela para a conversa. */}
           <div className="flex gap-1.5 overflow-x-auto">
             {cab.vivoLiberado && !cab.vivo && temCameraAoVivo() && (
-              <button type="button" onClick={() => setPedindoVivo(true)} title="Só vocês dois, com a porta fechada. Os dois precisam topar."
+              <button type="button" onClick={() => setPedindoVivo(true)} title="Os dois precisam topar."
                 className="shrink-0 rounded-full bg-gradient-to-r from-fuchsia-600 to-rose-600 px-2.5 py-1 text-[11px] font-bold">🎥 Ao vivo</button>
             )}
-            {!cab.aberta && (
+            {!cab.aberta && (cab.vivo?.fase !== 'ligado' || cab.plateiaLiberada) && (
               <button type="button" title="A porta só abre quando todos aqui dentro querem."
-                onClick={() => void post('porta', { abrir: !cab.voteiPorta })}
+                onClick={() => void post('porta', { abrir: !cab.voteiPorta, aoVivo: cab.vivo?.fase === 'ligado' })}
                 className={cn('shrink-0 rounded-full border border-amber-400 px-2.5 py-1 text-[11px] font-bold text-amber-200', cab.voteiPorta && 'bg-amber-500/20')}>
-                {cab.voteiPorta ? `👀 Esperando ${cab.votosPorta}/${cab.membros.length}` : '👀 Abrir porta'}
+                {cab.voteiPorta ? `👀 Esperando ${cab.votosPorta}/${cab.membros.length}` : cab.vivo?.fase === 'ligado' ? '👀 Deixar espiarem' : '👀 Abrir porta'}
               </button>
             )}
             {!cab.aberta && (

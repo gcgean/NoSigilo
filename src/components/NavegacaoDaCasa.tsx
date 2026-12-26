@@ -20,7 +20,7 @@ export function BarraDasSalas({ salas, atual, entrando, onEntrar }: {
   const visiveis = salas.filter((s) => !s.bloqueadaParaMim);
   if (visiveis.length < 2) return null;
   return (
-    <nav className="flex gap-1.5 overflow-x-auto border-b border-white/10 px-3 py-1.5 [scrollbar-width:none]" aria-label="Salas d'A Casa" data-testid="barra-das-salas">
+    <nav className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/10 px-3 py-1.5 [scrollbar-width:none]" aria-label="Salas d'A Casa" data-testid="barra-das-salas">
       {visiveis.map((s) => {
         const aqui = s.id === atual;
         const trancada = !!s.trancada;

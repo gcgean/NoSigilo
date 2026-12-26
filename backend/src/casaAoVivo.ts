@@ -55,6 +55,8 @@ export type Vivo = {
   ate: number; desde: number | null;
   /** Quem foi chamado aceitou só assistir, com a própria câmera desligada (25/12/2026). */
   soAssiste?: boolean;
+  /** Os dois toparam: quem espia pela porta aberta vê as câmeras (casaPlateia.ts). */
+  plateia?: boolean;
   /** Até quando o tempo já entrou na conta do gasto. */
   contadoEm?: number;
   /** Senhas temporárias entregues: canceladas quando o ao vivo acaba. */

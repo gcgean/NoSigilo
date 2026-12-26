@@ -35,6 +35,7 @@ import {
   cancelarSenha, configDeVideo, gbDoUso, lerModoDoVivo, lerUso, limparSinal, marcoDoUso, somarUso, temVideo,
   VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, VIVO_LIMITE_GB, VIVO_MAX_MS, VIVO_MAX_SENHAS, type UsoDoVivo, type Vivo,
 } from './casaAoVivo.js';
+import { criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, PULSO_EXPIRA_MS, type Transmissao } from './casaPlateia.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
@@ -775,14 +776,16 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const membroDe = (p: Presente): Membro => ({ id: p.id, idPublico: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat });
   // Cabine ao vivo: system_settings.casa_ao_vivo = 'todos' | 'teste' (com admin na cabine, ou
   // qualquer um numa noite de teste, onde só entram admin e convidados) | ausente (desligado).
-  let vivoCache: { modo: ReturnType<typeof lerModoDoVivo>; admins: Set<string>; noiteDeTeste: boolean; lidoEm: number } = { modo: 'desligado', admins: new Set(), noiteDeTeste: false, lidoEm: 0 };
+  let vivoCache: { modo: ReturnType<typeof lerModoDoVivo>; plateia: ReturnType<typeof lerModoDoVivo>; admins: Set<string>; noiteDeTeste: boolean; lidoEm: number } = { modo: 'desligado', plateia: 'desligado', admins: new Set(), noiteDeTeste: false, lidoEm: 0 };
   const lerVivo = async () => {
     if (Date.now() - vivoCache.lidoEm < 30_000) return;
     const row = (await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_ao_vivo' LIMIT 1", [])) as any;
     const modo = lerModoDoVivo(row?.value);
-    const admins = modo === 'teste' ? ((await db.queryAll('SELECT id FROM users WHERE is_admin = 1', [])) as any[]).map((x) => String(x.id)) : [];
-    const noiteDeTeste = modo === 'teste' && !!(await noiteAtual())?.teste;
-    vivoCache = { modo, admins: new Set(admins), noiteDeTeste, lidoEm: Date.now() };
+    const plateia = lerModoDoVivo(((await db.queryOne("SELECT value FROM system_settings WHERE key = 'casa_plateia' LIMIT 1", [])) as any)?.value);
+    const testando = modo === 'teste' || plateia === 'teste';
+    const admins = testando ? ((await db.queryAll('SELECT id FROM users WHERE is_admin = 1', [])) as any[]).map((x) => String(x.id)) : [];
+    const noiteDeTeste = testando && !!(await noiteAtual())?.teste;
+    vivoCache = { modo, plateia, admins: new Set(admins), noiteDeTeste, lidoEm: Date.now() };
     await lerUsoDoVivo();
   };
   // Trava de gasto (casaAoVivo.ts). null = ainda não leu ou não conseguiu ler: ao vivo fechado.
@@ -802,6 +805,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   /** A cada batida da Casa: soma o tempo, guarda, avisa o dono nos marcos e fecha no limite. */
   const conferirGastoDoVivo = async () => {
     const ligados = [...cabines.values()].filter((c) => c.vivo?.fase === 'ligado');
+    for (const t of transmissoes.values()) contarPlateia(t);
     if (ligados.length === 0 && segundosDoVivo === 0) return;
     await lerUsoDoVivo();
     for (const c of ligados) if (c.vivo) contarTempoDoVivo(c.vivo);
@@ -813,6 +817,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     uso.avisado = marco;
     usoDoVivo = uso;
     if (marco === 100) for (const c of ligados) encerrarVivo(c, '🎥 A câmera ao vivo ficou indisponível por agora.');
+    if (marco === 100) for (const t of [...transmissoes.values()]) encerrarTransmissao(t);
     for (const c of ligados) { conferirVivo(c); if (!c.vivo) avisarCabine(c); }
     if (avisar) {
       void deps.alertar(marco === 100
@@ -839,15 +844,88 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   /** O ao vivo é só dos dois, com a porta fechada: mudou isso, desliga. */
   const conferirVivo = (c: Cabine) => {
+    // Porta fechou: quem espiava para de ver na hora.
+    if (c.vivo?.plateia && !c.aberta) c.vivo.plateia = false;
     const v = c.vivo;
     if (!v) return;
     if (v.fase === 'convite' && Date.now() > v.ate) c.vivo = null;
-    else if (c.aberta || c.membros.size !== 2 || !c.membros.has(v.de) || !c.membros.has(v.para)) {
+    else if ((c.aberta && !v.plateia) || c.membros.size !== 2 || !c.membros.has(v.de) || !c.membros.has(v.para)) {
       encerrarVivo(c, '🎥 A câmera ao vivo desligou: ela só funciona com vocês dois e a porta fechada.');
     } else if (v.desde && Date.now() - v.desde > VIVO_MAX_MS) {
       encerrarVivo(c, '🎥 A câmera ao vivo desligou depois de 2 horas. É só chamar de novo.');
     }
   };
+
+  // ─── Ao vivo com plateia (casaPlateia.ts) ──────────────────────────────────
+  const transmissoes = new Map<string, Transmissao>();
+  const retransmissor = criarRetransmissor(process.env);
+  /** Sala com alguém ligando a câmera agora (a vez fica guardada enquanto conecta). */
+  const abrindoExibicao = new Map<string, string>();
+  const semExibirAte = new Map<string, number>();
+  const plateiaLiberada = (ids: Iterable<string>) => temPlateia(process.env) && gastoLiberado()
+    && (vivoCache.plateia === 'todos' || (vivoCache.plateia === 'teste' && (vivoCache.noiteDeTeste || [...ids].some((id) => vivoCache.admins.has(id)))));
+  const contarPlateia = (t: Transmissao) => {
+    const agora = Date.now();
+    for (const q of t.plateia.values()) {
+      if (!q.sessao) continue;
+      segundosDoVivo += segundosNaTrava(Math.max(0, (agora - q.contadoEm) / 1000));
+      q.contadoEm = agora;
+    }
+  };
+  const tirarDaPlateia = (t: Transmissao, userId: string) => {
+    const q = t.plateia.get(userId);
+    if (!q) return;
+    contarPlateia(t);
+    t.plateia.delete(userId);
+    void retransmissor.cortar(q.sessao, q.mids);
+    emitirPara(userId, 'casa.plateia.fim', { id: t.id });
+  };
+  const exibicaoDa = (sala: Sala) => [...transmissoes.values()].find((t) => t.salaId === sala.id && !t.cabineId) ?? null;
+  const exibicaoPara = (sala: Sala, userId: string) => {
+    const t = exibicaoDa(sala);
+    const dono = t && sala.presentes.get(t.donoId);
+    if (!t || !dono || (!t.pronta && t.donoId !== userId) || t.bloqueados.has(userId)) return null;
+    return { id: t.id, minha: t.donoId === userId, dono: { id: dono.idPublico, nome: dono.nome, avatar: dono.avatar, cat: dono.cat }, ate: t.desde + EXIBIR_MAX_MS, assistindo: t.plateia.size };
+  };
+  const podeExibir = (sala: Sala, p: Presente | null) => !!p?.podeFalar && !sala.anonima && plateiaLiberada([p.id]);
+  const avisarExibicao = (sala: Sala) => {
+    for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.exibicao', { sala: sala.id, exibicao: exibicaoPara(sala, id) });
+  };
+  const encerrarTransmissao = (t: Transmissao, texto?: string) => {
+    if (!transmissoes.delete(t.id)) return;
+    for (const id of [...t.plateia.keys()]) tirarDaPlateia(t, id);
+    void retransmissor.cortar(t.sessao, t.faixas.map((f) => f.mid));
+    emitirPara(t.donoId, 'casa.plateia.fim', { id: t.id });
+    if (t.cabineId) return;
+    // Ficou bastante tempo: dá a vez por 2 min. Quem só caiu volta na hora.
+    if (Date.now() - t.desde >= 5 * 60_000) semExibirAte.set(t.donoId, Math.max(semExibirAte.get(t.donoId) ?? 0, Date.now() + 2 * 60_000));
+    registrarEvento(t.salaId as SalaId, 'exibir_fim', t.donoId);
+    const sala = salas.get(t.salaId as SalaId);
+    if (!sala) return;
+    if (texto) publicarMsg(sala, { tipo: 'sistema', texto });
+    avisarExibicao(sala);
+  };
+  /** Única porta de quem pode aparecer e de quem pode ver: roda a cada mudança e a cada 5 s. */
+  const conferirPlateias = () => {
+    const agora = Date.now();
+    for (const t of [...transmissoes.values()]) {
+      const sala = salas.get(t.salaId as SalaId);
+      const c = t.cabineId ? cabines.get(t.cabineId) : null;
+      const donoPode = t.cabineId
+        ? !!c && c.aberta && c.vivo?.fase === 'ligado' && !!c.vivo.plateia && c.membros.has(t.donoId)
+        : !!sala?.presentes.get(t.donoId)?.podeFalar;
+      if (!donoPode || !chaveDaNoite || agora - t.ultimoPulso > PULSO_EXPIRA_MS) { encerrarTransmissao(t); if (c) avisarCabine(c); continue; }
+      if (!t.cabineId && agora - t.desde > EXIBIR_MAX_MS) { encerrarTransmissao(t, '🎥 O ao vivo da sala terminou. Quem é o próximo? 😈'); continue; }
+      for (const [id, q] of [...t.plateia]) {
+        const pode = !t.bloqueados.has(id) && (c ? c.espectadores.has(id) : !!sala?.presentes.get(id)?.podeFalar);
+        if (!pode || agora - q.ultimoPulso > PULSO_EXPIRA_MS) tirarDaPlateia(t, id);
+      }
+    }
+  };
+  setInterval(() => { if (transmissoes.size) conferirPlateias(); }, 5_000).unref();
+  const lerBloqueadosDe = async (userId: string) => new Set(((await db.queryAll(
+    'SELECT blocked_user_id AS id FROM blocks WHERE blocker_user_id = ? UNION SELECT blocker_user_id AS id FROM blocks WHERE blocked_user_id = ?',
+    [userId, userId])) as any[]).map((x) => String(x.id)));
 
   const cabinePublica = (c: Cabine, userId: string) => {
     const souMembro = c.membros.has(userId);
@@ -888,15 +966,21 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       calor: c.calor,
       nivelLiberado: nivelPeloCalor(c),
       vivoLiberado: souMembro && vivoLiberado(c),
+      plateiaLiberada: souMembro && plateiaLiberada(c.membros.keys()),
+      // Câmeras que quem espia pode ver (os dois toparam).
+      cameras: c.espectadores.has(userId)
+        ? [...transmissoes.values()].filter((t) => t.cabineId === c.id && t.pronta && !t.bloqueados.has(userId)).map((t) => ({ id: t.id, nome: c.membros.get(t.donoId)?.nome ?? '' }))
+        : [],
       vivo: souMembro && c.vivo && (c.vivo.fase === 'ligado' || Date.now() <= c.vivo.ate)
         ? { id: c.vivo.id, fase: c.vivo.fase, euChamei: c.vivo.de === userId, com: c.membros.get(c.vivo.de === userId ? c.vivo.para : c.vivo.de)?.nome ?? '',
-          assistindo: c.vivo.soAssiste ? (c.vivo.para === userId ? 'eu' : 'outro') : null }
+          assistindo: c.vivo.soAssiste ? (c.vivo.para === userId ? 'eu' : 'outro') : null, plateia: !!c.vivo.plateia }
         : null,
       mensagens: c.mensagens.slice(-150),
     };
   };
   const avisarCabine = (c: Cabine) => {
     conferirVivo(c);
+    if (transmissoes.size) conferirPlateias();
     for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.estado', { cabine: cabinePublica(c, id) });
   };
   const msgCabine = (c: Cabine, msg: Omit<Msg, 'id' | 'criadoEm'>, mediaId: string | null = null) => {
@@ -1118,6 +1202,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.fechou', { cabineId: c.id });
     if (c.vivo) encerrarVivo(c, '🎥 A câmera ao vivo foi encerrada');
     cabines.delete(c.id);
+    if (transmissoes.size) conferirPlateias();
   };
   const devolverProposta = async (pr: Proposta, motivo: string) => {
     propostas.delete(pr.id);
@@ -3595,6 +3680,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       vontades: p?.vontades ?? [], opcoesVontades: p?.podeFalar ? vontadesPara(p.genero) : [],
       podePausar: p?.cat === 'mulher', pausaAte: pausaAtiva(userId) },
     sala_anonima: sala.anonima,
+    exibicao: exibicaoPara(sala, userId),
+    podeExibir: podeExibir(sala, p),
   });
 
   const ultimoAvisoCasalCedo = new Map<string, number>();
@@ -3602,6 +3689,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const sala = salaDe(req);
     if (!sala) { res.status(404).json({ error: 'not_found' }); return; }
     const userId = userDe(req);
+    // O estado da sala diz se dá para se exibir ao vivo: precisa da configuração já lida.
+    await lerVivo().catch(() => {});
     // Mede as recusas (cota de homens, Suruba, sala trancada...) em casa_uso:
     // em 12/12 39% abriram o mapa e não entraram, e só dava para estimar o
     // motivo pelo log do nginx. Só registra; nunca atrasa nem muda a resposta.
@@ -5732,23 +5821,29 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const m = c?.membros.get(userId);
     if (!c || !m) { res.status(403).json({ error: 'so_quem_esta_dentro' }); return; }
     const abrir = !!(req.body as any)?.abrir;
-    if (abrir && c.vivo?.fase === 'ligado') { res.status(409).json({ error: 'ao_vivo', message: 'Encerrem a câmera ao vivo antes de abrir a porta.' }); return; }
+    // aoVivo: a tela da pessoa disse que quem espia veria a câmera. Um "sim" dado antes da câmera não vale.
+    if (abrir && c.vivo?.fase === 'ligado' && (!plateiaLiberada(c.membros.keys()) || (req.body as any)?.aoVivo !== true)) { res.status(409).json({ error: 'ao_vivo', message: 'Encerrem a câmera ao vivo antes de abrir a porta.' }); return; }
     const estava = c.aberta;
     if (abrir) c.porta.add(userId); else c.porta.delete(userId);
     c.aberta = [...c.membros.keys()].every((id) => c.porta.has(id));
+    // Abrir a porta com a câmera ligada = os dois deixam quem espia ver o vídeo.
+    if (c.vivo && (c.vivo.fase === 'ligado' || !c.aberta)) c.vivo.plateia = c.aberta;
     if (!c.aberta && estava) {
+      // Com a câmera ligada, mostrar de novo pede um novo "sim" dos dois.
+      if (c.vivo) c.porta.clear();
       for (const id of c.espectadores.keys()) emitirPara(id, 'casa.cabine.fechou', { cabineId: c.id, porta: true });
       c.espectadores.clear();
       c.entradas.forEach((e, id) => { if (e.tipo === 'pedido') c.entradas.delete(id); });
       msgCabine(c, { tipo: 'sistema', texto: `🔒 ${m.nome} fechou a porta` });
     } else if (c.aberta && !estava) {
+      if (c.vivo?.fase === 'ligado') msgCabine(c, { tipo: 'sistema', texto: '🎥👀 Quem espiar agora vê a câmera de vocês. Fechar a porta corta na hora' });
       msgCabine(c, { tipo: 'lola', texto: '👀 Porta aberta! Agora quem está na sala pode espiar… e pedir para entrar 😈' });
       const sala = salas.get(c.salaId);
       if (sala) lolaExtra(sala, `🚪👀 A cabine de ${[...c.membros.values()].map((x) => x.nome).join(', ')} está com a porta aberta… quem quiser, vai espiar 😈`);
     } else if (abrir) {
       msgCabine(c, { tipo: 'sistema', texto: `${m.nome} quer abrir a porta 👀 (${c.porta.size}/${c.membros.size})` });
       for (const id of c.membros.keys()) {
-        if (!c.porta.has(id)) emitirPara(id, 'casa.cabine.decidir', { cabineId: c.id, tipo: 'porta', nome: m.nome });
+        if (!c.porta.has(id)) emitirPara(id, 'casa.cabine.decidir', { cabineId: c.id, tipo: 'porta', nome: m.nome, aoVivo: c.vivo?.fase === 'ligado' });
       }
     } else if (!abrir && !estava) {
       msgCabine(c, { tipo: 'sistema', texto: `🔒 ${m.nome} prefere manter a porta fechada` });
@@ -5774,8 +5869,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if ((c.vivoEspera.get(userId) ?? 0) > Date.now()) { res.status(429).json({ error: 'espera', message: `${outro.nome} preferiu não ligar a câmera agora. Tente daqui a alguns minutos.` }); return; }
       if (await bloqueados(userId, outro.id)) { res.status(409).json({ error: 'indisponivel', message: 'Não foi possível agora.' }); return; }
       if (!c.membros.has(outro.id) || c.vivo) { res.status(409).json({ error: 'indisponivel', message: 'Não foi possível agora.' }); return; }
-      // Ninguém espia o ao vivo: a porta fecha sozinha.
-      if (c.aberta) {
+      // Só com o sim dos dois alguém espia o ao vivo; senão a porta fecha sozinha.
+      const plateia = (req.body as any)?.plateia === true && c.aberta && plateiaLiberada(c.membros.keys());
+      if (plateia) { /* a porta continua aberta: quem é chamado sabe e decide */ }
+      else if (c.aberta) {
         c.porta.delete(userId);
         c.aberta = false;
         for (const id of c.espectadores.keys()) emitirPara(id, 'casa.cabine.fechou', { cabineId: c.id, porta: true });
@@ -5783,8 +5880,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         c.entradas.forEach((e, id) => { if (e.tipo === 'pedido') c.entradas.delete(id); });
         msgCabine(c, { tipo: 'sistema', texto: '🔒 A porta fechou: câmera ao vivo é só para vocês dois' });
       } else c.porta.delete(userId);
-      c.vivo = { id: randomUUID(), fase: 'convite', de: userId, para: outro.id, ate: Date.now() + VIVO_CONVITE_MS, desde: null };
-      msgCabine(c, { tipo: 'sistema', texto: `🎥 ${m.nome} quer ligar a câmera ao vivo` });
+      c.vivo = { id: randomUUID(), fase: 'convite', de: userId, para: outro.id, ate: Date.now() + VIVO_CONVITE_MS, desde: null, plateia };
+      msgCabine(c, { tipo: 'sistema', texto: `🎥 ${m.nome} quer ligar a câmera ao vivo${plateia ? ', com quem espia assistindo 👀' : ''}` });
       avisarSeFora(outro.id, `🎥 ${m.nome} quer ligar a câmera ao vivo`, 'Toque para voltar à cabine e responder.');
       avisarCabine(c);
       res.json({ ok: true, cabine: cabinePublica(c, userId) });
@@ -5796,6 +5893,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (acao === 'aceitar') {
       if (v.para !== userId || v.fase !== 'convite') { res.status(409).json({ error: 'nao_pode' }); return; }
       if (!vivoLiberado(c)) { c.vivo = null; avisarCabine(c); res.status(409).json({ error: 'indisponivel', message: 'A câmera ao vivo está indisponível agora.' }); return; }
+      if (!v.plateia) c.porta.clear();
       v.fase = 'ligado';
       v.desde = Date.now();
       // Todo ao vivo já entra na conta com 1 minuto, mesmo que caia logo.
@@ -5858,6 +5956,141 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!sinal) { res.status(400).json({ error: 'sinal' }); return; }
     emitirPara(v.de === userId ? v.para : v.de, 'casa.cabine.vivo.sinal', { cabineId: c.id, vivoId: v.id, sinal });
     res.json({ ok: true });
+  });
+
+  // ─── Ao vivo com plateia: publicar, assistir, sinal de vida, sair, denunciar ──
+  app.post('/api/casa/plateia/publicar', deps.requireAuth, async (req, res) => {
+    const userId = userDe(req);
+    const corpo = (req.body ?? {}) as any;
+    const faixas = limparFaixas(corpo.faixas);
+    if (!faixas || !sdpValido(corpo.sdp)) { res.status(400).json({ error: 'dados' }); return; }
+    await lerVivo().catch(() => {});
+    const c = corpo.cabineId ? cabines.get(String(corpo.cabineId)) ?? null : null;
+    const sala = c ? salas.get(c.salaId) : salas.get(String(corpo.sala || '') as SalaId);
+    const p = sala?.presentes.get(userId) ?? null;
+    if (!sala || (corpo.cabineId && !c)) { res.status(404).json({ error: 'fora' }); return; }
+    if (c) {
+      const v = c.vivo;
+      if (!c.membros.has(userId) || v?.fase !== 'ligado' || !v.plateia || !c.aberta || (v.soAssiste && v.para === userId)) { res.status(403).json({ error: 'nao_pode' }); return; }
+      if (!plateiaLiberada(c.membros.keys()) || (semExibirAte.get(userId) ?? 0) - Date.now() > 10 * 60_000) { res.status(409).json({ error: 'indisponivel', message: 'O ao vivo está indisponível agora.' }); return; }
+    } else {
+      if (!p?.podeFalar) { res.status(403).json({ error: 'premium_required', message: 'Assine para se exibir ao vivo.' }); return; }
+      if (!podeExibir(sala, p)) { res.status(409).json({ error: 'indisponivel', message: 'O ao vivo está indisponível agora.' }); return; }
+      const espera = (semExibirAte.get(userId) ?? 0) - Date.now();
+      if (espera > 0) { res.status(429).json({ error: 'espera', message: espera > 10 * 60_000 ? 'Você não pode se exibir ao vivo nesta noite.' : 'Dê a vez para os outros um pouquinho e tente de novo 😉' }); return; }
+      const atual = exibicaoDa(sala);
+      if ((atual && atual.donoId !== userId) || (abrindoExibicao.get(sala.id) ?? userId) !== userId) { res.status(409).json({ error: 'ocupado', message: 'Já tem alguém ao vivo nesta sala. Sua vez já vem 😈' }); return; }
+      if (atual) encerrarTransmissao(atual);
+      semExibirAte.delete(userId);
+      abrindoExibicao.set(sala.id, userId);
+    }
+    try {
+      for (const t of [...transmissoes.values()]) if (t.donoId === userId) encerrarTransmissao(t);
+      const bloqueadosDele = await lerBloqueadosDe(userId);
+      const r = await retransmissor.publicar(corpo.sdp, faixas);
+      if (!r) { res.status(503).json({ error: 'indisponivel', message: 'Não consegui abrir o ao vivo agora. Tente de novo.' }); return; }
+      const t: Transmissao = { id: randomUUID(), salaId: sala.id, cabineId: c?.id ?? null, donoId: userId, sessao: r.sessao, faixas, pronta: false,
+        desde: Date.now(), ultimoPulso: Date.now(), plateia: new Map(), bloqueados: bloqueadosDele, denuncias: new Set(), tentativas: new Map() };
+      transmissoes.set(t.id, t);
+      if (!c) semExibirAte.delete(userId);
+      // Saiu da sala, fechou a porta ou parou enquanto a Cloudflare respondia: corta aqui mesmo.
+      conferirPlateias();
+      if (!transmissoes.has(t.id)) { res.status(410).json({ error: 'acabou' }); return; }
+      res.json({ id: t.id, sdp: r.sdp });
+    } finally { if (!c && abrindoExibicao.get(sala.id) === userId) abrindoExibicao.delete(sala.id); }
+  });
+
+  app.post('/api/casa/plateia/:id/:acao', deps.requireAuth, async (req, res) => {
+    const userId = userDe(req);
+    const acao = String(req.params.acao);
+    const corpo = (req.body ?? {}) as any;
+    conferirPlateias();
+    const t = transmissoes.get(String(req.params.id));
+    if (!t) { res.status(410).json({ error: 'acabou' }); return; }
+    const sala = salas.get(t.salaId as SalaId)!;
+    const c = t.cabineId ? cabines.get(t.cabineId) ?? null : null;
+    const meu = t.donoId === userId;
+
+    if (meu) {
+      if (acao === 'pulso') { t.ultimoPulso = Date.now(); res.json({ ok: true, assistindo: t.plateia.size }); return; }
+      if (acao === 'pronta') {
+        if (!t.pronta) {
+          t.pronta = true; t.ultimoPulso = Date.now();
+          if (c) avisarCabine(c);
+          else {
+            const p = sala.presentes.get(userId)!;
+            registrarEvento(sala.id, 'exibir', userId);
+            publicarMsg(sala, { tipo: 'sistema', texto: `🎥🔥 ${p.nome} está se exibindo ao vivo na sala!` });
+            avisarExibicao(sala);
+          }
+        }
+        res.json({ ok: true }); return;
+      }
+      if (acao === 'encerrar') { encerrarTransmissao(t); if (c) avisarCabine(c); res.json({ ok: true }); return; }
+      res.status(400).json({ error: 'acao' }); return;
+    }
+
+    // Daqui em diante, quem assiste. Bloqueado não fica nem sabendo que existe.
+    if (t.bloqueados.has(userId)) { res.status(410).json({ error: 'acabou' }); return; }
+    if (acao === 'assistir') {
+      if (!t.pronta) { res.status(409).json({ error: 'ainda_nao' }); return; }
+      if (!c && sala.espiando.has(userId)) { res.status(403).json({ error: 'premium_required', message: 'Assine para assistir ao vivo.' }); return; }
+      if (c ? !c.espectadores.has(userId) : !sala.presentes.get(userId)?.podeFalar) { res.status(403).json({ error: 'nao_pode' }); return; }
+      if (!gastoLiberado()) { res.status(409).json({ error: 'indisponivel', message: 'O ao vivo está indisponível agora.' }); return; }
+      const vezes = (t.tentativas.get(userId) ?? 0) + 1;
+      t.tentativas.set(userId, vezes);
+      if (vezes > 10) { res.status(429).json({ error: 'muitas', message: 'Muitas tentativas. Espere o próximo ao vivo.' }); return; }
+      tirarDaPlateia(t, userId);
+      if (t.plateia.size >= (c ? MAX_ASSISTINDO_CABINE : MAX_ASSISTINDO_SALA)) { res.status(409).json({ error: 'cheio', message: 'Já tem gente demais assistindo. Tente daqui a pouco 👀' }); return; }
+      // Guarda o lugar antes de esperar a Cloudflare.
+      const q = { sessao: null as string | null, mids: [] as string[], ultimoPulso: Date.now(), contadoEm: Date.now() };
+      t.plateia.set(userId, q);
+      const r = await retransmissor.assistir(t);
+      if (r && t.plateia.get(userId) === q && transmissoes.has(t.id)) {
+        // Cada entrada já conta 15 s, mesmo que caia logo.
+        q.sessao = r.sessao; q.mids = r.mids; q.contadoEm = Date.now() - 15_000; q.ultimoPulso = Date.now();
+        res.json({ sdp: r.sdp });
+        if (c) avisarCabine(c); else avisarExibicao(sala);
+        return;
+      }
+      if (r) void retransmissor.cortar(r.sessao, r.mids);
+      if (t.plateia.get(userId) === q) t.plateia.delete(userId);
+      res.status(r ? 410 : 503).json({ error: r ? 'acabou' : 'indisponivel', message: 'Não consegui abrir o vídeo agora. Tente de novo.' });
+      return;
+    }
+    const q = t.plateia.get(userId);
+    if (acao === 'resposta') {
+      if (!q?.sessao || !sdpValido(corpo.sdp)) { res.status(409).json({ error: 'fora' }); return; }
+      if (!(await retransmissor.responder(q.sessao, corpo.sdp))) { tirarDaPlateia(t, userId); res.status(503).json({ error: 'indisponivel' }); return; }
+      res.json({ ok: true }); return;
+    }
+    if (acao === 'pulso') {
+      if (!q) { res.status(410).json({ error: 'acabou' }); return; }
+      q.ultimoPulso = Date.now();
+      res.json({ ok: true, assistindo: t.plateia.size }); return;
+    }
+    if (acao === 'sair') { tirarDaPlateia(t, userId); if (!c) avisarExibicao(sala); res.json({ ok: true }); return; }
+    if (acao === 'denunciar') {
+      if (!q && !sala.presentes.has(userId)) { res.status(403).json({ error: 'nao_pode' }); return; }
+      const motivo = String(corpo.motivo || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'sem motivo escrito';
+      if (!t.denuncias.has(userId)) {
+        t.denuncias.add(userId);
+        contadoresDaNoite.denuncias++;
+        registrarEvento(sala.id, 'denuncia', userId, t.donoId);
+        // Suspeita de menor encerra na primeira; o resto, na segunda pessoa que denunciar.
+        const encerrar = /menor de idade/i.test(motivo) || t.denuncias.size >= 2;
+        const [quem, alvo] = await Promise.all([userId, t.donoId].map((id) => db.queryOne('SELECT name, email FROM users WHERE id = ?', [id]))) as any[];
+        void deps.alertar(`🚩 A Casa — denúncia no AO VIVO (${c ? 'cabine' : sala.nome})\nDenunciado: ${alvo?.name ?? '?'} (${alvo?.email ?? '?'})\nPor: ${quem?.name ?? '?'} (${quem?.email ?? '?'})\nMotivo: ${motivo}\n${encerrar ? 'O ao vivo foi encerrado e a pessoa não se exibe mais nesta noite.' : 'O ao vivo continua: encerra se mais alguém denunciar.'}\nO vídeo não é gravado: não há imagem para conferir.`).catch(() => {});
+        if (encerrar) {
+          semExibirAte.set(t.donoId, Date.now() + 12 * 3600_000);
+          if (c) { encerrarVivo(c, '🎥 A câmera ao vivo foi encerrada'); avisarCabine(c); }
+          encerrarTransmissao(t, '🎥 O ao vivo da sala foi encerrado.');
+        }
+      }
+      tirarDaPlateia(t, userId);
+      res.json({ ok: true }); return;
+    }
+    res.status(400).json({ error: 'acao' });
   });
 
   const tentarEntrar = (c: Cabine, idReal: string) => {

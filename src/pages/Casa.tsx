@@ -23,6 +23,8 @@ import { ToastAction } from '@/components/ui/toast';
 import RadioDaCasa from '@/components/RadioDaCasa';
 import RankingDaCasa from '@/components/RankingDaCasa';
 import DestaqueDaCasa from '@/components/DestaqueDaCasa';
+import ExibicaoDaSala, { type Exibicao } from '@/components/ExibicaoDaSala';
+import { temCameraAoVivo } from '@/components/AoVivoDaCabine';
 import CabineDaCasa from '@/components/CabineDaCasa';
 import { avisoDeMencao, contaComoNovaNaCabine, enviarComNovaTentativa } from '@/utils/salaDaCasa';
 import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDaCasa';
@@ -90,6 +92,8 @@ type Estado = {
   mensagens: Msg[]; presentes: Pessoa[]; espiando: number; jogo: Jogo | null;
   eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null; vontades?: string[]; opcoesVontades?: { id: string; emoji: string; rotulo: string }[] };
   sala_anonima?: boolean;
+  /** Quem está se exibindo ao vivo na sala, e se eu posso me exibir. */
+  exibicao?: Exibicao | null; podeExibir?: boolean;
   midiasVistas: string[];
 };
 type Convite = { id: string; de: { id: string; nome: string; avatar: string | null; cat: Categoria }; sala: string };
@@ -446,7 +450,10 @@ export default function Casa() {
   // Tour de 3 telas na primeira visita.
   const [tourPasso, setTourPasso] = useState<number | null>(null);
   // Decisão pedida dentro da cabine: abrir a porta, convidar alguém ou aceitar quem pediu para entrar.
-  type DecisaoCabine = { cabineId: string; tipo: 'porta' | 'convite' | 'pedido'; nome: string; alvoNome?: string; alvoPublico?: string };
+  type DecisaoCabine = { cabineId: string; tipo: 'porta' | 'convite' | 'pedido'; nome: string; alvoNome?: string; alvoPublico?: string; /** A porta abre com a câmera dos dois ligada. */ aoVivo?: boolean };
+  const [querExibir, setQuerExibir] = useState(false);
+  const [videoNaSala, setVideoNaSala] = useState(false);
+  const fecharPedidoDeExibir = useCallback(() => setQuerExibir(false), []);
   const [decisao, setDecisao] = useState<DecisaoCabine | null>(null);
   const registrarAviso = (n: Omit<NotifCasa, 'id' | 'em'>) => {
     setNotifs((l) => [{ ...n, id: `${Date.now()}-${Math.random()}`, em: Date.now() }, ...l].slice(0, 40));
@@ -843,6 +850,7 @@ export default function Casa() {
     };
     // O pedido de entrada agora chega como decisão (casa.cabine.decidir), com som e janela própria.
     const aoPedidoCabine = (_d: { cabineId: string; nome: string }) => {};
+    const aoExibicao = (d: { sala: string; exibicao: Exibicao | null }) => setEstado((e) => (e && e.sala.id === d.sala ? { ...e, exibicao: d.exibicao } : e));
     const aoDecidir = (d: DecisaoCabine) => {
       // Pedido de entrada: só vibra de leve e aparece a foto junto da porta da cabine,
       // sem janela no meio da conversa de quem está dentro.
@@ -853,7 +861,7 @@ export default function Casa() {
       }
       tocarAviso(true, 'bater');
       setDecisao(d);
-      const texto = d.tipo === 'porta' ? `${d.nome} quer abrir a porta da cabine` : d.tipo === 'convite' ? `${d.nome} quer convidar ${d.alvoNome} pra cabine` : `${d.nome} quer entrar na sua cabine`;
+      const texto = d.tipo === 'porta' ? (d.aoVivo ? `${d.nome} quer deixar quem espia ver a câmera de vocês` : `${d.nome} quer abrir a porta da cabine`) : d.tipo === 'convite' ? `${d.nome} quer convidar ${d.alvoNome} pra cabine` : `${d.nome} quer entrar na sua cabine`;
       registrarAviso({ emoji: d.tipo === 'porta' ? '🚪' : '🙋', texto, acao: () => setDecisao(d), rotuloAcao: 'Decidir' });
     };
     const aoRecusadoCabine = () => { void tocarSomDaCasa('nao'); toast({ title: 'Não deu dessa vez 😉' }); };
@@ -873,12 +881,12 @@ export default function Casa() {
     on('casa.faixa', aoFaixa);
     const aoDigitando = (d: { sala: string; id: string; nome: string }) => { if (estadoRef.current?.sala.id === d.sala) digitandoRef.current.chegou(d.id, d.nome); };
     on('casa.digitando', aoDigitando);
-    on('casa.cabine.decidir', aoDecidir); on('casa.mensagem', aoMsg); on('casa.reacao', aoReacao); on('casa.presentes', aoPresentes); on('casa.jogo', aoJogo); on('casa.fechou', aoFechar);
+    on('casa.exibicao', aoExibicao); on('casa.cabine.decidir', aoDecidir); on('casa.mensagem', aoMsg); on('casa.reacao', aoReacao); on('casa.presentes', aoPresentes); on('casa.jogo', aoJogo); on('casa.fechou', aoFechar);
     on('casa.convite', aoConvite); on('casa.convite.resposta', aoResposta); on('casa.cabine', aoCabine); on('casa.aviso', aoAvisoLola); on('casa.mensagem.removida', aoRemovida); on('casa.expulso', aoExpulso); on('casa.cabine.convite', aoConviteCabine); on('casa.cabine.pedido', aoPedidoCabine); on('casa.cabine.recusado', aoRecusadoCabine); on('casa.batida', aoBatida); on('casa.vaga', aoVaga); on('casa.cabine.esquentar', aoEsquentarCabine); on('casa.convite.sala', aoConviteSala); on('casa.chamada.sala', aoChamadaSala); on('casa.revelacao', aoRevelacao); on('casa.olhar', aoOlhar); on('casa.olhares', aoCruzados); on('casa.drink', aoDrink); on('casa.brinde', aoBrinde); on('casa.proposta', aoProposta); on('casa.proposta.aceita', aoPropostaAceita); on('casa.proposta.fim', aoPropostaFim);
     return () => {
       off('casa.faixa', aoFaixa);
       off('casa.digitando', aoDigitando);
-      off('casa.cabine.decidir', aoDecidir); off('casa.mensagem', aoMsg); off('casa.reacao', aoReacao); off('casa.presentes', aoPresentes); off('casa.jogo', aoJogo); off('casa.fechou', aoFechar);
+      off('casa.exibicao', aoExibicao); off('casa.cabine.decidir', aoDecidir); off('casa.mensagem', aoMsg); off('casa.reacao', aoReacao); off('casa.presentes', aoPresentes); off('casa.jogo', aoJogo); off('casa.fechou', aoFechar);
       off('casa.convite', aoConvite); off('casa.convite.resposta', aoResposta); off('casa.cabine', aoCabine); off('casa.aviso', aoAvisoLola); off('casa.mensagem.removida', aoRemovida); off('casa.expulso', aoExpulso); off('casa.cabine.convite', aoConviteCabine); off('casa.cabine.pedido', aoPedidoCabine); off('casa.cabine.recusado', aoRecusadoCabine); off('casa.batida', aoBatida); off('casa.vaga', aoVaga); off('casa.cabine.esquentar', aoEsquentarCabine); off('casa.convite.sala', aoConviteSala); off('casa.chamada.sala', aoChamadaSala); off('casa.revelacao', aoRevelacao); off('casa.olhar', aoOlhar); off('casa.olhares', aoCruzados); off('casa.drink', aoDrink); off('casa.brinde', aoBrinde); off('casa.proposta', aoProposta); off('casa.proposta.aceita', aoPropostaAceita); off('casa.proposta.fim', aoPropostaFim);
     };
   }, [on, off, toast, navigate, carregar, entrar]);
@@ -1577,6 +1585,10 @@ export default function Casa() {
             )}
           </button>
         )}
+        {estado.podeExibir && !estado.exibicao && temCameraAoVivo() && (
+          <button type="button" onClick={() => setQuerExibir(true)} aria-label="Me exibir ao vivo" title="Me exibir ao vivo para a sala"
+            className="shrink-0 whitespace-nowrap rounded-full bg-gradient-to-r from-red-600 to-fuchsia-600 px-2.5 py-1.5 text-xs font-bold active:scale-95">🎥 Me exibir</button>
+        )}
         <TokenBadge semLink />
         <button type="button" onClick={() => setFeedbackAberto(true)} className="rounded-full border border-white/20 px-2 py-1.5 text-xs" aria-label="Sugestões para a equipe" title="Sugestões para a equipe (ninguém da sala vê)">💡</button>
         <button
@@ -1630,10 +1642,10 @@ export default function Casa() {
 
 
       <BarraDasSalas salas={info?.salas ?? []} atual={estado.sala.id} entrando={entrando} onEntrar={(id) => void entrar(id)} />
-      <ResumoDasCabines total={contagemCabines.total} abertas={contagemCabines.abertas} onAbrir={() => { setCabinesDaCasaAberto(true); void carregar(); }} />
+      {!videoNaSala && <ResumoDasCabines total={contagemCabines.total} abertas={contagemCabines.abertas} onAbrir={() => { setCabinesDaCasaAberto(true); void carregar(); }} />}
 
       {/* Quem está na sala: toque para ver o perfil ou chamar pra cabine. */}
-      <div className="flex gap-3 overflow-x-auto border-b border-white/10 px-3 py-2.5 [scrollbar-width:none]">
+      <div className={cn('flex shrink-0 gap-3 overflow-x-auto border-b border-white/10 px-3 py-2.5 [scrollbar-width:none]', videoNaSala && 'hidden')}>
         {estado.presentes.length === 0 && <p className="py-2 text-xs text-white/60">Ninguém falando ainda. Seja o primeiro 😉</p>}
         {[...estado.presentes].sort((a, b) => Number(!!a.ausente) - Number(!!b.ausente) || Number(!!b.combina) - Number(!!a.combina)).map((p) => (
           <button key={p.id} type="button" onClick={() => setPessoaAberta(p)} className={cn('flex w-14 shrink-0 flex-col items-center gap-1', p.ausente && 'opacity-45 grayscale')} title={p.ausente ? `${p.nome} saiu um pouquinho e volta já` : undefined}>
@@ -1676,7 +1688,7 @@ export default function Casa() {
       )}
 
       {/* As minhas ficam no ícone 🚪 do topo; aqui só as de porta aberta para espiar. */}
-      {cabinesAbertas.some((c) => c.aberta !== false && !c.souMembro) && (
+      {!videoNaSala && cabinesAbertas.some((c) => c.aberta !== false && !c.souMembro) && (
         <div className="relative flex gap-2 overflow-x-auto border-b border-white/10 px-3 py-2 [scrollbar-width:none]">
           {cabinesAbertas.filter((c) => c.aberta !== false && !c.souMembro).map((c) => (
             <button
@@ -1692,6 +1704,9 @@ export default function Casa() {
           ))}
         </div>
       )}
+
+      <ExibicaoDaSala sala={estado.sala.id} exibicao={estado.exibicao ?? null} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
+        soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} />
 
       {/* Desafio do momento: fica fixo no topo enquanto a conversa corre embaixo. */}
       {estado.jogo && !jogosDispensados.includes(estado.jogo.id)
@@ -2166,12 +2181,12 @@ export default function Casa() {
         <DialogContent className="z-[9996] max-w-xs text-center">
           <DialogHeader>
             <DialogTitle>
-              {decisao?.tipo === 'porta' ? '🚪 Abrir a porta da cabine?' : decisao?.tipo === 'convite' ? '🙋 Chamar mais alguém?' : '🙋 Alguém quer entrar'}
+              {decisao?.tipo === 'porta' ? (decisao.aoVivo ? '👀 Deixar espiarem o ao vivo?' : '🚪 Abrir a porta da cabine?') : decisao?.tipo === 'convite' ? '🙋 Chamar mais alguém?' : '🙋 Alguém quer entrar'}
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             {decisao?.tipo === 'porta'
-              ? `${decisao.nome} quer abrir a porta: quem está na sala vai poder espiar e pedir para entrar. A porta só abre se todos concordarem.`
+              ? decisao.aoVivo ? `${decisao.nome} quer deixar quem está na sala ver a câmera de vocês. Só vale se os dois toparem, e fechar a porta corta na hora.` : `${decisao.nome} quer abrir a porta: quem está na sala vai poder espiar e pedir para entrar. A porta só abre se todos concordarem.`
               : decisao?.tipo === 'convite'
                 ? `${decisao.nome} quer convidar ${decisao.alvoNome} para a cabine. A pessoa só entra se todos aqui dentro concordarem.`
                 : `${decisao?.nome} pediu para entrar na cabine. Só entra se todos aqui dentro concordarem.`}
@@ -2188,7 +2203,7 @@ export default function Casa() {
               const d = decisao;
               setDecisao(null);
               if (!d) return;
-              if (d.tipo === 'porta') void apiClient.post(`/casa/cabine/${d.cabineId}/porta`, { abrir: true }).catch(() => {});
+              if (d.tipo === 'porta') void apiClient.post(`/casa/cabine/${d.cabineId}/porta`, { abrir: true, aoVivo: !!d.aoVivo }).catch(() => {});
               else if (d.alvoPublico) void apiClient.post(`/casa/cabine/${d.cabineId}/entrada/${encodeURIComponent(d.alvoPublico)}`, { aprovar: true }).catch(() => {});
             }}>Concordo 😈</Button>
           </div>
