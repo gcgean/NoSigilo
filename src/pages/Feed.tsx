@@ -9,7 +9,7 @@ import StoriesNaoVistos from '@/components/StoriesNaoVistos';
 import { textoDistancia } from '@/utils/distancia';
 import { fixarNaMemoria } from '@/utils/mediaCompression';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { Image, Video, Send, Heart, MessageCircle, MoreHorizontal, X, Lock, Crown, Trash2, Star, Clapperboard, Clapperboard as ReelsIcon, ChevronLeft, ChevronRight, Radio, TimerReset, Bell, BellOff, MapPin, ArrowRight, Users, Eye, Flag, Home, Check, Tag, Ban, MessageCircleOff } from 'lucide-react';
+import { Image, Video, Send, Heart, MessageCircle, MoreHorizontal, X, Lock, Crown, Trash2, Star, Clapperboard, Clapperboard as ReelsIcon, ChevronLeft, ChevronRight, Radio, TimerReset, Bell, BellOff, MapPin, ArrowRight, Users, Eye, Flag, Home, Check, Tag, Ban, MessageCircleOff, ArrowDown, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -29,6 +29,7 @@ import NearbyActivityStrip from '@/components/NearbyActivityStrip';
 import { useToast } from '@/hooks/use-toast';
 import { BannerSlot } from '@/contexts/FeedBannerQueueContext';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { usePuxarParaAtualizar } from '@/hooks/usePuxarParaAtualizar';
 import { ToastAction } from '@/components/ui/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasPremiumAccess } from '@/utils/premium';
@@ -1975,6 +1976,13 @@ export default function Feed() {
     }
   };
 
+  // Puxar para baixo no topo recarrega, como num aplicativo. Os posts já vistos
+  // vão em seenIds, então volta primeiro o que a pessoa ainda não viu.
+  const puxar = usePuxarParaAtualizar(() => {
+    setHasNewPosts(false);
+    return feedFilter === 'experiences' ? reloadExperiences() : reload();
+  }, isMobile);
+
   const deleteComment = async (postId: string, commentId: string) => {
     try {
       await interactionsService.deleteComment(commentId);
@@ -1990,6 +1998,21 @@ export default function Feed() {
 
   return (
     <div className="-mx-3 min-w-0 overflow-x-hidden bg-background px-3 pb-24 sm:mx-0 sm:px-0 md:pb-0">
+      {puxar.distancia > 0 || puxar.atualizando ? (
+        <div
+          className="flex items-end justify-center overflow-hidden text-muted-foreground"
+          style={{ height: puxar.atualizando ? 48 : puxar.distancia }}
+          aria-live="polite"
+        >
+          <span className="mb-2 flex items-center gap-2 text-xs">
+            {puxar.atualizando ? (
+              <><Loader2 className="h-4 w-4 animate-spin" /> Atualizando…</>
+            ) : (
+              <><ArrowDown className={cn('h-4 w-4 transition-transform', puxar.pronto && 'rotate-180')} /> {puxar.pronto ? 'Solte para atualizar' : 'Puxe para atualizar'}</>
+            )}
+          </span>
+        </div>
+      ) : null}
       {hasNewPosts ? (
         <div className="mb-4">
           <Card className="p-3 glass flex items-center justify-between">
