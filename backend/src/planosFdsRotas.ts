@@ -257,8 +257,8 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
       const cidade = lerPlano(linha).cidade ?? lerPlano(outro).cidade;
       const json = JSON.stringify({ ...achou.emComum, datas, cidade });
       const id = randomUUID(); const content = textoDoCombinou(achou.emComum, cidade);
-      await run(db, 'INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at, encontro, encontro_json) VALUES (?, ?, ?, ?, 1, ?, ?, ?)',
-        [id, conversationId, autor, content, t, 'combinou', json]);
+      await run(db, 'INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at, encontro, encontro_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, conversationId, autor, content, 1, t, 'combinou', json]);
       await db.persist();
       const io = req.app.get('io') as SocketIOServer | undefined;
       io?.to(conversationId).emit('message.created', { id, conversationId, senderId: autor, content, mediaId: null, mediaUrl: null, mediaMimeType: null, clientId: null, isViewOnce: false, isDelivered: true, createdAt: t, encontro: combinouParaTela('combinou', json) });
@@ -384,7 +384,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
       const mid = randomUUID();
       const tipo = novo ? 'convite' : null;
       const resposta = !novo && atual ? String(atual.message_id) : null;
-      await run(db, 'INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at, reply_to_message_id, encontro) VALUES (?, ?, ?, ?, 1, ?, ?, ?)', [mid, conversationId, id, content, t, resposta, tipo]);
+      await run(db, 'INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at, reply_to_message_id, encontro) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [mid, conversationId, id, content, 1, t, resposta, tipo]);
       if (novo) {
         await run(db, "INSERT INTO encontros (id, conversation_id, message_id, criado_por, outro_id, dia, hora, lugar, inicio_em, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposto', ?)",
           [novo.encontroId, conversationId, mid, id, c.outro, novo.dia, novo.hora, novo.lugar, new Date(novo.inicio).toISOString(), t]);

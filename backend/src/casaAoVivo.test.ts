@@ -61,6 +61,8 @@ describe('A Casa: câmera ao vivo na cabine', () => {
   };
   beforeAll(async () => {
     app.set('io', { to: (sala: string) => ({ emit: (evento: string, dados: unknown) => { enviados.push({ para: sala.replace('user:', ''), evento, dados }); } }), emit: () => {} });
+    // Sexta e sábado, 19h às 21h de Brasília, é a noite de Portugal: desligada aqui, como em produção.
+    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_portugal_ativo', '0', ?)", [new Date().toISOString()]);
     await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_aberta_ate', ?, ?)", [new Date(Date.now() + 300 * 3_600_000).toISOString(), new Date().toISOString()]);
     await casa().tick();
   }, 60_000);
@@ -238,8 +240,6 @@ describe('A Casa: câmera ao vivo na cabine', () => {
   it('trava de gasto: chegou no limite, desliga quem está ao vivo, avisa uma vez e não deixa chamar', async () => {
     const depois = (ms: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(Date.now() + ms)); };
     const guardado = async () => JSON.parse(((await queryAll(db, "SELECT value FROM system_settings WHERE key = 'casa_ao_vivo_uso'", [])) as any[])[0]?.value ?? 'null');
-    // Sem a noite própria de Portugal (como em produção): num sábado de manhã, 9 h depois cairia nela.
-    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_portugal_ativo', '0', ?)", [new Date().toISOString()]);
     await ligarAoVivo('todos');
     depois(tercaDeTarde() + 9 * 3600_000 - Date.now());
     const a = await criar('Gil', 'Homem');

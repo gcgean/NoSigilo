@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { combinar, encontroParaTela, fimDeSemana, instante, planosLiberados, type Plano } from './planosFds.js';
 
@@ -41,4 +43,14 @@ describe('planos do fim de semana', () => {
     const sem = encontroParaTela({ ...r, aconteceu_criador: null }, 'b', Date.parse('2026-12-27T15:00:00Z'), BR);
     expect(encontroParaTela(r, 'b', Date.parse('2026-12-27T15:00:00Z'), BR)).toEqual(sem);
   });
+});
+
+// 26/12/2026: no Postgres is_delivered é BOOLEAN e o número escrito direto no SQL é recusado
+// (o SQLite dos testes aceita). Tem que ir como parâmetro.
+it('mensagem nova: nada de 0 ou 1 escrito direto no VALUES', () => {
+  const pasta = path.join(process.cwd(), 'src');
+  const ruins = readdirSync(pasta).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).flatMap((f) =>
+    [...readFileSync(path.join(pasta, f), 'utf8').matchAll(/INSERT INTO messages \([^)]*\)\s*VALUES \(([^)]*)\)/g)]
+      .filter((m) => m[1].split(',').some((v) => /^\s*[01]\s*$/.test(v))).map((m) => `${f}: ${m[0]}`));
+  expect(ruins).toEqual([]);
 });

@@ -71,6 +71,8 @@ describe('A Casa: ao vivo com plateia', () => {
     app = createApp({ db, env: { FRONTEND_ORIGIN: 'http://localhost:3000', JWT_SECRET: 'test-secret', TRIAL_DAYS: 30, RESEND_API_KEY: '', RESEND_FROM_EMAIL: '', APP_NAME: 'NoSigilo Test', BILLING_TEST_EMAILS: '' } });
     app.set('io', { to: (s: string) => ({ emit: (evento: string, dados: any) => { enviados.push({ para: s.replace('user:', ''), evento, dados }); } }), emit: () => {} });
     for (const k of ['casa_ao_vivo', 'casa_plateia']) await run(db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)', [k, 'todos', new Date().toISOString()]);
+    // Sexta e sábado, 19h às 21h de Brasília, é a noite de Portugal: desligada aqui, como em produção.
+    await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_portugal_ativo', '0', ?)", [new Date().toISOString()]);
     await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_aberta_ate', ?, ?)", [new Date(Date.now() + 100 * 3_600_000).toISOString(), new Date().toISOString()]);
     await (app.get('casaAvisos') as any).tick();
   }, 90_000);
