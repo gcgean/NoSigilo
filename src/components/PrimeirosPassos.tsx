@@ -3,7 +3,8 @@ import { Camera, Check, Loader2, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CitySearch } from '@/components/CitySearch';
 import { useAuth } from '@/contexts/AuthContext';
-import { amostraVideosService, feedService, marcarPassoCadastro, profileService } from '@/services/api';
+import { amostraVideosService, feedService, marcarPassoCadastro, profileService, storiesService } from '@/services/api';
+import { toast } from '@/hooks/use-toast';
 import { useNavigate } from 'react-router-dom';
 import { concluirPrimeirosPassos, primeirosPassosAtivos } from '@/utils/primeiroAcesso';
 import { resolveServerUrl } from '@/utils/serverUrl';
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils';
  * Tela única depois do cadastro, em três abas: cidade, quem a pessoa curte e foto.
  * É o que o app precisa para mostrar gente certa. Cidade e "quem curte" são
  * obrigatórios; a foto pode ficar para depois. O resto é pedido em outro dia.
+ * Quem enviou a foto recebe um convite para usá-la como primeiro story, com um toque.
  */
 const PERFIS = [
   { value: 'Casal (Ele/Ela)', label: 'Casal Ele/Ela', emoji: '👫' },
@@ -37,6 +39,7 @@ export default function PrimeirosPassos() {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [foto, setFoto] = useState<string | null>(null);
+  const [idDaFoto, setIdDaFoto] = useState('');
   const seletor = useRef<HTMLInputElement>(null);
   const marcouAbertura = useRef(false);
   const navigate = useNavigate();
@@ -105,6 +108,7 @@ export default function PrimeirosPassos() {
       const url = enviada?.url ? String(enviada.url) : '';
       if (url) { updateUser({ avatar: url }); setFoto(url); }
       marcarPassoCadastro('pp_foto');
+      if (url) { setIdDaFoto(id); marcarPassoCadastro('pp_story_viu'); }
     } catch (e) {
       setErro((e as any)?.response?.data?.message || 'Não foi possível enviar a foto. Tente outra.');
     } finally {
@@ -113,10 +117,53 @@ export default function PrimeirosPassos() {
     }
   };
 
+  // Mesma foto do perfil: nada é enviado de novo. Se falhar, a pessoa segue pelo "Agora não".
+  const publicarStory = async () => {
+    setSalvando(true);
+    setErro('');
+    try {
+      await storiesService.create(idDaFoto);
+      marcarPassoCadastro('pp_story_postou');
+      toast({ title: 'Seu story está no ar', description: 'Ele fica por 24 horas. Para ver ou apagar, abra Stories.' });
+      concluir('pp_fim');
+    } catch (e) {
+      setErro((e as any)?.response?.data?.message || 'Não foi possível publicar o story. Tente de novo.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
   const alternar = (valor: string) => {
     setErro('');
     setCurte((l) => (l.includes(valor) ? l.filter((x) => x !== valor) : [...l, valor]));
   };
+
+  if (foto && idDaFoto) {
+    return (
+      <div className="fixed inset-0 z-[10000] flex flex-col overflow-y-auto bg-background" role="dialog" aria-modal="true" aria-label="Primeiro story"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+        <div className="mx-auto flex w-full max-w-md flex-1 flex-col p-5">
+          <h1 className="text-center text-xl font-bold">Sua foto de perfil está pronta</h1>
+          <p className="mt-1 text-center text-sm text-muted-foreground">Quer colocar essa foto nos Stories também?</p>
+          <div className="flex flex-1 items-center justify-center py-5">
+            <div className="relative aspect-[9/16] h-[min(48dvh,420px)] overflow-hidden rounded-2xl border border-border bg-black">
+              <img src={resolveServerUrl(foto)} alt="Prévia do seu story" className="h-full w-full object-contain" />
+              <div className="absolute inset-x-2 top-2 h-0.5 rounded-full bg-white/80" aria-hidden="true" />
+            </div>
+          </div>
+          {erro && <p role="alert" className="pb-3 text-center text-sm font-medium text-destructive">{erro}</p>}
+          <div className="sticky bottom-0 space-y-2 bg-background pb-2 pt-2">
+            <p className="text-center text-xs text-muted-foreground">Fica no ar por 24 horas. Dá para apagar quando quiser.</p>
+            <Button className="h-12 w-full text-base" disabled={salvando} onClick={() => void publicarStory()}>
+              {salvando ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Publicando…</> : 'Publicar nos Stories'}
+            </Button>
+            <Button variant="ghost" className="h-11 w-full text-muted-foreground" disabled={salvando}
+              onClick={() => { marcarPassoCadastro('pp_story_pulou'); concluir('pp_fim'); }}>Agora não</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[10000] flex flex-col overflow-y-auto bg-background" role="dialog" aria-modal="true" aria-label="Primeiros passos"

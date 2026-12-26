@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PrimeirosPassos from './PrimeirosPassos';
-import { feedService, marcarPassoCadastro, profileService } from '@/services/api';
+import { feedService, marcarPassoCadastro, profileService, storiesService } from '@/services/api';
 import { concluirPrimeirosPassos, marcarNovoCadastro, outrasJanelasEsperam, primeirosPassosAtivos } from '@/utils/primeiroAcesso';
 
 const auth = vi.hoisted(() => ({ user: null as any, updateUser: vi.fn() }));
@@ -12,6 +12,7 @@ const amostra = vi.hoisted(() => ({ ativo: false }));
 vi.mock('@/services/api', () => ({
   amostraVideosService: { estado: vi.fn(() => Promise.resolve({ ativo: amostra.ativo })) },
   marcarPassoCadastro: vi.fn(),
+  storiesService: { create: vi.fn().mockResolvedValue({ id: 's1' }) },
   feedService: { createPost: vi.fn().mockResolvedValue({}) },
   profileService: { updateProfile: vi.fn().mockResolvedValue({}), uploadMedia: vi.fn(), setMainPhoto: vi.fn().mockResolvedValue({}) },
 }));
@@ -78,10 +79,46 @@ describe('primeiros passos depois do cadastro', () => {
     await screen.findByText('Coloque sua foto de perfil');
     const entrada = container.querySelector('input[type=file]') as HTMLInputElement;
     fireEvent.change(entrada, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } });
-    await screen.findByRole('button', { name: 'Entrar no NoSigilo' });
+    await screen.findByRole('button', { name: 'Publicar nos Stories' });
     expect(profileService.setMainPhoto).toHaveBeenCalledWith('m1');
     expect(feedService.createPost).toHaveBeenCalled();
     expect(auth.updateUser).toHaveBeenCalledWith({ avatar: '/uploads/m1.jpg' });
+    // Nada vai para os Stories sem o toque da pessoa.
+    expect(storiesService.create).not.toHaveBeenCalled();
+  });
+
+  const ateOConvite = async () => {
+    auth.user = { id: 'novo', city: 'Fortaleza', lookingFor: ['Mulher'] };
+    vi.mocked(profileService.uploadMedia).mockResolvedValue({ id: 'm1', url: '/uploads/m1.jpg' } as any);
+    const { container } = render(<PrimeirosPassos />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    await screen.findByText('Coloque sua foto de perfil');
+    fireEvent.change(container.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } });
+    return screen.findByRole('button', { name: 'Publicar nos Stories' });
+  };
+
+  it('primeiro story: um toque publica a mesma foto e termina', async () => {
+    fireEvent.click(await ateOConvite());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(storiesService.create).toHaveBeenCalledWith('m1');
+    expect(marcarPassoCadastro).toHaveBeenCalledWith('pp_story_postou');
+    expect(primeirosPassosAtivos('novo')).toBe(false);
+  });
+
+  it('primeiro story: "Agora não" termina sem publicar', async () => {
+    await ateOConvite();
+    fireEvent.click(screen.getByRole('button', { name: 'Agora não' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(storiesService.create).not.toHaveBeenCalled();
+    expect(marcarPassoCadastro).toHaveBeenCalledWith('pp_story_pulou');
+  });
+
+  it('primeiro story: se falhar, avisa e a pessoa continua podendo entrar', async () => {
+    vi.mocked(storiesService.create).mockRejectedValueOnce(new Error('rede'));
+    fireEvent.click(await ateOConvite());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/publicar o story/);
+    fireEvent.click(screen.getByRole('button', { name: 'Agora não' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('as outras janelas esperam o dia do cadastro; em outro dia voltam', () => {

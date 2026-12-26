@@ -8506,6 +8506,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     'nome_sugerido', 'email_corrigido',
     // Tela de primeiros passos, logo depois da conta criada.
     'pp_abriu', 'pp_cidade', 'pp_curte', 'pp_foto', 'pp_pulou_foto', 'pp_fim',
+    // Convite para usar a foto do perfil como primeiro story.
+    'pp_story_viu', 'pp_story_postou', 'pp_story_pulou',
     'google_clicou',
   ] as const;
 
