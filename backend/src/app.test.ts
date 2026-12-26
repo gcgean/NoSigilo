@@ -8,7 +8,7 @@ import { createHmac } from 'node:crypto';
 import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
 import { criarLinkDeEntrada } from './entradaPorLink.js';
-import { avisosDosEncontros } from './planosFdsRotas.js';
+import { avisosDosEncontros, lembretesDosPlanos } from './planosFdsRotas.js';
 import { createApp, runVoltaPremium, runConvitePlanos, runAvisoPlanos, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
 import { calcularPermanencia, escolherFotoDaCabine, inicioDaNoitePortugal, noiteDePortugal, noiteDoHorario, ordenarParaResponder, pessoasDoMapa, quemFoiMarcado } from './casa.js';
 import type { DbHandle } from './db.js';
@@ -2149,6 +2149,67 @@ describe('nosigilo backend', () => {
     hora = new Date('2026-12-28T15:00:00.000Z');
     expect((await ver(casal)).aberto).toBe(false);
     await marcar(casal, {}, 409);
+    ctx.app.set('relogioDosPlanos', undefined);
+  });
+
+  it('encontros: "alguém topou" sem dizer quem, lembrete único e sugestão de distância', async () => {
+    let hora = new Date('2026-12-26T14:00:00.000Z'); // sábado, 11h em Brasília
+    ctx.app.set('relogioDosPlanos', () => hora);
+    await run(ctx.db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('planos_fds', 'todos', ?) ON CONFLICT(key) DO UPDATE SET value = 'todos'", [hora.toISOString()]);
+    await run(ctx.db, 'DELETE FROM planos_fds', []); await run(ctx.db, 'DELETE FROM planos_respostas', []);
+    const nova = async (name: string, lat: number, raioKm = 50) => {
+      const r = await registerInvitedUser(ctx, sponsorToken, { name, email: `${name.toLowerCase()}@example.com`, password: 'senha123', gender: 'Casal (Ele/Ela)' });
+      await run(ctx.db, "UPDATE users SET lat = ?, lon = -50, city = 'Cidade', state = 'GO' WHERE id = ?", [lat, r.user.id]);
+      const q = { id: r.user.id as string, h: { Authorization: `Bearer ${r.token}` }, marcar: (km = raioKm) => request(ctx.app).put('/api/planos').set(q.h).send({ dias: ['sabado'], comQuem: ['casal'], oQue: ['conhecer'], raioKm: km }).expect(200) };
+      await q.marcar();
+      return q;
+    };
+    const ver = async (q: any) => (await request(ctx.app).get('/api/planos').set(q.h).expect(200)).body;
+    const responder = (q: any, a: any, resposta: string, avisar?: boolean) => request(ctx.app).post('/api/planos/responder').set(q.h).send({ userId: a.id, resposta, avisar }).expect(200);
+    const avisos: any[] = [];
+    const rodar = async (h: string) => { avisos.length = 0; hora = new Date(h); await lembretesDosPlanos(ctx.db, async (a) => { avisos.push(a); }, (a, b) => Math.abs(a.lat - b.lat) * 111, hora); return avisos; };
+    const [ana, bia, caio] = [await nova('EncAna', -16), await nova('EncBia', -16.1), await nova('EncCaio', -16.2)];
+    await new Promise((r) => setTimeout(r, 300)); // avisos de "gente nova" do cadastro do plano
+    await run(ctx.db, 'UPDATE planos_fds SET avisado_em = NULL', []);
+
+    // Resposta antiga (tela que prometia segredo total): nenhum sinal.
+    await responder(bia, ana, 'topo');
+    expect((await ver(ana)).alguemTopou).toBe(false);
+    expect(await rodar('2026-12-26T14:10:00.000Z')).toEqual([]);
+
+    await responder(bia, ana, 'topo', true);
+    const deAna = await ver(ana);
+    expect(deAna.alguemTopou).toBe(true); expect(JSON.stringify(deAna.perfis)).not.toMatch(/topo|avisar/i);
+    expect(await rodar('2026-12-26T14:20:00.000Z')).toMatchObject([{ userId: ana.id, title: expect.stringContaining('Alguém topou'), url: '/planos' }]);
+    expect(JSON.stringify(avisos)).not.toContain('EncBia');
+    expect(await rodar('2026-12-26T14:25:00.000Z')).toEqual([]);
+    // Passou quem topou: o recado não some, senão mostraria quem era.
+    await responder(ana, bia, 'passo');
+    expect((await ver(ana)).alguemTopou).toBe(true);
+    await responder(ana, caio, 'passo');
+    expect((await ver(ana)).alguemTopou).toBe(true);
+
+    // Três horas depois: um lembrete só, para quem ainda não respondeu; de madrugada, nada.
+    expect((await rodar('2026-12-27T05:00:00.000Z'))).toEqual([]);
+    const lembrados = (await rodar('2026-12-26T20:00:00.000Z')).map((a) => [a.userId, a.title, a.body]);
+    expect(lembrados).toHaveLength(2);
+    expect(lembrados).toContainEqual([bia.id, 'Falta a sua resposta', 'Um perfil quer o mesmo que você neste fim de semana.']);
+    expect(lembrados).toContainEqual([caio.id, 'Falta a sua resposta', '2 perfis querem o mesmo que você neste fim de semana.']);
+    expect(await rodar('2026-12-26T23:00:00.000Z')).toEqual([]);
+
+    // Só uma pessoa na lista: "alguém" teria nome, então o aviso é o comum.
+    const [dea, eva] = [await nova('EncDea', -10), await nova('EncEva', -10.1)];
+    await responder(eva, dea, 'topo', true);
+    expect((await ver(dea)).alguemTopou).toBe(false);
+    expect((await rodar('2026-12-26T14:30:00.000Z')).map((a) => [a.userId, a.title])).toEqual([[dea.id, 'Falta a sua resposta']]);
+
+    // Lista vazia: sugere a menor distância com alguém. Quem topa ir mais longe vê e é visto.
+    const [fabi, gil] = [await nova('EncFabi', -5, 25), await nova('EncGil', -5.8, 25)];
+    expect(await ver(fabi)).toMatchObject({ perfis: [], sugestao: { raioKm: 100, quantos: 1 } });
+    expect((await rodar('2026-12-26T21:00:00.000Z')).find((a) => a.userId === fabi.id)).toMatchObject({ body: 'Um perfil quer o mesmo que você a até 100 km.' });
+    await fabi.marcar(100);
+    expect(await ver(fabi)).toMatchObject({ perfis: [{ id: gil.id, vemAteVoce: false }], sugestao: null });
+    expect((await ver(gil)).perfis).toMatchObject([{ id: fabi.id, vemAteVoce: true }]);
     ctx.app.set('relogioDosPlanos', undefined);
   });
 

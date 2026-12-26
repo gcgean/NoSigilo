@@ -12,13 +12,15 @@ describe('planos do fim de semana', () => {
     expect(em('2026-12-28T03:00:00Z')).toBeNull();
     expect(em('2026-12-24T00:30:00Z', 'Europe/Lisbon')?.chave).toBe('2026-12-26');
   });
-  it('só combina com aceite dos dois, dia e vontade em comum e a menor distância', () => {
+  it('só combina com aceite dos dois, dia e vontade em comum; vale a distância de quem vai mais longe', () => {
     const p = (tipo: any, x: Partial<Plano> = {}) => ({ tipo, dias: ['sabado'], comQuem: ['casal'], oQue: ['casa'], raioKm: 50, ...x } as any);
     const dias = ['sexta', 'sabado', 'domingo'] as const;
     expect(combinar(p('casal'), p('casal'), 10, dias)).toEqual({ dias: ['sabado'], oQue: ['casa'] });
     expect(combinar(p('homem'), p('casal'), 10, dias)).toBeNull();
     expect(combinar(p('homem'), p('casal', { comQuem: ['homem'] }), 10, dias)).not.toBeNull();
-    expect(combinar(p('casal', { raioKm: 200 }), p('casal'), 60, dias)).toBeNull();
+    expect(combinar(p('casal', { raioKm: 200 }), p('casal'), 60, dias)).not.toBeNull();
+    expect(combinar(p('casal'), p('casal', { raioKm: 200 }), 60, dias)).not.toBeNull();
+    expect(combinar(p('casal'), p('casal'), 60, dias)).toBeNull();
     expect(combinar(p('casal'), p('casal', { oQue: ['intimo'] }), 10, dias)).toBeNull();
     expect(combinar(p('casal'), p('casal'), 10, ['domingo'])).toBeNull();
     expect(combinar(p('casal'), p('casal'), NaN, dias)).toBeNull();

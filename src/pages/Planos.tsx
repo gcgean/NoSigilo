@@ -46,6 +46,12 @@ export default function Planos() {
     setOcupado('salvar');
     try { await planosService.salvar(rascunho); setRascunho(null); await carregar(); window.scrollTo({ top: 0 }); } catch (e) { falhou(e); } finally { setOcupado(null); }
   };
+  const irMaisLonge = async (raioKm: number) => {
+    const p = dados?.plano;
+    if (!p) return;
+    setOcupado('longe');
+    try { await planosService.salvar({ ...p, raioKm, dias: p.dias.filter((d) => (dados.dias || []).includes(d)) }); await carregar(); } catch (e) { falhou(e); } finally { setOcupado(null); }
+  };
   const desistir = async () => {
     setOcupado('desistir');
     try { await planosService.apagar(); setRascunho(null); await carregar(); } catch (e) { falhou(e); } finally { setOcupado(null); }
@@ -57,7 +63,7 @@ export default function Planos() {
       if (r.combinou && r.conversationId) { setDeuPar({ nome: r.nome || p.name, conversationId: r.conversationId }); await carregar(); }
       else {
         setDados((d) => (d ? { ...d, perfis: (d.perfis || []).filter((x) => x.id !== p.id), respondidos: [{ ...p, minhaResposta: resposta }, ...(d.respondidos || []).filter((x) => x.id !== p.id)] } : d));
-        if (resposta === 'topo') toast({ title: 'Guardado em segredo 🤫', description: `Se ${p.name} também topar, o chat abre para vocês.` });
+        if (resposta === 'topo') toast({ title: 'Guardado em segredo 🤫', description: `${p.name} pode receber um aviso de que alguém topou, sem o seu nome. Se topar também, o chat abre.` });
       }
     } catch (e: any) { falhou(e); if (e?.response?.status === 404) void carregar(); } finally { setOcupado(null); }
   };
@@ -227,11 +233,24 @@ export default function Planos() {
         </section>
       )}
 
+      {dados.alguemTopou && (
+        <section className="rounded-2xl border border-primary/40 bg-primary/10 p-4">
+          <p className="font-bold">🤫 Alguém topou com você</p>
+          <p className="mt-1 text-sm text-muted-foreground">{perfis.length ? `Pode ser um destes perfis${passei.length ? ' ou alguém que você passou' : ''}. Responda para descobrir.` : 'Pode ser alguém que você passou. Reveja no fim da página.'}</p>
+        </section>
+      )}
+
       <section>
         <h2 className="font-bold">{perfis.length ? `${perfis.length} ${perfis.length === 1 ? 'perfil combina' : 'perfis combinam'} com você` : 'Ninguém novo por enquanto'}</h2>
         {perfis.length > 0
-          ? <p className="mb-3 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5 shrink-0" /> Seu "Topamos" é secreto. A pessoa só sabe se topar também.</p>
-          : <p className="mt-1 text-sm text-muted-foreground">Você continua na lista. Se alguém topar junto com você, chega um aviso. Aumentar a distância ou marcar mais dias também ajuda.</p>}
+          ? <p className="mb-3 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5 shrink-0" /> Seu "{topo}" não mostra o seu nome. A pessoa só sabe que foi você se topar também.</p>
+          : <p className="mt-1 text-sm text-muted-foreground">Você continua na lista. Se alguém topar junto com você, chega um aviso.{!dados.sugestao && (dados.respondidos || []).length === 0 ? ' Aumentar a distância ou marcar mais dias também ajuda.' : ''}</p>}
+        {!perfis.length && dados.sugestao && (
+          <div className="mt-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+            <p className="font-semibold">{dados.sugestao.quantos === 1 ? 'Tem 1 perfil que quer o mesmo' : `Tem ${dados.sugestao.quantos} perfis que querem o mesmo`} a até {dados.sugestao.raioKm} km</p>
+            <Button type="button" className="mt-3 h-12 w-full bg-gradient-primary text-base" disabled={!!ocupado} onClick={() => void irMaisLonge(dados.sugestao!.raioKm)}>{ocupado === 'longe' ? 'Procurando…' : `Ver até ${dados.sugestao.raioKm} km`}</Button>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           {perfis.map((x) => {
             const foto = x.avatar ? urlMiniatura(resolveServerUrl(x.avatar), 480) : null;
@@ -241,7 +260,7 @@ export default function Planos() {
                   {foto ? <img src={foto} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center text-6xl"><FotoAusente name={x.name} gender={x.gender ?? undefined} /></span>}
                   <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 pt-10 text-left text-white">
                     <span className="flex items-center gap-1 font-bold"><span className="truncate">{x.name}</span>{x.isVerified && <BadgeCheck className="h-4 w-4 shrink-0 text-sky-400" aria-label="Verificado" />}{x.badges?.includes('encontro_real') && <span title="Encontro real" aria-label="Selo Encontro real">🥂</span>}</span>
-                    <span className="flex items-center gap-1 text-xs opacity-90"><MapPin className="h-3 w-3 shrink-0" />{textoDistancia(x.distanceKm, { cidade: x.estaraEm || p.cidade || x.city }) || x.city}{x.estaraEm && x.estaraEm !== x.city ? ` · vem de ${x.city}` : ''}</span>
+                    <span className="flex items-center gap-1 text-xs opacity-90"><MapPin className="h-3 w-3 shrink-0" />{textoDistancia(x.distanceKm, { cidade: x.estaraEm || p.cidade || x.city }) || x.city}{x.estaraEm && x.estaraEm !== x.city ? ` · vem de ${x.city}` : ''}{x.vemAteVoce ? ' · topa ir até você' : ''}</span>
                   </span>
                 </button>
                 <div className="space-y-3 p-3">
@@ -263,7 +282,7 @@ export default function Planos() {
       {esperando.length > 0 && (
         <section>
           <h2 className="font-bold">🤫 {dados.tipo === 'casal' ? 'Vocês já toparam' : 'Você já topou'}</h2>
-          <p className="mb-2 mt-1 text-sm text-muted-foreground">Ninguém é avisado. O chat abre se a pessoa topar também.</p>
+          <p className="mb-2 mt-1 text-sm text-muted-foreground">Seu nome não aparece. O chat abre se a pessoa topar também.</p>
           <div className="grid gap-2">{esperando.map((x) => linhaDe(x, 'Desfazer', 'passo'))}</div>
         </section>
       )}

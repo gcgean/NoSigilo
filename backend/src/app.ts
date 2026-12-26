@@ -44,7 +44,7 @@ import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmai
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
 import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
 import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDoPerfil } from './planosFds.js';
-import { avisosDosEncontros, registrarPlanos } from './planosFdsRotas.js';
+import { avisosDosEncontros, lembretesDosPlanos, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
@@ -3948,6 +3948,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     void runConvitePlanos(db, env).catch((err) => console.error('[planos-convite] fatal', err));
     void runNovidadesDaCasa(db, env).catch((err) => console.error('[casa-novidades] fatal', err));
     void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
+    void lembretesDosPlanos(db, avisoDePlano(db, env), haversineKm).catch((err) => console.error('[encontros] lembrete', err));
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)

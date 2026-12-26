@@ -64,12 +64,15 @@ export function lerPlano(linha: any): Plano {
   return { dias: so(DIAS_DO_PLANO, j(linha?.dias_json)), comQuem: so(COM_QUEM, j(linha?.com_quem_json)), oQue: so(O_QUE, j(linha?.o_que_json)), raioKm: Number(linha?.raio_km || 0), cidade: linha?.cidade ? String(linha.cidade) : null, uf: linha?.uf ? String(linha.uf) : null };
 }
 
-/** O que os dois têm em comum, ou null. Vale só se cada um aceita o tipo do outro. */
+/**
+ * O que os dois têm em comum, ou null. Vale só se cada um aceita o tipo do outro.
+ * Distância: vale a de quem topa ir mais longe, que vai até o outro (26/12/2026; antes era a menor).
+ */
 export function combinar(
   a: Plano & { tipo: ComQuem | null }, b: Plano & { tipo: ComQuem | null }, km: number, abertos: readonly Dia[]
 ): { dias: Dia[]; oQue: OQue[] } | null {
   if (!a.tipo || !b.tipo || !a.comQuem.includes(b.tipo) || !b.comQuem.includes(a.tipo)) return null;
-  if (!(km <= Math.min(a.raioKm, b.raioKm))) return null;
+  if (!(km <= Math.max(a.raioKm, b.raioKm))) return null;
   const dias = a.dias.filter((d) => b.dias.includes(d) && abertos.includes(d));
   const oQue = a.oQue.filter((o) => b.oQue.includes(o));
   return dias.length && oQue.length ? { dias, oQue } : null;

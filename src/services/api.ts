@@ -701,10 +701,16 @@ export const radarService = {
 export type PerfilDoPlano = {
   id: string; name: string; avatar: string | null; gender?: string | null; city?: string | null; distanceKm: number | null; isVerified?: boolean; isOnline?: boolean; badges?: string[];
   emComum: { dias: Dia[]; oQue: OQue[] }; estaraEm?: string | null; conversationId?: string;
+  /** Mora além da minha distância, mas topa vir. */
+  vemAteVoce?: boolean;
 };
 export type RespostaPlanos = {
   liberado: boolean; aberto?: boolean; temLocal?: boolean; minhaCidade?: string | null; tipo?: ComQuem | null; dias?: Dia[]; datas?: Record<Dia, string>; plano?: Plano | null;
   perfis?: PerfilDoPlano[]; toparam?: PerfilDoPlano[]; respondidos?: (PerfilDoPlano & { minhaResposta: 'topo' | 'passo' })[]; encontros?: (Encontro & { conversationId: string; nome: string })[];
+  /** Alguém da lista topou (o servidor não diz quem). */
+  alguemTopou?: boolean;
+  /** Lista vazia: a menor distância em que já aparece alguém. */
+  sugestao?: { raioKm: number; quantos: number } | null;
 };
 export const planosService = {
   ver: async () => {
@@ -715,7 +721,7 @@ export const planosService = {
   salvar: async (p: Plano) => (await apiClient.put('/planos', p)).data as { ok: boolean },
   apagar: async () => (await apiClient.delete('/planos')).data as { ok: boolean },
   responder: async (userId: string, resposta: 'topo' | 'passo') =>
-    (await apiClient.post('/planos/responder', { userId, resposta })).data as { combinou: boolean; conversationId?: string; nome?: string },
+    (await apiClient.post('/planos/responder', { userId, resposta, ...(resposta === 'topo' ? { avisar: true } : {}) })).data as { combinou: boolean; conversationId?: string; nome?: string },
 };
 
 // Chat Service

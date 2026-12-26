@@ -29,35 +29,104 @@ export type Dependencias = {
 const chaveLiberacao = async (db: DbHandle) => ((await queryOne(db, "SELECT value FROM system_settings WHERE key = 'planos_fds'", [])) as any)?.value;
 const NAO_SAIU = "COALESCE(u.is_banned, 0) = 0 AND COALESCE(u.is_deactivated, 0) = 0 AND u.deleted_at IS NULL";
 
+type Fds = NonNullable<ReturnType<typeof fimDeSemana>>;
+const RAIO_MAXIMO = Math.max(...RAIOS_KM);
+
+/** Quem combina com `u` neste fim de semana. */
+async function quemCombina(db: DbHandle, distanciaKm: Dependencias['distanciaKm'], u: any, plano: any, fds: Fds, soEste?: string) {
+  // Em viagem vale a cidade do plano; em casa, a localização do perfil.
+  const [laDaqui, loDaqui] = plano.lat != null ? [plano.lat, plano.lon] : [u.lat, u.lon];
+  if (laDaqui == null || loDaqui == null) return [];
+  const meu = { ...lerPlano(plano), tipo: tipoDoPerfil(u.gender) };
+  const la = Number(laDaqui); const lo = Number(loDaqui);
+  // Caixa em volta antes da conta exata: não varre o país inteiro. O outro pode topar vir de até o raio máximo.
+  const dLat = RAIO_MAXIMO / 110 + 0.1; const dLon = dLat / Math.max(0.2, Math.cos((la * Math.PI) / 180));
+  const linhas = (await queryAll(db,
+    `SELECT u.*, p.dias_json, p.com_quem_json, p.o_que_json, p.raio_km, p.cidade, p.uf, p.avisado_em, COALESCE(p.lat, u.lat) AS plano_lat, COALESCE(p.lon, u.lon) AS plano_lon FROM planos_fds p JOIN users u ON u.id = p.user_id
+      WHERE p.fim_de_semana = ? AND p.user_id <> ? ${soEste ? 'AND p.user_id = ?' : ''}
+        AND ${NAO_SAIU} AND COALESCE(u.allow_messages, 'everyone') <> 'nobody'
+        AND COALESCE(p.lat, u.lat) BETWEEN ? AND ? AND COALESCE(p.lon, u.lon) BETWEEN ? AND ?
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_user_id = ? AND b.blocked_user_id = u.id)
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_user_id = u.id AND b.blocked_user_id = ?)`,
+    [fds.chave, u.id, ...(soEste ? [soEste] : []), la - dLat, la + dLat, lo - dLon, lo + dLon, u.id, u.id])) as any[];
+  return linhas.flatMap((x) => {
+    const km = distanciaKm({ lat: la, lon: lo }, { lat: Number(x.plano_lat), lon: Number(x.plano_lon) });
+    const emComum = combinar(meu, { ...lerPlano(x), tipo: tipoDoPerfil(x.gender) }, km, fds.dias);
+    return emComum ? [{ linha: x, km, emComum }] : [];
+  });
+}
+
+/** Lista vazia: a menor distância maior que a de agora em que já aparece alguém. */
+async function maisLonge(db: DbHandle, distanciaKm: Dependencias['distanciaKm'], u: any, plano: any, fds: Fds, jaRespondi: { has(id: string): boolean }) {
+  const meu = Number(plano.raio_km);
+  if (meu >= RAIO_MAXIMO) return null;
+  const novos = (await quemCombina(db, distanciaKm, u, { ...plano, raio_km: RAIO_MAXIMO }, fds)).filter((x) => !jaRespondi.has(String(x.linha.id)));
+  for (const raioKm of RAIOS_KM) {
+    const quantos = raioKm > meu ? novos.filter((x) => x.km <= raioKm).length : 0;
+    if (quantos) return { raioKm, quantos };
+  }
+  return null;
+}
+
+const HORA = 3_600_000;
+let lembrando = false;
+const vistoEm = new Map<string, number>();
+/**
+ * Avisos dos Encontros (a cada 5 min):
+ * 1) "alguém topou com você", sem dizer quem, e só com duas ou mais pessoas na lista (com uma só,
+ *    "alguém" teria nome: vai o aviso comum de que falta responder);
+ * 2) um lembrete por fim de semana, 3 horas depois de marcar: falta responder, ou tem gente mais longe.
+ */
+export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avisar'], distanciaKm: Dependencias['distanciaKm'], agora = new Date()) {
+  if (lembrando) return;
+  lembrando = true;
+  try {
+    const ms = agora.getTime(); const t = agora.toISOString();
+    const chaves = [...new Set(['BR', 'PT'].map((uf) => fimDeSemana(agora, fusoDe(uf))?.chave).filter((x): x is string => !!x))];
+    const liberacao = await chaveLiberacao(db);
+    for (const chave of chaves) {
+      const linhas = (await queryAll(db,
+        `SELECT p.*, u.id AS uid, u.gender, u.state, u.lat AS ulat, u.lon AS ulon,
+                CASE WHEN EXISTS (SELECT 1 FROM planos_respostas r WHERE r.fim_de_semana = p.fim_de_semana AND r.alvo_id = p.user_id AND r.resposta = 'topo' AND r.avisar = 1
+                  AND r.created_at > COALESCE(p.topo_avisado_em, '')) THEN 1 ELSE 0 END AS toparam
+           FROM planos_fds p JOIN users u ON u.id = p.user_id WHERE p.fim_de_semana = ? AND ${NAO_SAIU}`, [chave])) as any[];
+      for (const p of linhas) {
+        const fuso = fusoDe(p.state); const fds = fimDeSemana(agora, fuso); const { hora } = relogio(agora, fuso);
+        if (!fds || fds.chave !== chave || hora < 10 || hora >= 22 || !planosLiberados(liberacao, p.state)) continue;
+        const faz = (quando: unknown, h: number) => !quando || ms - Date.parse(String(quando)) >= h * HORA;
+        const querTopo = Number(p.toparam) === 1 && faz(p.topo_avisado_em, 6);
+        const querLembrete = !p.lembrado_em && faz(p.created_at, 3) && faz(p.avisado_em, 12) && ms - (vistoEm.get(p.id) ?? 0) >= 2 * HORA;
+        if (!querTopo && !querLembrete) continue;
+        vistoEm.set(p.id, ms);
+        const u = { id: p.uid, gender: p.gender, state: p.state, lat: p.ulat, lon: p.ulon };
+        const respondi = new Map(((await queryAll(db, 'SELECT alvo_id, resposta FROM planos_respostas WHERE fim_de_semana = ? AND user_id = ?', [chave, u.id])) as any[]).map((r) => [String(r.alvo_id), String(r.resposta)]));
+        const todos = await quemCombina(db, distanciaKm, u, p, fds);
+        const faltam = todos.filter((x) => !respondi.has(String(x.linha.id)));
+        const toparam = querTopo ? new Set(((await queryAll(db, "SELECT user_id FROM planos_respostas WHERE fim_de_semana = ? AND alvo_id = ? AND resposta = 'topo' AND avisar = 1", [chave, u.id])) as any[]).map((r) => String(r.user_id))) : new Set<string>();
+        // Texto discreto: aparece na tela bloqueada do celular.
+        let aviso: { title: string; body: string } | null = null;
+        if (faltam.some((x) => toparam.has(String(x.linha.id))) && todos.filter((x) => respondi.get(String(x.linha.id)) !== 'topo').length > 1) aviso = { title: 'Alguém topou com você neste fim de semana 🤫', body: 'Toque para descobrir quem.' };
+        else if (faltam.length && (querLembrete || toparam.size)) aviso = { title: 'Falta a sua resposta', body: faltam.length === 1 ? 'Um perfil quer o mesmo que você neste fim de semana.' : `${faltam.length} perfis querem o mesmo que você neste fim de semana.` };
+        else if (!todos.length && querLembrete) {
+          const longe = await maisLonge(db, distanciaKm, u, p, fds, respondi);
+          if (longe) aviso = { title: 'Tem gente um pouco mais longe', body: `${longe.quantos === 1 ? 'Um perfil quer' : `${longe.quantos} perfis querem`} o mesmo que você a até ${longe.raioKm} km.` };
+        }
+        if (!aviso) continue;
+        await run(db, `UPDATE planos_fds SET avisado_em = ?, lembrado_em = ?${querTopo ? ', topo_avisado_em = ?' : ''} WHERE id = ?`, [t, t, ...(querTopo ? [t] : []), p.id]);
+        await db.persist();
+        await avisar({ userId: String(u.id), ...aviso, url: '/planos', tag: 'plano-novo' });
+      }
+    }
+  } finally { lembrando = false; }
+}
+
 export function registrarPlanos(app: express.Express, d: Dependencias, agora: () => Date = () => new Date()) {
   const { db, auth } = d;
   const eu = async (id: string) => (await queryOne(db, 'SELECT id, name, gender, state, city, lat, lon FROM users WHERE id = ?', [id])) as any;
   const meuPlano = async (id: string, chave: string) => (await queryOne(db, 'SELECT * FROM planos_fds WHERE user_id = ? AND fim_de_semana = ?', [id, chave])) as any;
   const online = (req: express.Request, id: string) => !!(req.app.get('presence') as any)?.isOnline?.(id);
 
-  /** Quem combina comigo neste fim de semana. */
-  const combinam = async (u: any, plano: any, fds: NonNullable<ReturnType<typeof fimDeSemana>>, soEste?: string) => {
-    // Em viagem vale a cidade do plano; em casa, a localização do perfil.
-    const [laDaqui, loDaqui] = plano.lat != null ? [plano.lat, plano.lon] : [u.lat, u.lon];
-    if (laDaqui == null || loDaqui == null) return [];
-    const meu = { ...lerPlano(plano), tipo: tipoDoPerfil(u.gender) };
-    const la = Number(laDaqui); const lo = Number(loDaqui);
-    // Caixa em volta antes da conta exata: não varre o país inteiro.
-    const dLat = meu.raioKm / 110 + 0.1; const dLon = dLat / Math.max(0.2, Math.cos((la * Math.PI) / 180));
-    const linhas = (await queryAll(db,
-      `SELECT u.*, p.dias_json, p.com_quem_json, p.o_que_json, p.raio_km, p.cidade, p.uf, p.avisado_em, COALESCE(p.lat, u.lat) AS plano_lat, COALESCE(p.lon, u.lon) AS plano_lon FROM planos_fds p JOIN users u ON u.id = p.user_id
-        WHERE p.fim_de_semana = ? AND p.user_id <> ? ${soEste ? 'AND p.user_id = ?' : ''}
-          AND ${NAO_SAIU} AND COALESCE(u.allow_messages, 'everyone') <> 'nobody'
-          AND COALESCE(p.lat, u.lat) BETWEEN ? AND ? AND COALESCE(p.lon, u.lon) BETWEEN ? AND ?
-          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_user_id = ? AND b.blocked_user_id = u.id)
-          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_user_id = u.id AND b.blocked_user_id = ?)`,
-      [fds.chave, u.id, ...(soEste ? [soEste] : []), la - dLat, la + dLat, lo - dLon, lo + dLon, u.id, u.id])) as any[];
-    return linhas.flatMap((x) => {
-      const km = d.distanciaKm({ lat: la, lon: lo }, { lat: Number(x.plano_lat), lon: Number(x.plano_lon) });
-      const emComum = combinar(meu, { ...lerPlano(x), tipo: tipoDoPerfil(x.gender) }, km, fds.dias);
-      return emComum ? [{ linha: x, km, emComum }] : [];
-    });
-  };
+  const combinam = (u: any, plano: any, fds: Fds, soEste?: string) => quemCombina(db, d.distanciaKm, u, plano, fds, soEste);
 
   /** Quem já tinha plano fica sabendo que apareceu alguém que combina, sem precisar voltar para olhar. */
   const avisarQuemCombina = async (u: any, fds: NonNullable<ReturnType<typeof fimDeSemana>>) => {
@@ -89,20 +158,27 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
     if (!fds) { res.json({ ...base, aberto: false, plano: null, perfis: [] }); return; }
     const linha = await meuPlano(u.id, fds.chave);
     const plano = linha ? lerPlano(linha) : null;
-    let perfis: any[] = []; let toparam: any[] = []; let respondidos: any[] = [];
+    let perfis: any[] = []; let toparam: any[] = []; let respondidos: any[] = []; let alguemTopou = false; let sugestao: Awaited<ReturnType<typeof maisLonge>> = null;
     if (linha) {
       const respondi = new Map(((await queryAll(db, 'SELECT alvo_id, resposta FROM planos_respostas WHERE fim_de_semana = ? AND user_id = ?', [fds.chave, u.id])) as any[]).map((r) => [String(r.alvo_id), String(r.resposta)]));
       const pares = (await queryAll(db, 'SELECT user_a_id, user_b_id FROM planos_pares WHERE fim_de_semana = ? AND (user_a_id = ? OR user_b_id = ?)', [fds.chave, u.id, u.id])) as any[];
       const comPar = new Set(pares.map((p) => (String(p.user_a_id) === String(u.id) ? String(p.user_b_id) : String(p.user_a_id))));
-      const cartao = ({ linha: x, km, emComum }: any) => ({ ...d.perfilPublico(x, online(req, String(x.id))), distanceKm: d.arredondarKm(km), emComum, estaraEm: x.cidade ? String(x.cidade) : null });
+      const cartao = ({ linha: x, km, emComum }: any) => ({ ...d.perfilPublico(x, online(req, String(x.id))), distanceKm: d.arredondarKm(km), vemAteVoce: km > Number(linha.raio_km), emComum, estaraEm: x.cidade ? String(x.cidade) : null });
       const todos = (await combinam(u, linha, fds)).sort((a, b) => Number(!!b.linha.is_verified) - Number(!!a.linha.is_verified) || a.km - b.km);
       perfis = todos.filter((x) => !respondi.has(String(x.linha.id)) && !comPar.has(String(x.linha.id))).slice(0, 60).map(cartao);
       // Só o que EU respondi: não diz nada sobre a resposta do outro.
       respondidos = todos.filter((x) => respondi.has(String(x.linha.id)) && !comPar.has(String(x.linha.id))).slice(0, 60).map((x) => ({ ...cartao(x), minhaResposta: respondi.get(String(x.linha.id)) }));
       toparam = todos.filter((x) => comPar.has(String(x.linha.id))).map(cartao);
+      if (!todos.length) sugestao = await maisLonge(db, d.distanciaKm, u, linha, fds, respondi);
+      // Continua valendo depois de passar alguém: se sumisse, mostraria quem era.
+      const podeSer = todos.filter((x) => !comPar.has(String(x.linha.id)) && respondi.get(String(x.linha.id)) !== 'topo');
+      if (podeSer.length > 1) {
+        const quem = new Set(((await queryAll(db, "SELECT user_id FROM planos_respostas WHERE fim_de_semana = ? AND alvo_id = ? AND resposta = 'topo' AND avisar = 1", [fds.chave, u.id])) as any[]).map((r) => String(r.user_id)));
+        alguemTopou = podeSer.some((x) => quem.has(String(x.linha.id)));
+      }
       for (const t of toparam) t.conversationId = await d.garantirConversa(String(u.id), String(t.id));
     }
-    res.json({ ...base, aberto: true, dias: fds.dias, datas: fds.datas, plano, perfis, toparam, respondidos });
+    res.json({ ...base, aberto: true, dias: fds.dias, datas: fds.datas, plano, perfis, toparam, respondidos, alguemTopou, sugestao });
   });
 
   app.put('/api/planos', auth, async (req, res) => {
@@ -149,7 +225,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
   });
 
   app.post('/api/planos/responder', auth, async (req, res) => {
-    const p = z.object({ userId: z.string().min(1).max(100), resposta: z.enum(['topo', 'passo']) }).safeParse(req.body);
+    const p = z.object({ userId: z.string().min(1).max(100), resposta: z.enum(['topo', 'passo']), avisar: z.boolean().optional() }).safeParse(req.body);
     if (!p.success) { res.status(400).json({ error: 'invalid_input' }); return; }
     const u = await eu(req.auth!.userId);
     const fds = u && planosLiberados(await chaveLiberacao(db), u.state) ? fimDeSemana(agora(), fusoDe(u.state)) : null;
@@ -158,9 +234,9 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
     if (!achou) { res.status(404).json({ error: 'nao_combina', message: 'Essa pessoa não está mais na lista.' }); return; }
     const outro = achou.linha; const t = agora().toISOString();
     await run(db,
-      `INSERT INTO planos_respostas (id, fim_de_semana, user_id, alvo_id, resposta, created_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (fim_de_semana, user_id, alvo_id) DO UPDATE SET resposta = excluded.resposta, created_at = excluded.created_at`,
-      [randomUUID(), fds!.chave, u.id, outro.id, p.data.resposta, t]);
+      `INSERT INTO planos_respostas (id, fim_de_semana, user_id, alvo_id, resposta, avisar, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (fim_de_semana, user_id, alvo_id) DO UPDATE SET resposta = excluded.resposta, avisar = excluded.avisar, created_at = excluded.created_at`,
+      [randomUUID(), fds!.chave, u.id, outro.id, p.data.resposta, p.data.resposta === 'topo' && p.data.avisar ? 1 : null, t]);
     await db.persist();
     const mutuo = p.data.resposta === 'topo' && (await queryOne(db,
       "SELECT 1 AS x FROM planos_respostas WHERE fim_de_semana = ? AND user_id = ? AND alvo_id = ? AND resposta = 'topo'", [fds!.chave, outro.id, u.id]));
