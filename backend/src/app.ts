@@ -82,6 +82,8 @@ type Env = {
   HUB_BILLING_ADMIN_PASSWORD?: string;
   HUB_BILLING_PRODUCT_ID?: string;
   HUB_BILLING_WEBHOOK_SECRET?: string;
+  /** Só os testes usam: pasta própria, para nunca mexer em backend/storage. */
+  STORAGE_DIR?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -4668,7 +4670,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
   const repoRootDir = path.join(backendRootDir, '..');
   const pushConfig = configureWebPush(env);
 
-  const storageRootDir = path.join(backendRootDir, 'storage');
+  const storageRootDir = env.STORAGE_DIR || path.join(backendRootDir, 'storage');
   const uploadsDir = path.join(storageRootDir, 'public');
   const privateUploadsDir = path.join(storageRootDir, 'private');
   const legacyUploadsDirCandidates = [

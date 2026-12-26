@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import path from 'node:path';
-import { unlinkSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { unlinkSync, existsSync, rmSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
@@ -21,6 +22,7 @@ type Ctx = {
   app: ReturnType<typeof createApp>;
   db: DbHandle;
   dbFile: string;
+  storageDir: string;
   cleanup: () => Promise<void>;
 };
 
@@ -31,9 +33,12 @@ async function createTestCtx(): Promise<Ctx> {
     migrationsDir: path.join(process.cwd(), 'migrations'),
     pgMigrationsDir: path.join(process.cwd(), 'pg-migrations'),
   });
+  // Pasta própria do teste: a limpeza apaga só ela, nunca backend/storage.
+  const storageDir = mkdtempSync(path.join(tmpdir(), 'nosigilo-teste-'));
   const app = createApp({
     db,
     env: {
+      STORAGE_DIR: storageDir,
       FRONTEND_ORIGIN: 'http://localhost:3000',
       JWT_SECRET: 'test-secret',
       TRIAL_DAYS: 30,
@@ -54,12 +59,9 @@ async function createTestCtx(): Promise<Ctx> {
       await db.close();
     } catch {}
     if (existsSync(dbFile)) unlinkSync(dbFile);
-    const storageDir = path.join(process.cwd(), 'storage');
-    if (existsSync(storageDir)) rmSync(storageDir, { recursive: true, force: true });
-    const legacyUploadsDir = path.join(process.cwd(), 'uploads');
-    if (existsSync(legacyUploadsDir)) rmSync(legacyUploadsDir, { recursive: true, force: true });
+    rmSync(storageDir, { recursive: true, force: true });
   };
-  return { app, db, dbFile, cleanup };
+  return { app, db, dbFile, storageDir, cleanup };
 }
 
 async function createBootstrapSponsor(ctx: Ctx, options?: { email?: string; name?: string; password?: string }) {
@@ -6248,7 +6250,7 @@ describe('nosigilo backend', () => {
   it('foto que vira privada para de abrir pelo link antigo, e a borda reconfere a cada 5 min', async () => {
     const dona = await registerInvitedUser(ctx, sponsorToken, { name: 'Dona Privada', email: 'dona-privada@example.com', password: 'senha123', gender: 'Mulher' });
     const foto = `virou-privada-${Date.now()}`;
-    const publica = path.join(process.cwd(), 'storage', 'public', `${foto}.webp`);
+    const publica = path.join(ctx.storageDir, 'public', `${foto}.webp`);
     mkdirSync(path.dirname(publica), { recursive: true });
     writeFileSync(publica, 'x');
     await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, created_at) VALUES (?, ?, ?, 'image/webp', 0, 0, ?)", [foto, dona.user.id, `${foto}.webp`, new Date().toISOString()]);
@@ -6275,7 +6277,7 @@ describe('nosigilo backend', () => {
     const agora = new Date().toISOString();
 
     const foto = `lgpd-foto-${Date.now()}`;
-    const arquivo = path.join(process.cwd(), 'storage', 'public', `${foto}.webp`);
+    const arquivo = path.join(ctx.storageDir, 'public', `${foto}.webp`);
     mkdirSync(path.dirname(arquivo), { recursive: true });
     writeFileSync(arquivo, 'x');
     await run(ctx.db, "INSERT INTO media (id, user_id, filename, mime_type, is_private, is_main, created_at) VALUES (?, ?, ?, 'image/webp', 0, 1, ?)", [foto, biaId, `${foto}.webp`, agora]);
