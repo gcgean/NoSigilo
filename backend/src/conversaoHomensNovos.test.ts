@@ -208,6 +208,17 @@ describe('conversão dos homens novos', () => {
       expect(r2.body).toMatchObject({ liberado: false, telaNova: false, nuncaAssinou: false });
     });
 
+    it('pagar direto no cadeado: só o grupo A do 4º caractere, cadastrado depois de 27/12', async () => {
+      const ela = await pessoa('Ela4', '999', { gender: 'Mulher', premium: true });
+      // de trás para frente: 'a', '1', 'b', '0' → 4º par (A); 3º e 2º ímpares (sem perfil grátis e tela antiga)
+      const a = await pessoa('PagaA', '0b1a', { criado: '2026-12-28T12:00:00.000Z' });
+      expect((await amostra(await token(a), ela)).body).toMatchObject({ liberado: false, telaNova: false, pagarDireto: true });
+      const b = await pessoa('PagaB', '1b1a', { criado: '2026-12-28T12:00:00.000Z' });
+      expect((await amostra(await token(b), ela)).body.pagarDireto).toBe(false);
+      const antes = await pessoa('PagaAntes', '0b1a', { criado: '2026-12-21T12:00:00.000Z' });
+      expect((await amostra(await token(antes), ela)).body.pagarDireto).toBe(false);
+    });
+
     it('o perfil manda só os ids das fotos públicas, e a miniatura não serve foto privada', async () => {
       const ela = await pessoa('Ela3', '999', { gender: 'Mulher', premium: true });
       const h = await pessoa('Visitante', '11b');

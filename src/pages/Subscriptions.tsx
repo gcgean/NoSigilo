@@ -114,7 +114,14 @@ export default function Subscriptions() {
   // Ninguém vem marcado: a pessoa escolhe (24/12/2026). ?metodo=pix é de quem já
   // tocou em "Pagar com Pix" num aviso ou depois de o cartão não passar.
   const [billingMethod, setBillingMethod] = useState<MetodoDePagamento | null>(
-    () => (new URLSearchParams(window.location.search).get('metodo') === 'pix' ? 'PIX' : null));
+    () => {
+      const m = new URLSearchParams(window.location.search).get('metodo');
+      return m === 'pix' ? 'PIX' : m === 'cartao' ? 'CREDIT_CARD' : null;
+    });
+  // ?pagar=1&plano=<id> vem do cadeado do perfil (teste de 27/12/2026): a pessoa já
+  // escolheu Pix ou cartão lá, então a cobrança abre sozinha quando os planos chegam.
+  const pagarAoAbrirRef = useRef(new URLSearchParams(window.location.search).get('pagar') === '1');
+  const planoDaUrl = useRef(new URLSearchParams(window.location.search).get('plano'));
   const [checkoutBillingType, setCheckoutBillingType] = useState<MetodoDePagamento>('PIX');
   // Boleto é o único que exige documento em qualquer gateway (é do título
   // bancário). O resto depende da rota, que o servidor informa.
@@ -169,7 +176,9 @@ export default function Subscriptions() {
           // Auto-select recommended plan (longest interval or first paid)
           const paid = allPlans.filter((p) => p.price > 0);
           const recommended = paid.find((p) => (p.intervalCount || 1) >= 12) || paid[0];
-          if (recommended) setSelectedPlanId(recommended.id);
+          const daUrl = planoDaUrl.current ? paid.find((p) => p.id === planoDaUrl.current) : undefined;
+          if (!daUrl) pagarAoAbrirRef.current = false; // plano sumiu: mostra a tela normal
+          if (daUrl || recommended) setSelectedPlanId((daUrl || recommended)!.id);
         }
 
         if (statusData.status === 'fulfilled') {
@@ -347,6 +356,16 @@ export default function Subscriptions() {
     if (falta || !selectedPlanId || plans.filter((p) => p.price > 0).length !== 1) return;
     void handleCheckout(metodo);
   };
+  useEffect(() => {
+    if (!pagarAoAbrirRef.current || isLoading || !selectedPlanId || !billingMethod || checkoutResult) return;
+    pagarAoAbrirRef.current = false;
+    registrarFunil('metodo_escolheu', billingMethod);
+    const falta = (metodosComNome.includes(billingMethod) && !billingLegalName.trim()) || (metodosComDocumento.includes(billingMethod) && !billingDocument.trim());
+    // Falta um dado que o banco exige: leva direto ao campo, sem cobrar ainda.
+    if (falta) { window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); return; }
+    void handleCheckout(billingMethod);
+  }, [isLoading, selectedPlanId, billingMethod]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Tocar no preço leva à escolha entre Pix e cartão. */
   const pagarPeloPreco = () =>
     (checkoutResult ? pixCardRef : formRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' });

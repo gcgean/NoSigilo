@@ -71,6 +71,9 @@ o outro. Todos valem só para homem novo sem assinatura.
 | 5 vídeos grátis | 10/12/2026 | último caractere: vai aos Reels e assiste 5 vídeos | `videos_amostra_json` |
 | Perfil grátis | 20/12/2026 00h | antepenúltimo caractere: o 1º perfil aberto sai inteiro | evento `perfil_gratis` |
 | Tela nova do cadeado | 20/12/2026 00h | penúltimo caractere: fotos borradas, vídeos e "online" no lugar da lista de vantagens | `bloqueio_viu` com `perfil_A`/`perfil_B` |
+| Pagar direto no cadeado | 27/12/2026 03h (só quem se cadastrou depois) | 4º caractere de trás para frente: o cadeado do perfil já mostra Pix e cartão com o preço do plano de 1 mês; a escolha abre a cobrança em `/subscriptions?plano=…&metodo=…&pagar=1`, sem passar pela lista de planos | `bloqueio_ver_planos` com `pagar_direto` |
+
+Resultado parcial em 26/12 (6 dias, cerca de 560 homens por grupo): perfil grátis A 17,2% pagaram × B 17,8%; tela nova A 17,3% × B 17,7%. Nenhuma diferença até aqui.
 
 Para ler um teste, compare quantos homens de cada grupo pagaram. Com cerca de
 1.500 homens por grupo por semana, uma diferença menor que 3 pontos ainda pode

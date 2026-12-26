@@ -37,6 +37,7 @@ import { hasPremiumAccess } from '@/utils/premium';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
 import SeloAtividade, { faixaDeAtividade } from '@/components/SeloAtividade';
 import { registrarFunil } from '@/utils/funil';
+import EscolhaDoPagamento from '@/components/EscolhaDoPagamento';
 import CapaDoPerfil from '@/components/CapaDoPerfil';
 import MuralDoPerfil from '@/components/MuralDoPerfil';
 import {
@@ -630,7 +631,7 @@ export default function UserProfile() {
   // Testes A/B do cadeado (20/12/2026, backend /api/perfis/amostra): metade dos
   // homens novos vê o primeiro perfil inteiro de graça; outra metade (sorteio
   // independente) vê no cadeado o que o perfil tem, no lugar da lista genérica.
-  type AmostraPerfil = { liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null };
+  type AmostraPerfil = { liberado: boolean; telaNova: boolean; nuncaAssinou: boolean; pagarDireto?: boolean; primeiraVez?: boolean; perfilGratisUsado?: string | null };
   const [amostra, setAmostra] = useState<AmostraPerfil | null>(null);
   const perfilId = profile?.id ? String(profile.id) : '';
   useEffect(() => {
@@ -650,10 +651,13 @@ export default function UserProfile() {
     if (mostrandoCadeado) registrarFunil('bloqueio_viu', `perfil_${amostra?.telaNova ? 'A' : 'B'}`);
   }, [mostrandoCadeado, perfilId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  type PlanoResumo = { price?: number; intervalCount?: number };
+  type PlanoResumo = { id?: string; price?: number; intervalCount?: number };
   // Preço mensal de destaque para o paywall — mesma regra da tela de
   // Assinaturas (menor preço por mês entre os planos pagos).
   const [precoMensal, setPrecoMensal] = useState<number | null>(null);
+  // Plano de 1 mês, para o teste "pagar direto no cadeado": a cobrança sai dele,
+  // nunca de um plano longo que o "R$/mês" esconderia.
+  const [planoMensal, setPlanoMensal] = useState<{ id: string; preco: number } | null>(null);
   useEffect(() => {
     if (isSelf || premiumAccess) return;
     let cancelado = false;
@@ -667,6 +671,10 @@ export default function UserProfile() {
           .map((pl) => Number(pl.price) / Math.max(1, Number(pl.intervalCount) || 1))
           .filter((v) => v > 0);
         if (mensais.length) setPrecoMensal(Math.min(...mensais));
+        const umMes = lista
+          .filter((pl) => Number(pl?.price) > 0 && (Number(pl.intervalCount) || 1) === 1 && pl.id)
+          .sort((a, b) => Number(a.price) - Number(b.price))[0];
+        if (umMes) setPlanoMensal({ id: String(umMes.id), preco: Number(umMes.price) });
       })
       .catch(() => undefined);
     return () => { cancelado = true; };
@@ -1352,12 +1360,33 @@ export default function UserProfile() {
             </ul>
             )}
 
+            {amostra?.pagarDireto && planoMensal ? (
+              <div className="mt-5">
+                <p className="mb-3 text-center text-sm text-muted-foreground">
+                  Premium por <span className="font-bold text-foreground">R$ {planoMensal.preco.toFixed(2).replace('.', ',')}</span> por mês
+                </p>
+                <EscolhaDoPagamento
+                  escolhido={null}
+                  gerando={false}
+                  semBoleto
+                  onEscolher={(metodo) => {
+                    registrarFunil('bloqueio_ver_planos', 'pagar_direto');
+                    navigate(`/subscriptions?plano=${encodeURIComponent(planoMensal.id)}&metodo=${metodo === 'CREDIT_CARD' ? 'cartao' : 'pix'}&pagar=1`);
+                  }}
+                />
+                <button type="button" onClick={() => { registrarFunil('bloqueio_ver_planos', `perfil_${amostra?.telaNova ? 'A' : 'B'}`); navigate('/subscriptions'); }}
+                  className="mt-2 min-h-11 w-full text-sm text-muted-foreground hover:underline">
+                  Ver outros planos
+                </button>
+              </div>
+            ) : (
             <Button
               className="mt-5 h-12 w-full gap-2 bg-gradient-primary text-base font-semibold shadow-glow hover:opacity-90"
               onClick={() => { registrarFunil('bloqueio_ver_planos', `perfil_${amostra?.telaNova ? 'A' : 'B'}`); navigate('/subscriptions'); }}
             >
               {precoLabel ? `Assinar por R$ ${precoLabel}/mês` : 'Ver planos'}
             </Button>
+            )}
 
             <button
               type="button"

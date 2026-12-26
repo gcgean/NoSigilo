@@ -30,6 +30,7 @@ import { useToast } from '@/hooks/use-toast';
 import { BannerSlot } from '@/contexts/FeedBannerQueueContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePuxarParaAtualizar } from '@/hooks/usePuxarParaAtualizar';
+import AvisoSemCidade, { precisaAvisoSemCidade } from '@/components/AvisoSemCidade';
 import { ToastAction } from '@/components/ui/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { hasPremiumAccess } from '@/utils/premium';
@@ -404,6 +405,7 @@ export default function Feed() {
   const [reactionsModalData, setReactionsModalData] = useState<Array<{ id: string; reaction: string | null; user: { id: string; name: string; avatar?: string | null; gender?: string | null; city?: string | null; state?: string | null } }>>([]);
   const [isLoadingReactionsModal, setIsLoadingReactionsModal] = useState(false);
   const [hasNewPosts, setHasNewPosts] = useState(false);
+  const [semCidadeResolvido, setSemCidadeResolvido] = useState(false);
   const currentTopPostIdRef = useRef<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // No celular a caixa de publicar ocupava ~250px antes do primeiro post. Ela
@@ -2056,6 +2058,10 @@ export default function Feed() {
           <EventPromoCard userId={user.id} />
         </>
       )}
+
+      <BannerSlot id="sem-cidade" priority={15} eligible={!semCidadeResolvido && !firstAccessPostMode && precisaAvisoSemCidade(user)}>
+        <AvisoSemCidade onFim={() => setSemCidadeResolvido(true)} />
+      </BannerSlot>
 
       <BannerSlot
         id="notif-banner"
