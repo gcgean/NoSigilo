@@ -29,7 +29,7 @@ const idade = (d: string | null) => {
   return a > 17 && a < 100 ? a : null;
 };
 
-export default function PerfilNaCasa({ userId, onFechar }: { userId: string | null; onFechar: () => void }) {
+export default function PerfilNaCasa({ userId, onFechar, onPrecisaAssinar }: { userId: string | null; onFechar: () => void; /** Tocar no story fechado abre a oferta. */ onPrecisaAssinar?: () => void }) {
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [fotos, setFotos] = useState<Foto[]>([]);
   const [erro, setErro] = useState(false);
@@ -50,6 +50,7 @@ export default function PerfilNaCasa({ userId, onFechar }: { userId: string | nu
   }, [userId]);
 
   const storyAtual = storyAberto !== null ? stories[storyAberto] : null;
+  const storyFechado = !!storyAtual && !storyAtual.mediaUrl && !storyAtual.text;
   useEffect(() => {
     if (storyAtual?.mediaUrl || storyAtual?.text) void apiClient.post(`/stories/${storyAtual.id}/view`, {}).catch(() => {});
   }, [storyAtual?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -125,14 +126,14 @@ export default function PerfilNaCasa({ userId, onFechar }: { userId: string | nu
             </div>
             <button type="button" onClick={() => setStoryAberto(null)} className="absolute right-3 top-[calc(env(safe-area-inset-top,0px)+1.25rem)] z-10 rounded-full bg-white/15 p-2" aria-label="Fechar stories"><X className="h-5 w-5" /></button>
             {/* Toque na tela: o próximo story; depois do último, volta ao perfil. */}
-            <button type="button" aria-label="Próximo story" onClick={() => setStoryAberto(storyAberto + 1 < stories.length ? storyAberto + 1 : null)}
+            <button type="button" aria-label={storyFechado ? 'Assinar para ver os stories' : 'Próximo story'} onClick={() => storyFechado && onPrecisaAssinar ? onPrecisaAssinar() : setStoryAberto(storyAberto + 1 < stories.length ? storyAberto + 1 : null)}
               className="relative flex min-h-0 flex-1 items-center justify-center">
               {storyAtual.mediaUrl ? (
                 storyAtual.mimeType?.startsWith('video/')
                   ? <video key={storyAtual.id} src={resolveServerUrl(storyAtual.mediaUrl)} autoPlay playsInline controls={false} className="max-h-full max-w-full object-contain" />
                   : <img src={resolveServerUrl(storyAtual.mediaUrl)} alt="" draggable={false} className="max-h-full max-w-full select-none object-contain" />
               ) : !storyAtual.text ? (
-                <span className="px-8 text-center text-sm text-white/70">🔒 Assine para ver os stories</span>
+                <span className="rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-6 py-3 text-center text-base font-bold">🔒 Assine para ver os stories</span>
               ) : null}
               {storyAtual.text && (
                 <span className={storyAtual.mediaUrl ? 'absolute inset-x-4 bottom-8 rounded-xl bg-black/55 p-3 text-center text-base font-semibold' : 'px-8 text-center text-2xl font-bold'}>{storyAtual.text}</span>

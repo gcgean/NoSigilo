@@ -43,4 +43,13 @@ describe('perfil dentro d\'A Casa', () => {
     expect(await screen.findByText(/Assine para ver os stories/)).toBeTruthy();
     expect(apiClient.post).not.toHaveBeenCalled();
   });
+
+  it('sem assinatura, tocar no story fechado abre a oferta', async () => {
+    preparar([story('a', 'ana', { mediaUrl: null })]);
+    const oferta = vi.fn();
+    render(<PerfilNaCasa userId="ana" onFechar={() => {}} onPrecisaAssinar={oferta} />);
+    fireEvent.click(await screen.findByText(/Ver stories/));
+    fireEvent.click(await screen.findByText(/Assine para ver os stories/));
+    expect(oferta).toHaveBeenCalledTimes(1);
+  });
 });

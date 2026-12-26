@@ -272,7 +272,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
             );
           })}
           {miniaturas.length === 1 && !videoAberto && (
-            <p className="min-w-0 flex-1 text-sm leading-snug"><b>{miniaturas[0].dono.nome}</b> está ao vivo 🔥<br /><span className="text-xs text-white/70">{soOlhando ? 'Assine pra ver.' : 'Toque pra assistir.'}</span></p>
+            <button type="button" onClick={() => { if (soOlhando) onPrecisaAssinar(); else setVendo(miniaturas[0].id); }} className="min-h-11 min-w-0 flex-1 text-left text-sm leading-snug"><b>{miniaturas[0].dono.nome}</b> está ao vivo 🔥<br /><span className="text-xs text-white/70">{soOlhando ? 'Assine pra ver.' : 'Toque pra assistir.'}</span></button>
           )}
         </div>
       )}

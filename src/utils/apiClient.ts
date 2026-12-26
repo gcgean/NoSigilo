@@ -10,6 +10,8 @@ const NETWORK_TOAST_COOLDOWN_MS = 8000;
 // ~7s de margem antes de o erro chegar à tela.
 const NETWORK_RETRY_DELAYS_MS = [800, 2000, 4000];
 let lastPremiumToastAt = 0;
+/** Alguém sem assinatura tentou algo n'A Casa: a página abre a oferta. */
+export const EVENTO_CASA_ASSINAR = 'nosigilo:casa-assinar';
 let isHandlingUnauthorized = false;
 const SERVER_RETRY_DELAY_MS = 2000;
 
@@ -116,7 +118,10 @@ apiClient.interceptors.response.use(
       }
     }
     const apiErrorCode = String(error.response?.data?.error || '');
-    if (error.response?.status === 403 && apiErrorCode === 'premium_required') {
+    if (error.response?.status === 403 && apiErrorCode === 'premium_required' && /^\/?casa\//.test(String(error.config?.url || ''))) {
+      // A Casa abre a tela de oferta na hora, em vez de só avisar (26/12/2026).
+      window.dispatchEvent(new Event(EVENTO_CASA_ASSINAR));
+    } else if (error.response?.status === 403 && apiErrorCode === 'premium_required') {
       // Não redireciona automaticamente — cada página trata o paywall por conta própria
       // (Match, Search, Stories, etc. já verificam premiumAccess client-side)
       const now = Date.now();

@@ -6,7 +6,7 @@ import FundoAteABorda from '@/components/FundoAteABorda';
 import { acertarTelaNoIos } from '@/utils/viewportDoIos';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Camera, Crown, Send, Users, X } from 'lucide-react';
-import apiClient from '@/utils/apiClient';
+import apiClient, { EVENTO_CASA_ASSINAR } from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { useSocket } from '@/contexts/SocketContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -210,11 +210,14 @@ function useSegundosAte(iso?: string) {
   return iso ? Math.max(0, Math.round((Date.parse(iso) - agora) / 1000)) : 0;
 }
 
-function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera, comFechar }: { jogo: Jogo; podeFalar: boolean; onJogar: (valor: unknown) => void; onCamera: () => void; /** Deixa espaço no canto para o ✕ não cobrir o contador. */ comFechar?: boolean }) {
+function CartaoDoJogo({ jogo, podeFalar, onJogar: aoJogar, onCamera: aoAbrirCamera, onPrecisaAssinar, comFechar }: { jogo: Jogo; podeFalar: boolean; onJogar: (valor: unknown) => void; onCamera: () => void; onPrecisaAssinar: () => void; /** Deixa espaço no canto para o ✕ não cobrir o contador. */ comFechar?: boolean }) {
   const segundos = useSegundosAte(jogo.fimEm);
   const titulo = TITULO_JOGO[jogo.tipo];
+  // Sem assinatura o botão não fica morto: tocar abre a oferta (26/12/2026).
+  const onJogar = (valor: unknown) => (podeFalar ? aoJogar(valor) : onPrecisaAssinar());
+  const onCamera = () => (podeFalar ? aoAbrirCamera() : onPrecisaAssinar());
   const camera = (rotulo: string) => (
-    <Button size="sm" className="w-full bg-rose-600 hover:bg-rose-500" disabled={!podeFalar} onClick={onCamera}>
+    <Button size="sm" className="w-full bg-rose-600 hover:bg-rose-500" onClick={onCamera}>
       <Camera className="mr-1.5 h-4 w-4" />{rotulo}
     </Button>
   );
@@ -238,7 +241,7 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera, comFechar }: { jogo:
               <button
                 key={i}
                 type="button"
-                disabled={!podeFalar || (jogo.tipo === 'quiz' && jogo.meuVoto != null)}
+                disabled={jogo.tipo === 'quiz' && jogo.meuVoto != null}
                 onClick={() => onJogar(i)}
                 className={cn(
                   'relative overflow-hidden rounded-xl border px-3 py-2 text-left text-sm transition active:scale-[0.98] disabled:opacity-70',
@@ -261,7 +264,7 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera, comFechar }: { jogo:
         <div className="space-y-2">
           {jogo.souAlvo && <p className="text-xs text-amber-200">Vocês são os primeiros da fila: o palco é de vocês se quiserem 👑</p>}
           <div className="grid grid-cols-[1fr_auto] gap-2">
-            <Button size="sm" className="bg-rose-600 hover:bg-rose-500" disabled={!podeFalar} onClick={() => onJogar('subir')}>Subir no palco 🔥</Button>
+            <Button size="sm" className="bg-rose-600 hover:bg-rose-500" onClick={() => onJogar('subir')}>Subir no palco 🔥</Button>
             {jogo.souAlvo && <Button size="sm" variant="outline" className="border-white/30 bg-transparent text-white" onClick={() => onJogar('passo')}>Agora não</Button>}
           </div>
           <p className="text-[11px] text-white/60">A sala vota no que ela faz. Dá pra passar a qualquer momento.</p>
@@ -315,7 +318,6 @@ function CartaoDoJogo({ jogo, podeFalar, onJogar, onCamera, comFechar }: { jogo:
               <Button
                 key={lado}
                 size="sm"
-                disabled={!podeFalar}
                 onClick={() => onJogar(lado)}
                 className={cn(jogo.meuVoto === lado ? 'bg-white text-rose-700 hover:bg-white' : 'bg-rose-600 hover:bg-rose-500')}
               >
@@ -373,7 +375,7 @@ function ContagemRegressiva({ alvo }: { alvo: string | null }) {
 export default function Casa() {
   useDocumentTitle('A Casa');
   const navigate = useNavigate();
-  const { toast } = useToast();
+  const { toast, dismiss } = useToast();
   const { on, off } = useSocket();
   const [info, setInfo] = useState<Info | null>(null);
   const [estado, setEstado] = useState<Estado | null>(null);
@@ -605,7 +607,15 @@ export default function Casa() {
   // Sem assinatura, tocar numa cabine ou numa foto fechada abre a oferta direto
   // (antes só aparecia o aviso "Assine para espiar as cabines", 25/12/2026).
   const soOlhando = estado ? !estado.eu.podeFalar : info ? !info.podeFalar : false;
-  const abrirOferta = useCallback(() => navigate('/subscriptions?origem=casa'), [navigate]);
+  // Já na oferta não empilha outra: o "voltar" do celular tem que cair n'A Casa.
+  const abrirOferta = useCallback(() => { if (window.location.pathname !== '/subscriptions') navigate('/subscriptions?origem=casa'); }, [navigate]);
+  // O servidor respondeu "precisa assinar" em qualquer toque d'A Casa: abre a oferta e
+  // some com o aviso de erro que apareceria por cima dela.
+  useEffect(() => {
+    const abrir = () => { abrirOferta(); setTimeout(() => dismiss(), 0); };
+    window.addEventListener(EVENTO_CASA_ASSINAR, abrir);
+    return () => window.removeEventListener(EVENTO_CASA_ASSINAR, abrir);
+  }, [abrirOferta]); // eslint-disable-line react-hooks/exhaustive-deps
   const espiarCabine = async (cabineId: string, salaId?: string) => {
     if (soOlhando) { abrirOferta(); return; }
     if (salaId && salaId !== estado?.sala.id) await entrar(salaId);
@@ -980,8 +990,7 @@ export default function Casa() {
     } catch (e) {
       if (direto === undefined) setTexto(t);
       setRespondendo(resp);
-      const semAssinatura = (e as any)?.response?.status === 403;
-      toast({ title: erroDe(e, semAssinatura ? 'Assine para falar na sala.' : 'Mensagem não enviada. Confira sua internet e tente de novo.'), variant: 'destructive' });
+      toast({ title: erroDe(e, 'Mensagem não enviada. Confira sua internet e tente de novo.'), variant: 'destructive' });
     } finally {
       if (direto !== undefined) enviandoRapida.current = false;
     }
@@ -1718,7 +1727,7 @@ export default function Casa() {
         && !((estado.jogo.tipo === 'enquete' || estado.jogo.tipo === 'eu_nunca' || estado.jogo.tipo === 'quiz') && estado.jogo.meuVoto != null) && (
         (estado.jogo.souAlvo || estado.jogo.souParte || jogoExpandido === estado.jogo.id) ? (
         <div className="relative">
-          <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} comFechar />
+          <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} onPrecisaAssinar={abrirOferta} comFechar />
           <div className="absolute right-5 top-4 flex gap-1">
             {!estado.jogo.souAlvo && !estado.jogo.souParte && (
               <button type="button" aria-label="Recolher" onClick={() => setJogoExpandido(null)}
@@ -1855,7 +1864,7 @@ export default function Casa() {
             {estado.eu.podeFalar && /foram pra cabine|com a porta aberta/.test(m.texto) && <AcoesDaCabineAnunciada texto={m.texto} />}
             {m.jogoId && estado.jogo?.id === m.jogoId && (
               <div className="-mx-3 mt-1">
-                <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} />
+                <CartaoDoJogo jogo={estado.jogo} podeFalar={estado.eu.podeFalar} onJogar={(v) => void jogar(v)} onCamera={() => abrirCamera(false)} onPrecisaAssinar={abrirOferta} />
               </div>
             )}
             {/* Quebra-gelo (só quem chegou calado vê): tocar manda a resposta na sala. */}
@@ -2051,7 +2060,7 @@ export default function Casa() {
       ) : (
         <div className="border-t border-white/10 px-3 py-3">
           {estado.presentes.length >= 2 && <p className="mb-1.5 text-center text-xs font-semibold text-rose-200">🔥 {estado.presentes.length} pessoas conversando nesta sala agora</p>}
-          <Button className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600" onClick={() => navigate('/subscriptions?origem=casa')}>
+          <Button className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600" onClick={abrirOferta}>
             <Crown className="mr-2 h-4 w-4" /> Assine agora e entre na conversa
           </Button>
           <p className="mt-1 text-center text-[11px] text-white/50">Você está espiando: ninguém vê que você está aqui.</p>
@@ -2067,7 +2076,7 @@ export default function Casa() {
               {estado && estado.presentes.length >= 2 ? `${estado.presentes.length} pessoas estão conversando nesta sala agora. ` : ''}
               Assinando, você fala, brinca com a Lola, paga drinks, vê as fotos e vai pra cabine hoje mesmo.
             </p>
-            <Button size="lg" className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600 font-bold" onClick={() => { setConvitePremium(false); navigate('/subscriptions?origem=casa'); }}>
+            <Button size="lg" className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600 font-bold" onClick={() => { setConvitePremium(false); abrirOferta(); }}>
               <Crown className="mr-2 h-4 w-4" /> Assinar e entrar na conversa
             </Button>
             <Button variant="ghost" className="w-full text-white/60 hover:bg-white/10 hover:text-white" onClick={() => setConvitePremium(false)}>Continuar espiando</Button>
@@ -2435,7 +2444,7 @@ export default function Casa() {
           )}
         </DialogContent>
       </Dialog>
-      <PerfilNaCasa userId={perfilAberto} onFechar={() => setPerfilAberto(null)} />
+      <PerfilNaCasa userId={perfilAberto} onFechar={() => setPerfilAberto(null)} onPrecisaAssinar={soOlhando ? abrirOferta : undefined} />
       <Dialog open={tourPasso !== null && !recebidoAgora && !cabineAberta} onOpenChange={(v) => { if (!v) { setTourPasso(null); try { localStorage.setItem(CHAVE_TOUR, '1'); } catch { /* ok */ } } }}>
         <DialogContent className="z-[9995] max-w-xs text-center">
           {tourPasso !== null && (
