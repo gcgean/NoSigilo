@@ -485,7 +485,13 @@ export default function SearchPage() {
       label: viewerState ? `Outras cidades de ${viewerState}` : 'No seu estado',
       profiles: sameState,
     });
-    if (otherStates.length) groups.push({ label: 'Outros estados por proximidade', profiles: otherStates });
+    // Com raio escolhido, quem está dentro dele em outro estado (o entorno de
+    // Brasília é GO) fica separado de quem está mais longe.
+    const raioKm = radar === 'all' ? null : Number(radar);
+    const pertoOutroEstado = raioKm ? otherStates.filter((p) => p.distanceKm <= raioKm) : [];
+    const longe = raioKm ? otherStates.filter((p) => p.distanceKm > raioKm) : otherStates;
+    if (pertoOutroEstado.length) groups.push({ label: `Até ${raioKm} km, em outro estado`, profiles: pertoOutroEstado });
+    if (longe.length) groups.push({ label: raioKm ? `Mais de ${raioKm} km` : 'Outros estados por proximidade', profiles: longe });
     if (unknown.length) groups.push({ label: 'Outros', profiles: unknown });
     return groups;
   })();

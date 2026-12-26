@@ -8985,6 +8985,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       ? `AND p.id NOT IN (${seenIdsList.map(() => '?').join(',')})`
       : '';
 
+    const maxDistanceKm = req.query.maxDistanceKm ? Number(req.query.maxDistanceKm) : null;
+    // Fora do Brasil (Portugal): ao acabar o próprio país, a distância levava ao
+    // Nordeste brasileiro, o lugar com gente mais perto de Lisboa (26/12/2026). No
+    // modo região e no de km o feed fica no país: acabou o novo, repete o já visto.
+    // O modo "todos" continua mostrando tudo.
+    const foraDoBrasil = !!viewerStateRaw && !CAPITAL_DA_UF[viewerStateRaw];
+    const soNoPais = foraDoBrasil && (cityOnly || maxDistanceKm !== null);
+    const filtroPais = soNoPais ? 'AND u.state IS NOT NULL AND UPPER(TRIM(u.state)) = ?' : '';
+    const paramsPais = soNoPais ? [viewerStateRaw] : [];
+    const vistosIds = new Set<string>();
+    const completaIds = new Set<string>();
     let rows: any[];
     // Se o acervo ainda tem não-vistos além da janela buscada. Necessário
     // porque o ranking corta posts por autor depois daqui: sem isso, uma
@@ -9001,10 +9012,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const unseen = (await queryAll(
         db,
         `${feedSelect}
+         ${filtroPais}
          AND NOT EXISTS (SELECT 1 FROM post_views pv WHERE pv.post_id = p.id AND pv.viewer_id = ?)
          ${justShownClause}
          ${feedOrder} LIMIT ?`,
-        [...baseParams, req.auth!.userId, ...seenIdsList, fetchLimit]
+        [...baseParams, ...paramsPais, req.auth!.userId, ...seenIdsList, fetchLimit]
       )) as any[];
       rows = unseen;
       // A janela veio cheia => ainda há não-vistos no acervo além dela.
@@ -9016,16 +9028,27 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       // mesmo estado, de qualquer data (do mais novo ao mais antigo): a pessoa
       // esgota a região antes de ver gente de longe. A ordenação por
       // proximidade abaixo os põe na frente.
+      // Com raio em km, entra também quem está dentro do raio em outro estado
+      // (26/12/2026): o entorno de Brasília é GO e, para quem escolhia 50 km,
+      // só aparecia se tivesse postado há menos de um dia.
       if (!cityOnly && viewerStateRaw) {
         const idsJa = new Set(unseen.map((r: any) => String(r.id)));
+        const raio = maxDistanceKm !== null && Number.isFinite(maxDistanceKm) && maxDistanceKm > 0 && latRef !== null && lonRef !== null
+          ? { dLat: maxDistanceKm / 111, dLon: maxDistanceKm / (111 * Math.max(0.1, Math.cos((latRef * Math.PI) / 180))) }
+          : null;
         const regionais = (await queryAll(
           db,
           `${feedSelect}
-           AND u.state IS NOT NULL AND UPPER(TRIM(u.state)) = ?
+           AND ((u.state IS NOT NULL AND UPPER(TRIM(u.state)) = ?)
+             ${raio ? 'OR (u.lat BETWEEN ? AND ? AND u.lon BETWEEN ? AND ?)' : ''})
            AND NOT EXISTS (SELECT 1 FROM post_views pv WHERE pv.post_id = p.id AND pv.viewer_id = ?)
            ${justShownClause}
            ORDER BY p.created_at DESC LIMIT 200`,
-          [...baseParams, viewerStateRaw, req.auth!.userId, ...seenIdsList]
+          [
+            ...baseParams, viewerStateRaw,
+            ...(raio ? [latRef! - raio.dLat, latRef! + raio.dLat, lonRef! - raio.dLon, lonRef! + raio.dLon] : []),
+            req.auth!.userId, ...seenIdsList,
+          ]
         )) as any[];
         for (const r of regionais) {
           if (!idsJa.has(String(r.id))) { unseen.push(r); idsJa.add(String(r.id)); }
@@ -9040,13 +9063,31 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         const seenAgain = (await queryAll(
           db,
           `${feedSelect}
+           ${filtroPais}
            AND EXISTS (SELECT 1 FROM post_views pv WHERE pv.post_id = p.id AND pv.viewer_id = ?)
            ${justShownClause}
            ${feedOrder} LIMIT ?`,
-          [...baseParams, req.auth!.userId, ...seenIdsList, fetchLimit - unseen.length]
+          [...baseParams, ...paramsPais, req.auth!.userId, ...seenIdsList, fetchLimit - unseen.length]
         )) as any[];
+        for (const r of seenAgain) vistosIds.add(String(r.id));
         rows = [...unseen, ...seenAgain];
         voltaramVistos = seenAgain.length;
+      }
+      // País com quase nada publicado: completa com o resto, senão o feed fica vazio.
+      if (soNoPais && rows.length < 60) {
+        const idsJa = new Set(rows.map((r: any) => String(r.id)));
+        const resto = (await queryAll(
+          db,
+          `${feedSelect}
+           AND NOT EXISTS (SELECT 1 FROM post_views pv WHERE pv.post_id = p.id AND pv.viewer_id = ?)
+           ${justShownClause}
+           ${feedOrder} LIMIT ?`,
+          [...baseParams, req.auth!.userId, ...seenIdsList, fetchLimit]
+        )) as any[];
+        const novos = resto.filter((r: any) => !idsJa.has(String(r.id)));
+        for (const r of novos) completaIds.add(String(r.id));
+        rows = [...rows, ...novos];
+        moreUnseenInDb = moreUnseenInDb || resto.length >= fetchLimit;
       }
     }
 
@@ -9054,7 +9095,6 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const distanceKmByPostId = new Map<string, number | null>();
     const sameCityByPostId = new Map<string, boolean>();
     const sameStateByPostId = new Map<string, boolean>();
-    const maxDistanceKm = req.query.maxDistanceKm ? Number(req.query.maxDistanceKm) : null;
     let feedInsights = {
       nearbyActiveCount: 0,
       nearbyRadiusKm: null as number | null,
@@ -9476,7 +9516,14 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     } else {
       // No modo regional, proximidade é a regra principal e o tema do dia não
       // pode promover uma publicação distante acima da cidade/estado do perfil.
-      const orderedByTheme = cityOnly ? (proximityRows as any[]) : themeFirst(proximityRows as any[]);
+      // O já visto que voltou fica depois do não visto (a ordenação por
+      // proximidade misturava os dois quando eram da mesma região), e o que só
+      // completa o feed de quem é de fora do Brasil fica por último.
+      const grupo = (r: any) => (completaIds.has(String(r.id)) ? 2 : vistosIds.has(String(r.id)) ? 1 : 0);
+      const naoVistoAntes = vistosIds.size > 0 || completaIds.size > 0
+        ? [0, 1, 2].flatMap((g) => (proximityRows as any[]).filter((r: any) => grupo(r) === g))
+        : (proximityRows as any[]);
+      const orderedByTheme = cityOnly ? naoVistoAntes : themeFirst(naoVistoAntes);
       // Sem OFFSET aqui: a própria exclusão por post_views faz a janela andar.
       // A cada página o que acabou de ser visto sai do conjunto, então o topo
       // da lista já é o "próximo" lote. Aplicar offset por cima disso pularia
@@ -14674,6 +14721,18 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const sameStateOrderBy = viewerState
       ? `CASE WHEN u.state IS NOT NULL AND UPPER(TRIM(u.state)) = '${escapedViewerState}' THEN 0 ELSE 1 END ASC,`
       : '';
+    // Raio escolhido em "Próximos" (26/12/2026): todos dentro do raio vêm antes de
+    // qualquer um de fora, de qualquer estado. Antes o raio só abria a lista e a
+    // faixa de atividade punha alguém ativo de São Paulo na frente do entorno de
+    // Brasília (Luziânia, Valparaíso, que são GO) para quem escolheu 50 km.
+    const raioValido = radarKm !== null && Number.isFinite(radarKm) && radarKm > 0;
+    const dentroDoRaioOrderBy = progressivelyExpandNearby && raioValido && viewerLat !== null && viewerLon !== null
+      ? `CASE WHEN u.lat IS NOT NULL AND u.lon IS NOT NULL
+          AND ((u.lat - ${viewerLat}) * (u.lat - ${viewerLat})) +
+              (((u.lon - ${viewerLon}) * ${Math.cos((viewerLat * Math.PI) / 180)}) *
+               ((u.lon - ${viewerLon}) * ${Math.cos((viewerLat * Math.PI) / 180)})) <= ${((radarKm as number) / 111) ** 2}
+        THEN 0 ELSE 1 END ASC,`
+      : '';
 
     let orderBy: string;
     if (sort === 'new') {
@@ -14707,6 +14766,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const trintaDiasIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       params.push(seteDiasIso, trintaDiasIso, onlineThresholdIso);
       orderBy = `
+        ${dentroDoRaioOrderBy}
         ${sameCityOrderBy}
         ${sameStateOrderBy}
         CASE
