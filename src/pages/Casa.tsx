@@ -2779,16 +2779,24 @@ export default function Casa() {
       <FeedbackDaCasa aberto={feedbackAberto} onFechar={() => setFeedbackAberto(false)} />
       <ConviteDeAmigosDaCasa aberto={conviteAmigos !== null} automatico={conviteAmigos === 'auto'} onFechar={() => setConviteAmigos(null)} />
 
-      <Dialog open={recebidoAgora === 'convite'} onOpenChange={(v) => !v && void responderConvite(false)}>
+      {/* Ver o perfil antes de aceitar (26/12/2026): o convite some enquanto o perfil está aberto e volta ao fechar. */}
+      <Dialog open={recebidoAgora === 'convite' && !perfilAberto} onOpenChange={(v) => !v && void responderConvite(false)}>
         <DialogContent className="z-[9999] max-w-xs">
           <DialogHeader><DialogTitle>🚪 Convite pra cabine</DialogTitle></DialogHeader>
           {convite && (
             <div className="flex flex-col items-center gap-3 text-center">
-              <Avatar p={convite.de} tamanho="h-16 w-16" />
+              {estado?.sala_anonima ? <Avatar p={convite.de} tamanho="h-16 w-16" /> : (
+                <button type="button" onClick={() => setPerfilAberto(convite.de.id)} aria-label={`Ver perfil de ${convite.de.nome}`}>
+                  <Avatar p={convite.de} tamanho="h-16 w-16" />
+                </button>
+              )}
               <p className="text-sm"><b>{convite.de.nome}</b> ({ROTULO_CAT[convite.de.cat]}) quer ir pra cabine com você.</p>
+              {!estado?.sala_anonima && (
+                <Button variant="outline" className="h-11 w-full" data-testid="convite-ver-perfil" onClick={() => setPerfilAberto(convite.de.id)}>👀 Ver perfil antes</Button>
+              )}
               <div className="grid w-full grid-cols-2 gap-2">
-                <Button variant="outline" onClick={() => void responderConvite(false)}>Agora não</Button>
-                <Button className="bg-rose-600 hover:bg-rose-500" onClick={() => void responderConvite(true)}>Topo 🔥</Button>
+                <Button variant="outline" className="h-11" onClick={() => void responderConvite(false)}>Agora não</Button>
+                <Button className="h-11 bg-rose-600 hover:bg-rose-500" onClick={() => void responderConvite(true)}>Topo 🔥</Button>
               </div>
             </div>
           )}
