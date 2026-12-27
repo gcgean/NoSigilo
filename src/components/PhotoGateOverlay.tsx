@@ -1,9 +1,10 @@
 import { outrasJanelasEsperam } from '@/utils/primeiroAcesso';
 import { useRef, useState } from 'react';
-import { Camera, ImagePlus, Eye, Heart, Zap, X } from 'lucide-react';
+import { Camera, ImagePlus, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { profileService, feedService } from '@/services/api';
 import { resolveServerUrl } from '@/utils/serverUrl';
+import AlcanceDaFoto from '@/components/AlcanceDaFoto';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 const EXEMPT_PATHS = ['/profile', '/settings', '/subscriptions', '/plans'];
@@ -82,12 +83,6 @@ export default function PhotoGateOverlay({ pathname }: { pathname: string }) {
     if (file) void handleFile(file);
   };
 
-  const stats = [
-    { icon: Eye,   value: '4×',   label: 'mais visitas ao perfil' },
-    { icon: Heart, value: '8×',   label: 'mais matches recebidos' },
-    { icon: Zap,   value: '100%', label: 'necessário para aparecer na busca' },
-  ];
-
   // z-[35] fica ABAIXO do header (z-40) e do nav inferior (z-40):
   // usuário navega normalmente pelo header/nav mas não interage com o conteúdo bloqueado.
   return (
@@ -136,22 +131,8 @@ export default function PhotoGateOverlay({ pathname }: { pathname: string }) {
                   <h1 className="text-2xl font-bold leading-tight">
                     Seu perfil está invisível
                   </h1>
-                  <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
-                    Perfis sem foto não aparecem na busca, no match ou no feed.
-                    Adicione sua foto agora para começar a fazer conexões.
-                  </p>
+                  <div className="mt-2"><AlcanceDaFoto genero={user.gender} /></div>
                 </div>
-              </div>
-
-              {/* Stats row */}
-              <div className="grid grid-cols-3 gap-2">
-                {stats.map(({ icon: Icon, value, label }) => (
-                  <div key={label} className="flex flex-col items-center gap-1 rounded-xl bg-primary/5 p-3 text-center">
-                    <Icon className="h-4 w-4 text-primary" />
-                    <span className="text-lg font-bold text-primary leading-none">{value}</span>
-                    <span className="text-[10px] text-muted-foreground leading-tight">{label}</span>
-                  </div>
-                ))}
               </div>
 
               {/* Upload zone */}

@@ -14,7 +14,7 @@ vi.mock('@/services/api', () => ({
   marcarPassoCadastro: vi.fn(),
   storiesService: { create: vi.fn().mockResolvedValue({ id: 's1' }) },
   feedService: { createPost: vi.fn().mockResolvedValue({}) },
-  profileService: { updateProfile: vi.fn().mockResolvedValue({}), uploadMedia: vi.fn(), setMainPhoto: vi.fn().mockResolvedValue({}) },
+  profileService: { alcanceDaFoto: vi.fn().mockResolvedValue(null), updateProfile: vi.fn().mockResolvedValue({}), uploadMedia: vi.fn(), setMainPhoto: vi.fn().mockResolvedValue({}) },
 }));
 vi.mock('@/components/CitySearch', () => ({
   CitySearch: ({ value, onChange }: any) => <input aria-label="cidade" value={value} onChange={(e) => onChange(e.target.value)} />,

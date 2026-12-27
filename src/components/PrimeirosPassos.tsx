@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Camera, Check, Loader2, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CitySearch } from '@/components/CitySearch';
+import AlcanceDaFoto from '@/components/AlcanceDaFoto';
 import { useAuth } from '@/contexts/AuthContext';
 import { amostraVideosService, feedService, marcarPassoCadastro, profileService, storiesService } from '@/services/api';
 import { toast } from '@/hooks/use-toast';
@@ -230,7 +231,7 @@ export default function PrimeirosPassos() {
           {passo === 2 && (
             <div className="space-y-4 text-center">
               <h2 className="text-lg font-semibold">Coloque sua foto de perfil</h2>
-              <p className="text-sm text-muted-foreground">Sem foto, você não aparece no Match e na Busca.</p>
+              <AlcanceDaFoto genero={user.gender} />
               <div className="mx-auto flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/40 bg-secondary/30">
                 {foto ? <img src={resolveServerUrl(foto)} alt="Sua foto" className="h-full w-full object-cover" /> : <Camera className="h-10 w-10 text-primary" />}
               </div>

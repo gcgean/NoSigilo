@@ -1607,6 +1607,51 @@ export async function sendConvitePlanosEmail(
   return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '')));
 }
 
+// ─── Convite de volta no mesmo dia, para quem se cadastrou e saiu logo (26/12/2026) ──
+// Só com número real; nunca fala de preço nem de quem tem acesso liberado.
+export function montarVoltaNoMesmoDiaEmail(p: {
+  nome: string; casais: number; mulheres: number; outros: number; onde: 'perto' | 'estado' | null; cidade: string; visitas: number; curtidas: number; semFoto: boolean; entrar: string;
+}) {
+  const primeiro = (p.nome || 'você').split(' ')[0] || 'você';
+  const partes = [
+    p.casais > 0 ? `${p.casais} ${p.casais === 1 ? 'casal' : 'casais'}` : '',
+    p.mulheres > 0 ? `${p.mulheres} ${p.mulheres === 1 ? 'mulher' : 'mulheres'}` : '',
+  ].filter(Boolean);
+  if (!partes.length && p.outros > 0) partes.push(`${p.outros} ${p.outros === 1 ? 'perfil novo' : 'perfis novos'}`);
+  const soUm = p.casais + p.mulheres === 1 || (p.casais + p.mulheres === 0 && p.outros === 1);
+  const quem = partes.join(' e ');
+  const lugar = p.onde === 'perto' ? 'perto de você' : 'no seu estado';
+  const linhas = [
+    ...(quem ? [`📍 <strong>${quem}</strong> ${soUm ? 'chegou' : 'chegaram'} ${p.onde === 'perto' && p.cidade ? `em ${escapeHtml(p.cidade)} e região` : lugar} nesta semana`] : []),
+    ...linhasDeMovimento({ visitas: p.visitas, curtidas: p.curtidas, mensagens: 0 }),
+    ...(p.semFoto ? ['📷 Você ainda está sem foto e não aparece na Busca. Não precisa mostrar o rosto'] : []),
+  ];
+  const assunto = quem
+    ? `${primeiro}, ${quem} ${soUm ? 'chegou' : 'chegaram'} ${lugar}`
+    : p.visitas > 0 ? `${primeiro}, ${p.visitas === 1 ? '1 pessoa visitou' : `${p.visitas} pessoas visitaram`} seu perfil` : `${primeiro}, seu perfil recebeu ${p.curtidas === 1 ? '1 curtida' : `${p.curtidas} curtidas`}`;
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#1a0f14;font-family:Arial,sans-serif;">
+<div style="max-width:580px;margin:0 auto;padding:24px 16px;">
+  <div style="background:#25141b;border-radius:20px;border:1px solid #4a2230;padding:32px 24px;text-align:center;">
+    <h1 style="margin:0 0 20px;font-size:24px;line-height:1.3;font-weight:800;color:#ffffff;">${escapeHtml(primeiro)}, veja o que tem de novo</h1>
+    ${linhas.map((l) => `<div style="padding:13px 14px;border-radius:12px;background:#341a24;margin:0 0 8px;font-size:16px;line-height:1.45;color:#ffe3ec;text-align:left;">${l}</div>`).join('')}
+    <div style="margin:22px 0 0;">
+      <a href="${p.entrar}" style="display:inline-block;background:linear-gradient(135deg,#e83e68,#c0264a);color:white;font-size:17px;font-weight:800;padding:17px 32px;border-radius:14px;text-decoration:none;">${quem ? 'Ver quem chegou' : 'Entrar com um toque'}</a>
+    </div>
+    ${AVISO_ENTRAR}
+    <p style="font-size:12px;color:#9a6b7a;margin:22px 0 0;">🔒 Discreto e só entre maiores de 18.</p>
+  </div>
+</div>
+</body></html>`.trim();
+  return { assunto, html };
+}
+export async function sendVoltaNoMesmoDiaEmail(
+  options: { apiKey?: string; fromEmail?: string; appName?: string; siteUrl?: string },
+  payload: Parameters<typeof montarVoltaNoMesmoDiaEmail>[0] & { to: string }
+) {
+  const { assunto, html } = montarVoltaNoMesmoDiaEmail(payload);
+  return enviarPorResend(options, payload.to, assunto, withUnsubscribe(html, payload.to, (options.siteUrl || 'https://nosigilo.net').replace(/\/$/, '')));
+}
+
 // ─── Novidades d'A Casa para quem já se inscreveu ou já entrou (26/12/2026) ──
 export function montarNovidadesDaCasaEmail(payload: { userName: string; portugal: boolean; entrar: string }) {
   const primeiro = (payload.userName || 'você').split(' ')[0] || 'você';

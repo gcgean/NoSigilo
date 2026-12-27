@@ -6,10 +6,30 @@ import { marcarPassoCadastro } from '@/services/api';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('@/services/api', () => ({ marcarPassoCadastro: vi.fn() }));
+const semana = vi.hoisted(() => vi.fn());
+vi.mock('@/services/api', () => ({ marcarPassoCadastro: vi.fn(), movimentoService: { semana } }));
 
 describe('página do Instagram', () => {
-  beforeEach(() => { vi.clearAllMocks(); auth.user = null; });
+  beforeEach(() => { vi.clearAllMocks(); auth.user = null; localStorage.clear(); semana.mockResolvedValue(null); });
+
+  it('metade vê o número da semana, metade não, e cada lado fica anotado', async () => {
+    semana.mockResolvedValue({ casais: 1682, mulheres: 247, lugar: 'do Brasil' });
+    localStorage.setItem('nosigilo:vem-numero', 'sim');
+    const tela = render(<MemoryRouter><Vem /></MemoryRouter>);
+    expect((await screen.findByText(/estiveram aqui nesta semana/)).textContent).toBe('1.682 casais e 247 mulheres do Brasil estiveram aqui nesta semana');
+    expect(marcarPassoCadastro).toHaveBeenCalledWith('ig_num_sim');
+    tela.unmount();
+    localStorage.setItem('nosigilo:vem-numero', 'nao');
+    render(<MemoryRouter><Vem /></MemoryRouter>);
+    await vi.waitFor(() => expect(marcarPassoCadastro).toHaveBeenCalledWith('ig_num_nao'));
+    expect(screen.queryByText(/estiveram aqui nesta semana/)).toBeNull();
+  });
+
+  it('sem número suficiente, a página fica como era e não conta no teste', async () => {
+    render(<MemoryRouter><Vem /></MemoryRouter>);
+    await vi.waitFor(() => expect(semana).toHaveBeenCalled());
+    expect(vi.mocked(marcarPassoCadastro).mock.calls).toEqual([['ig_abriu']]);
+  });
 
   it('diz que é adulto, mede a abertura e leva ao cadastro com o perfil escolhido', () => {
     render(<MemoryRouter><Vem /></MemoryRouter>);

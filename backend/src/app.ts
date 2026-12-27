@@ -3,6 +3,8 @@ import { ordenarStories } from './ordemDosStories.js';
 import { cifrarSegredo, conferirCodigo, decifrarSegredo, enderecoOtpauth, hashRecuperacao, normalizarRecuperacao, novoSegredo, novosCodigosDeRecuperacao } from './totp.js';
 import { montarCrescimento, paisDaConta } from './crescimentoBase.js';
 import { assinantesPorCadastro } from './assinantesPorCadastro.js';
+import { GENTE, runVoltaNoMesmoDia } from './voltaNoMesmoDia.js';
+import { alcanceDaFoto, movimentoDaSemana } from './movimentoDaRegiao.js';
 import { MODO_PONTE } from './modoPonte.js';
 import cors from 'cors';
 import { textoDaDica, ESPERA_EM_DIAS, TOTAL_DE_DICAS, pediuParaParar, RESPOSTA_PARAR, RESPOSTA_AUTOMATICA } from './dicasChat.js';
@@ -39,7 +41,7 @@ import { estatisticasDosVideos, gostoDoLeitor, ordenarParaLeitor, postsComVideo,
 import { redeSocialDaVisita, rotuloDaRede } from './origemVisita.js';
 import { EVENTO_DESAFIO, PREMIO_DESAFIO_CENTS, DIAS_DAS_BOAS_VINDAS, diaEmBrasilia as diaBrasilia, quandoPostar, semanaDoDesafio, semanaPassada, situacaoNoRanking, taxaDaComissao, textoBoasVindas, textoDaComissao, textoMaterialNovo, emailDoPromotor, diaDoProximoPix, type TipoEmailPromotor, type Posicao } from './promotores.js';
 import { DIAS_NA_ABA, MAX_AVISOS_POR_SEMANA, bloqueiosEntre, combinaComOQueProcura, lerLookingFor, leitorDaLinha, motivoSemBoasVindas, novosParaLeitor, perfisNovosDesde, registrarBoasVindas, textoDoAviso } from './novosNaRegiao.js';
-import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendConvitePlanosEmail, sendNovidadesDaCasaEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
+import { sendPasswordResetCodeEmail, sendReengagementEmail, sendPromoterCampaignEmail, sendPromoterIncentiveEmail, sendPromoterRulesNoticeEmail, sendPromoterMonthlySummaryEmail, sendPromoterPaymentReceiptEmail, sendAdminAlertEmail, sendWinbackEmail, sendModerationEmail, sendWeekendEngagementEmail, sendCasaConviteEmail, sendPerfilBombandoEmail, sendVoltaPremiumEmail, sendConvitePlanosEmail, sendVoltaNoMesmoDiaEmail, sendNovidadesDaCasaEmail, sendPromotorEmail, sendSupportReplyEmail, sendTwoFactorCodeEmail, sendNewDeviceLoginEmail, sendEmbaixadorOficialEmail, sendCasaAbriuEmail } from './email.js';
 import { CODIGO_VERIFICACAO_MIN, codigoVerificacaoVencido, limparDadosDaFoto } from './verificacaoDadosFoto.js';
 import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmail, montarLembreteRenovacao, montarVoltaRenovacao, montarFimDoTeste, sendLembretePixEmail } from './emailRenovacao.js';
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
@@ -3378,8 +3380,8 @@ async function runWeekendEngagementBlast(db: DbHandle, env: Env) {
       ? `TO_CHAR(u.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
       : 'u.last_seen_at';
     const contagens = ehDomingo
-      ? `, (SELECT COUNT(*) FROM profile_visits pv WHERE pv.visited_user_id = u.id AND pv.created_at > ${vistoEm}) AS visitas,
-         (SELECT COUNT(*) FROM likes l WHERE l.target_type = 'user' AND l.target_id = u.id AND l.created_at > ${vistoEm}) AS curtidas,
+      ? `, (SELECT COUNT(*) FROM profile_visits pv JOIN users v ON v.id = pv.visitor_user_id WHERE pv.visited_user_id = u.id AND ${GENTE} AND pv.created_at > ${vistoEm}) AS visitas,
+         (SELECT COUNT(*) FROM likes l JOIN users v ON v.id = l.user_id WHERE l.target_type = 'user' AND l.target_id = u.id AND ${GENTE} AND l.created_at > ${vistoEm}) AS curtidas,
          (SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
             WHERE (c.user_a_id = u.id OR c.user_b_id = u.id) AND m.sender_id != u.id AND m.is_read = 0 AND m.created_at > ${vistoEm}) AS mensagens`
       : '';
@@ -3936,6 +3938,28 @@ const avisoDePlano = (db: DbHandle, env: Env, io?: () => SocketIOServer | undefi
   await sendPushToUser({ db, env }, { userId: a.userId, payload: { title: a.title, body: a.body, url: a.url, tag: a.tag } });
 };
 
+let voltaNoMesmoDiaRodando = false;
+/** Convite de volta para o homem que se cadastrou e saiu logo. Regras em voltaNoMesmoDia.ts. */
+export async function enviarVoltaNoMesmoDia(db: DbHandle, env: Env, agora = Date.now()) {
+  if (voltaNoMesmoDiaRodando || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return null;
+  voltaNoMesmoDiaRodando = true;
+  try {
+    const siteUrl = env.FRONTEND_ORIGIN || 'https://nosigilo.net';
+    return await runVoltaNoMesmoDia(db, {
+      modo: await getSystemSetting(db, 'volta_mesmo_dia'), agora,
+      email: async (p) => {
+        const entrar = await criarLinkDeEntrada(db, { userId: p.userId, campanha: 'volta_dia', siteUrl, caminho: p.onde ? '/chat?aba=regiao' : '/feed' });
+        if (!entrar) return false;
+        await sendVoltaNoMesmoDiaEmail({ apiKey: env.RESEND_API_KEY, fromEmail: env.RESEND_FROM_EMAIL, appName: 'NoSigilo', siteUrl }, { ...p, entrar });
+        return true;
+      },
+      push: (userId) => sendPushToUser({ db, env }, { userId, payload: { title: 'Chegou gente nova na sua região', body: 'Toque para ver quem combina com você.', url: '/chat?aba=regiao', tag: 'volta-dia' } }),
+    });
+  } finally {
+    voltaNoMesmoDiaRodando = false;
+  }
+}
+
 export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
   const check = () => {
     const now = new Date(Date.now() - 3 * 60 * 60 * 1000); // horário de Brasília (UTC-3)
@@ -3950,6 +3974,7 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     void runAvisoPlanos(db, avisoDePlano(db, env)).catch((err) => console.error('[planos-aviso] fatal', err));
     void runConvitePlanos(db, env).catch((err) => console.error('[planos-convite] fatal', err));
     void runNovidadesDaCasa(db, env).catch((err) => console.error('[casa-novidades] fatal', err));
+    void enviarVoltaNoMesmoDia(db, env).catch((err) => console.error('[volta-dia] fatal', err));
     void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
     void lembretesDosPlanos(db, avisoDePlano(db, env), haversineKm).catch((err) => console.error('[encontros] lembrete', err));
   };
@@ -8463,6 +8488,35 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     }
   });
 
+  // Página do link do Instagram: casais e mulheres que entraram na semana. O estado vem do
+  // Cloudflare (cabeçalho cf-region-code, se ligado lá); sem ele, o número é do Brasil.
+  app.get('/api/public/movimento', async (req, res) => {
+    try {
+      const pais = String(getHeaderValue(req, 'cf-ipcountry') ?? 'BR').toUpperCase();
+      const uf = pais === 'BR' ? String(getHeaderValue(req, 'cf-region-code') ?? '').toUpperCase() : '';
+      res.json({ movimento: pais === 'BR' ? await movimentoDaSemana(db, uf) : null });
+    } catch (error) {
+      console.error('[public/movimento]', error);
+      res.json({ movimento: null });
+    }
+  });
+
+  // Quem veria a pessoa se ela tivesse foto (contagem, sem nomes).
+  app.get('/api/profile/alcance-da-foto', requireAuth(env, db), async (req, res) => {
+    try {
+      const u = (await queryOne(db, 'SELECT id, gender, city, state, lat, lon, looking_for_json FROM users WHERE id = ?', [req.auth!.userId])) as any;
+      const alcance = u && await alcanceDaFoto(db, {
+        id: String(u.id), gender: String(u.gender || ''), city: String(u.city || ''), state: String(u.state || ''),
+        lat: u.lat == null ? null : Number(u.lat), lon: u.lon == null ? null : Number(u.lon),
+        lookingFor: (safeJsonParse(u.looking_for_json) as string[] | null) ?? [],
+      }, haversineKm, matchesLookingFor);
+      res.json({ alcance: alcance || null });
+    } catch (error) {
+      console.error('[alcance-da-foto]', error);
+      res.json({ alcance: null });
+    }
+  });
+
   app.get('/api/app/stats', async (req, res) => {
     try {
       const totalRow = await queryOne(db, `SELECT COUNT(*) as c FROM users WHERE is_banned = 0 AND deactivated_by_admin = 0`, []);
@@ -8502,6 +8556,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     'inicio_casal', 'inicio_mulher', 'inicio_homem', 'inicio_outro',
     // Página do link do Instagram (/vem).
     'ig_abriu', 'ig_casal', 'ig_mulher', 'ig_homem',
+    // Teste na /vem: metade vê quantos casais e mulheres entraram na semana.
+    'ig_num_sim', 'ig_num_nao',
     // Página do link da descrição do YouTube (/youtube).
     'yt_abriu', 'yt_casal', 'yt_mulher', 'yt_homem',
     // Novelinhas: página pública /historias (trecho) e convite para cadastrar.

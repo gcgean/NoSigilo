@@ -421,7 +421,15 @@ export const experienceService = {
 };
 
 // Profile Service
+export type AlcanceDaFoto = { casais: number; mulheres: number; homens: number; outros: number; onde: string };
+
 export const profileService = {
+  /** Quantas pessoas ativas da região curtem o tipo de perfil de quem está logado. */
+  alcanceDaFoto: async (): Promise<AlcanceDaFoto | null> => {
+    const response = await apiClient.get('/profile/alcance-da-foto');
+    return response.data?.alcance ?? null;
+  },
+
   getProfile: async () => {
     const response = await apiClient.get('/profile');
     return response.data;
@@ -1279,6 +1287,14 @@ export const espiarService = {
   regiao: async (uf: string, interesse?: string): Promise<RegiaoPublica> => {
     const response = await apiClient.get('/public/regiao', { params: { uf, interesse } });
     return response.data;
+  },
+};
+
+/** Casais e mulheres que entraram na semana (página do Instagram). */
+export const movimentoService = {
+  semana: async (): Promise<{ casais: number; mulheres: number; lugar: string } | null> => {
+    const response = await apiClient.get('/public/movimento');
+    return response.data?.movimento ?? null;
   },
 };
 
