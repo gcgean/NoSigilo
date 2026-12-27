@@ -285,6 +285,23 @@ describe('A Casa: ao vivo com plateia', () => {
     for (const u of quem) await post(u, 'cuckold/sair').expect(200);
   }, 90_000);
 
+  it('outra tela da mesma conta (aba esquecida, endereço antigo) não tira da sala quem está ao vivo', async () => {
+    const eva = await criar('Eva', 'Casal (Ele/Ela)');
+    await post(eva, 'cuckold/entrar').expect(200);
+    // A pessoa foi para o Salão nesta tela e entrou no ar.
+    await post(eva, 'salao/entrar').expect(200);
+    const { id } = (await publicar(eva, { sala: 'salao' }).expect(200)).body;
+    await post(eva, `plateia/${id}/pronta`).expect(200);
+    // A aba esquecida pinga a sala antiga: sabe que a pessoa está em outra e não volta.
+    expect((await post(eva, 'cuckold/ping')).body).toEqual({ dentro: false, outraSala: 'salao' });
+    expect((await post(eva, 'cuckold/entrar', { voltando: true })).body.error).toBe('em_outra_sala');
+    expect((await post(eva, `plateia/${id}/pulso`).expect(200)).body.ok).toBe(true);
+    expect((await post(eva, 'salao/entrar')).body.exibicoes).toMatchObject([{ id, minha: true }]);
+    // Trocar de sala de propósito continua encerrando o ao vivo.
+    await post(eva, 'cuckold/entrar').expect(200);
+    expect((await post(eva, `plateia/${id}/pulso`)).status).toBe(410);
+  }, 60_000);
+
   it('dois ao mesmo tempo entram; parou enquanto conectava, corta', async () => {
     const [a, b] = [await criar('Um'), await criar('Dois')];
     for (const u of [a, b]) await post(u, 'cuckold/entrar').expect(200);

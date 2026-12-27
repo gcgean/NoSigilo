@@ -553,10 +553,10 @@ export default function Casa() {
     return () => clearInterval(t);
   }, [carregar, salaAtual, cabinesDaCasaAberto]);
 
-  const entrar = useCallback(async (salaId: string, silencioso = false) => {
+  const entrar = useCallback(async (salaId: string, silencioso = false, voltando = false) => {
     setEntrando(salaId);
     try {
-      const { data } = await apiClient.post(`/casa/${salaId}/entrar`);
+      const { data } = await apiClient.post(`/casa/${salaId}/entrar`, voltando ? { voltando: true } : {});
       // Os recados reservados não ficam no servidor: ao voltar para a mesma sala, continuam na tela.
       setEstado((antes) => {
         const recados = antes?.sala.id === data.sala.id ? antes!.mensagens.filter((m) => m.reservada) : [];
@@ -564,6 +564,13 @@ export default function Casa() {
       });
     } catch (e) {
       const dados = (e as any)?.response?.data;
+      if (dados?.error === 'em_outra_sala') {
+        // Outra tela levou a pessoa para outra sala: esta sai da sala sem puxar de volta.
+        toast({ title: '📱 A Casa está aberta em outra tela', description: 'Para não derrubar o que está rolando lá, esta tela saiu da sala.' });
+        setEstado(null);
+        void carregar();
+        return;
+      }
       if (String(dados?.error).startsWith('suruba_') && dados?.titulo) {
         // 19/12/2026: mostra quanto falta (em 18/12, 112 solteiros barrados e nenhum entrou depois).
         if (!silencioso) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
@@ -708,7 +715,7 @@ export default function Casa() {
     const pingar = async () => {
       try {
         const { data } = await apiClient.post(`/casa/${salaAtual}/ping`);
-        if (!data?.dentro) void entrar(salaAtual, true);
+        if (!data?.dentro) void entrar(salaAtual, true, true);
       } catch { /* sem rede: tenta no próximo */ }
     };
     const t = setInterval(pingar, 25_000);

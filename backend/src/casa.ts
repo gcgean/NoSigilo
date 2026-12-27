@@ -3816,6 +3816,12 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const sala = salaDe(req);
     if (!sala) { res.status(404).json({ error: 'not_found' }); return; }
     const userId = userDe(req);
+    // Volta automática (o ping não achou a pessoa): se ela está em outra sala, quem a levou foi
+    // outra tela. Não puxa de volta: em 26/12 uma aba esquecida derrubava o ao vivo da outra.
+    if ((req.body as any)?.voltando === true) {
+      const outra = [...salas.values()].find((s) => s !== sala && s.presentes.has(userId));
+      if (outra) { res.status(409).json({ error: 'em_outra_sala', sala: outra.id, message: 'A Casa está aberta em outra tela.' }); return; }
+    }
     // O estado da sala diz se dá para se exibir ao vivo: precisa da configuração já lida.
     await lerVivo().catch(() => {});
     // Mede as recusas (cota de homens, Suruba, sala trancada...) em casa_uso:
@@ -3985,7 +3991,13 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       if (voltou) avisarPresentes(sala);
     }
     else if (sala.espiando.has(userId)) sala.espiando.set(userId, Date.now());
-    else { res.json({ dentro: false }); return; }
+    else {
+      // Está em outra sala: foi outra tela (outra aba, o endereço antigo, outro aparelho) que
+      // levou a pessoa. Esta tela não entra de novo, senão as duas se puxam e o ao vivo cai.
+      const outra = [...salas.values()].find((s) => s !== sala && s.presentes.has(userId));
+      res.json({ dentro: false, ...(outra ? { outraSala: outra.id } : {}) });
+      return;
+    }
     res.json({ dentro: true });
   });
 

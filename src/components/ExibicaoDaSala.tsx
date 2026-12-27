@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize2, Mic, MicOff, Minimize2, RefreshCw, X } from 'lucide-react';
+import { Maximize2, Mic, MicOff, Minimize2, RefreshCw, X, Zap, ZapOff } from 'lucide-react';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,7 @@ import { publicar, type Publicacao } from '@/utils/plateia';
 import { abrirCamera } from '@/components/AoVivoDaCabine';
 import VerAoVivo from '@/components/VerAoVivo';
 import { useMusicaBaixa } from '@/utils/musicaDaCasa';
+import { ehCelular, ligarFlash, temFlash } from '@/utils/flash';
 import { CampoDaLive, ComentariosDaLive, useConversaDaLive } from '@/components/ConversaDaLive';
 
 export type Exibicao = { id: string; minha: boolean; dono: { id: string; nome: string; avatar: string | null; cat: string }; ate: number; assistindo: number };
@@ -60,6 +61,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   const [frente, setFrente] = useState(true);
   const [temSom, setTemSom] = useState(false);
   const [som, setSom] = useState(false);
+  const [flash, setFlash] = useState(false);
   const [vendo, setVendo] = useState<string | null>(null);
   const [cheio, setCheio] = useState(false);
   const [fotos, setFotos] = useState<Record<string, string>>({});
@@ -79,7 +81,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
     pub.current?.parar(); pub.current = null;
     minha.current?.getTracks().forEach((t) => t.stop()); minha.current = null;
     if (video.current) video.current.srcObject = null;
-    setPasso('nada'); setSom(false); setTemSom(false); setAbrindo(false);
+    setPasso('nada'); setSom(false); setTemSom(false); setAbrindo(false); setFlash(false);
     if (aviso && estava) toast({ title: aviso });
   }, [toast]);
   const pararRef = useRef(parar);
@@ -113,6 +115,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
       if (oculto) {
         minha.current?.getAudioTracks().forEach((t) => { t.enabled = false; });
         setSom(false);
+        void ligarFlash(minha.current?.getVideoTracks()[0], false); setFlash(false);
         relogio = setTimeout(() => pararRef.current('Seu ao vivo terminou porque você saiu da tela.'), OCULTO_MS);
       }
     };
@@ -135,21 +138,37 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
       parar();
     } finally { setAbrindo(false); }
   };
-  const trocarCamera = async () => {
+  /** Devolve se trocou. A câmera nova começa com o flash apagado. */
+  const trocarCamera = async (): Promise<boolean> => {
     const atual = minha.current;
-    if (!atual) return;
+    if (!atual) return false;
     const nova = !frente;
     // No celular só uma câmera abre por vez: solta a de agora antes.
     atual.getVideoTracks().forEach((t) => { t.stop(); atual.removeTrack(t); });
     const s = await abrirCamera(nova, false).catch(() => abrirCamera(frente, false).catch(() => null));
     const trilha = s?.getVideoTracks()[0];
-    if (!trilha || minha.current !== atual) { trilha?.stop(); return; }
+    if (!trilha || minha.current !== atual) { trilha?.stop(); return false; }
     trilha.enabled = document.visibilityState !== 'hidden';
     atual.addTrack(trilha);
     pub.current?.trocarVideo(trilha);
     if (video.current) { video.current.srcObject = null; video.current.srcObject = atual; void video.current.play?.()?.catch?.(() => {}); }
     setFrente(nova);
+    setFlash(false);
+    return true;
   };
+  // Flash só existe na câmera de trás: na da frente, o toque vira a câmera e já acende.
+  const alternarFlash = async () => {
+    const quer = frente ? true : !flash;
+    if (frente && !(await trocarCamera())) return;
+    if (await ligarFlash(minha.current?.getVideoTracks()[0], quer)) setFlash(quer);
+    else toast({ title: 'Este aparelho não deixa ligar o flash pelo navegador 😕', description: 'A câmera de trás continua ligada: dá para usar a luz do ambiente.' });
+  };
+  const trilhaDeVideo = minha.current?.getVideoTracks()[0];
+  const mostrarFlash = temFlash(trilhaDeVideo) || (frente && ehCelular());
+  const botaoDoFlash = (classe: string) => mostrarFlash && (
+    <button type="button" onClick={() => void alternarFlash()} aria-label={flash ? 'Apagar o flash' : 'Acender o flash'} aria-pressed={flash}
+      className={cn(classe, flash && 'bg-amber-300 text-black')}>{flash ? <Zap className="h-5 w-5" /> : <ZapOff className="h-5 w-5" />}</button>
+  );
   const entrarNoAr = async (avisar = false) => {
     const stream = minha.current;
     if (!stream) return;
@@ -232,6 +251,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
           <ComentariosDaLive conversa={minhaConversa} souDono className="bottom-14" />
           <div className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2">
             {temSom && <button type="button" onClick={alternarSom} aria-label={som ? 'Desligar o microfone' : 'Ligar o microfone'} className={cn(redondo, som && 'bg-white text-black')}>{som ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</button>}
+            {botaoDoFlash(redondo)}
             <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className={redondo}><RefreshCw className="h-5 w-5" /></button>
             <button type="button" onClick={() => parar()} className="h-11 rounded-full bg-red-600 px-5 text-sm font-bold active:scale-95">Encerrar</button>
           </div>
@@ -311,6 +331,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
                 <p className="text-lg font-black">Confira antes de aparecer</p>
                 <div className="relative overflow-hidden rounded-2xl bg-black">
                   <video ref={mostrarMinha} autoPlay muted playsInline className={cn('max-h-[45dvh] w-full object-contain', frente && '-scale-x-100')} />
+                  {passo === 'previa' && botaoDoFlash('absolute bottom-2 right-16 flex h-11 w-11 items-center justify-center rounded-full bg-black/60')}
                   {passo === 'previa' && <button type="button" onClick={() => void trocarCamera()} aria-label="Trocar de câmera" className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60"><RefreshCw className="h-5 w-5" /></button>}
                 </div>
                 <p className="text-sm text-white/80">Só você está vendo. O microfone começa <b>desligado</b>. Dura até 15 minutos.</p>
