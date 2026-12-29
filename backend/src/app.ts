@@ -457,24 +457,21 @@ const corteDoResumo = () => new Date(Date.now() - DIAS_AINDA_ABERTOS * 86_400_00
 
 export async function totalDeVisitas(db: DbHandle) {
   const corte = corteDoResumo();
-  const [resumo, recentes] = (await Promise.all([
-    queryOne(db, `SELECT COALESCE(SUM(visitas), 0) AS c FROM site_visits_daily
-                   WHERE dia < ? AND origin_type = '' AND device_type = '' AND country = ''`, [corte]),
-    queryOne(db, 'SELECT COUNT(*) AS c FROM site_visits WHERE created_at >= ?', [corte]),
-  ])) as any[];
+  // Uma consulta por vez: o relatório de visitas só pode ocupar uma conexão.
+  const resumo = (await queryOne(db, `SELECT COALESCE(SUM(visitas), 0) AS c FROM site_visits_daily
+                   WHERE dia < ? AND origin_type = '' AND device_type = '' AND country = ''`, [corte])) as any;
+  const recentes = (await queryOne(db, 'SELECT COUNT(*) AS c FROM site_visits WHERE created_at >= ?', [corte])) as any;
   return { c: Number(resumo?.c || 0) + Number(recentes?.c || 0) };
 }
 
 /** Visitas por aparelho ou origem, da maior para a menor. Vazio vira `vazioVira` (null = descarta). */
 export async function visitasPor(db: DbHandle, coluna: 'device_type' | 'origin_type', vazioVira: string | null) {
   const corte = corteDoResumo();
-  const [resumo, recentes] = (await Promise.all([
-    // A linha com as três dimensões vazias é o total do dia, não uma combinação.
-    queryAll(db, `SELECT ${coluna} AS k, SUM(visitas) AS c FROM site_visits_daily
+  // A linha com as três dimensões vazias é o total do dia, não uma combinação.
+  const resumo = (await queryAll(db, `SELECT ${coluna} AS k, SUM(visitas) AS c FROM site_visits_daily
                    WHERE dia < ? AND NOT (origin_type = '' AND device_type = '' AND country = '')
-                   GROUP BY ${coluna}`, [corte]),
-    queryAll(db, `SELECT ${coluna} AS k, COUNT(*) AS c FROM site_visits WHERE created_at >= ? GROUP BY ${coluna}`, [corte]),
-  ])) as any[][];
+                   GROUP BY ${coluna}`, [corte])) as any[];
+  const recentes = (await queryAll(db, `SELECT ${coluna} AS k, COUNT(*) AS c FROM site_visits WHERE created_at >= ? GROUP BY ${coluna}`, [corte])) as any[];
   const soma = new Map<string, number>();
   for (const r of [...resumo, ...recentes]) {
     let k = String(r.k ?? '').trim();
@@ -4861,6 +4858,9 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     await apagar('DELETE FROM app_ratings WHERE user_id = ?', u);
     await apagar('DELETE FROM promoter_support_messages WHERE promoter_user_id = ?', u);
     await apagar('DELETE FROM system_settings WHERE key = ?', [`support_handoff:${userId}`]);
+    // Relatório guardado do painel que cite esta pessoa (quem mais acessa, últimas visitas).
+    // Pelo id: a esta altura o e-mail da conta já foi trocado.
+    await apagar("DELETE FROM system_settings WHERE key LIKE 'cache_visitas:%' AND value LIKE ?", [`%${userId}%`]);
     await apagar('UPDATE site_visits SET user_id = NULL WHERE user_id = ?', u);
     await apagar('UPDATE site_events SET user_id = NULL WHERE user_id = ?', u);
     await apagar('UPDATE funil_assinatura SET user_id = NULL WHERE user_id = ?', u);
@@ -24854,17 +24854,36 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   const cacheVisitas = new Map<string, { emMs: number; dados: unknown }>();
   // As ~17 consultas do relatório rodavam todas juntas e ocupavam 6 núcleos do
   // banco por ~30 s: o app inteiro ficava lento enquanto o admin recalculava.
-  // Em fila, de 2 em 2, leva um pouco mais e não derruba o resto.
-  const emFila = async (tarefas: Array<() => Promise<unknown>>, deUmaVez = 2): Promise<any[]> => {
-    const saida: unknown[] = new Array(tarefas.length);
-    let proxima = 0;
-    await Promise.all(Array.from({ length: Math.min(deUmaVez, tarefas.length) }, async () => {
-      while (proxima < tarefas.length) {
-        const i = proxima++;
-        saida[i] = await tarefas[i]();
-      }
-    }));
+  // 29/12/2026: agora uma por vez. O painel tem 4 conexões com o banco; de 2 em
+  // 2 o relatório tomava metade delas por minutos e Finanças, Usuários e
+  // Denúncias estouravam o tempo e apareciam zerados.
+  const emFila = async (tarefas: Array<() => Promise<unknown>>): Promise<any[]> => {
+    const saida: unknown[] = [];
+    for (const tarefa of tarefas) saida.push(await tarefa());
     return saida;
+  };
+  // Cópia no banco: a memória some a cada reinício e o painel recalculava tudo
+  // justo quando o servidor está mais ocupado.
+  const APROVEITA_VISITAS_MS = 48 * 3_600_000;
+  const lerVisitasDoBanco = async (chave: string) => {
+    if (cacheVisitas.has(chave)) return;
+    try {
+      const salvo = safeJsonParse(await getSystemSetting(db, `cache_visitas:${chave}`)) as any;
+      if (salvo && Number.isFinite(salvo.emMs) && salvo.dados && !cacheVisitas.has(chave)) {
+        cacheVisitas.set(chave, { emMs: Number(salvo.emMs), dados: salvo.dados });
+      }
+    } catch { /* sem cópia: calcula */ }
+  };
+  const salvarVisitasNoBanco = async (chave: string, emMs: number, dados: unknown) => {
+    try {
+      await setSystemSetting(db, `cache_visitas:${chave}`, JSON.stringify({ emMs, dados }));
+      // O relatório cita nomes e e-mails de quem mais acessa: não fica além do uso.
+      await run(db, "DELETE FROM system_settings WHERE key LIKE 'cache_visitas:%' AND updated_at < ?",
+        [new Date(Date.now() - APROVEITA_VISITAS_MS).toISOString()]);
+      await persist();
+    } catch (erro) {
+      console.error('[admin/analytics/visits] não guardou a cópia no banco', erro);
+    }
   };
   const visitasEmCurso = new Map<string, Promise<unknown>>();
   // 08/12/2026: cada combinação de filtros tinha sua trava, então trocar o
@@ -24941,6 +24960,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
 
   app.get('/api/admin/analytics/visits', requireAuth(env, db), requireAdmin(), async (req, res) => {
     const chave = `${String(req.query.limit || '')}|${String(req.query.cityUsersPeriodDays || '')}|${String(req.query.accessPeriodDays || '')}`;
+    await lerVisitasDoBanco(chave);
     const guardado = cacheVisitas.get(chave);
     const recalculoInterno = req.headers['x-recalcular-visitas'] === '1';
     if (guardado && !recalculoInterno && Date.now() - guardado.emMs < VALIDADE_VISITAS_MS) {
@@ -24951,7 +24971,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     // segundo plano. Antes, quem abria depois do vencimento esperava as ~17
     // consultas sobre 1,9 milhão de visitas (8 a 14 s). O recálculo é um pedido
     // interno a esta mesma rota, com o mesmo login, marcado para ignorar o cache.
-    if (guardado && !recalculoInterno && Date.now() - guardado.emMs < 48 * 3_600_000) {
+    if (guardado && !recalculoInterno && Date.now() - guardado.emMs < APROVEITA_VISITAS_MS) {
       res.json(guardado.dados);
       if (!visitasEmCurso.has(chave)) {
         const porta = Number(process.env.PORT || 4001);
@@ -24996,7 +25016,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     (res as any).json = (corpo: unknown) => {
       visitasEmCurso.delete(chave);
       if (res.statusCode < 400) {
-        cacheVisitas.set(chave, { emMs: Date.now(), dados: corpo });
+        const emMs = Date.now();
+        cacheVisitas.set(chave, { emMs, dados: corpo });
+        void salvarVisitasNoBanco(chave, emMs, corpo);
         resolver(corpo);
       } else {
         rejeitar(new Error('falha ao calcular as visitas'));
@@ -25085,13 +25107,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         // poucas linhas); só os últimos dias, ainda abertos, contam o detalhe.
         async () => {
           const corte = corteDoResumo();
-          const [resumo, recentes] = (await Promise.all([
-            queryAll(db, `SELECT dia AS day, visitas AS c FROM site_visits_daily
+          const resumo = (await queryAll(db, `SELECT dia AS day, visitas AS c FROM site_visits_daily
                            WHERE dia >= ? AND dia < ? AND origin_type = '' AND device_type = '' AND country = ''`,
-              [thirtyDaysAgoIso.slice(0, 10), corte]),
-            queryAll(db, `SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c FROM site_visits
-                           WHERE created_at >= ? GROUP BY SUBSTR(created_at, 1, 10)`, [corte]),
-          ])) as any[][];
+            [thirtyDaysAgoIso.slice(0, 10), corte])) as any[];
+          const recentes = (await queryAll(db, `SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c FROM site_visits
+                           WHERE created_at >= ? GROUP BY SUBSTR(created_at, 1, 10)`, [corte])) as any[];
           return [...resumo, ...recentes]
             .sort((a, b) => String(b.day).localeCompare(String(a.day)))
             .slice(0, 30);
@@ -25209,15 +25229,13 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         // 3 h na virada, irrelevante num gráfico de 30 dias). Recentes: detalhe.
         async () => {
           const corte = corteDoResumo();
-          const [resumo, recentes] = (await Promise.all([
-            queryAll(db, `SELECT dia AS day, unicos AS c FROM site_visits_daily
+          const resumo = (await queryAll(db, `SELECT dia AS day, unicos AS c FROM site_visits_daily
                            WHERE dia >= ? AND dia < ? AND origin_type = '' AND device_type = '' AND country = ''`,
-              [thirtyDaysAgoIso.slice(0, 10), corte]),
-            queryAll(db, `SELECT ${localDayExpr} AS day, ${uniqueUserExpr} AS c
+            [thirtyDaysAgoIso.slice(0, 10), corte])) as any[];
+          const recentes = (await queryAll(db, `SELECT ${localDayExpr} AS day, ${uniqueUserExpr} AS c
                            FROM site_visits sv
                            WHERE sv.created_at >= ? AND LENGTH(sv.created_at) >= 13
-                           GROUP BY day`, [`${corte}T03:00:00.000Z`]),
-          ])) as any[][];
+                           GROUP BY day`, [`${corte}T03:00:00.000Z`])) as any[];
           return [...resumo, ...recentes].sort((a, b) => String(a.day).localeCompare(String(b.day)));
         },
       ]);
@@ -25253,6 +25271,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         timezone: row.timezone ? String(row.timezone) : null,
         language: row.language ? String(row.language) : null,
         deviceType: row.device_type ? String(row.device_type) : 'desktop',
+        // Permite achar e apagar a cópia guardada quando a pessoa exclui a conta.
+        userId: row.user_id ? String(row.user_id) : null,
         userName: row.user_name ? String(row.user_name) : null,
         userEmail: row.user_email ? String(row.user_email) : null,
       }));

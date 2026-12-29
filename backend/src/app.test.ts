@@ -6304,6 +6304,10 @@ describe('nosigilo backend', () => {
     await run(ctx.db, 'INSERT INTO messages (id, conversation_id, sender_id, content, created_at) VALUES (?, ?, ?, ?, ?)', [`msg-leo-${foto}`, cid, leoId, 'mensagem do leo', agora]);
     await run(ctx.db, "UPDATE users SET lat = -3.7, lon = -38.5, city = 'Fortaleza', state = 'CE', bio = 'minha bio' WHERE id = ?", [biaId]);
     await run(ctx.db, "INSERT INTO compras_tokens (id, user_id, pacote, tokens, valor_cents, metodo, order_id, status, criado_em) VALUES (?, ?, 'p150', 150, 990, 'PIX', ?, 'pago', ?)", [`compra-${foto}`, biaId, `ord-${foto}`, agora]);
+    // Relatório de visitas guardado no banco: some o que cita a pessoa, fica o resto.
+    for (const [k, v] of [['por-id', `{"userId":"${biaId}"}`], ['de-outro', `{"userId":"${leoId}"}`]]) {
+      await run(ctx.db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)', [`cache_visitas:${k}`, v, agora]);
+    }
     await ctx.db.persist();
     await request(ctx.app).get(`/uploads/${foto}.webp`).expect(200);
 
@@ -6317,6 +6321,7 @@ describe('nosigilo backend', () => {
     expect(await conta('SELECT COUNT(*) AS c FROM comments WHERE user_id = ?', [biaId])).toBe(0);
     expect(await conta('SELECT COUNT(*) AS c FROM likes WHERE user_id = ?', [biaId])).toBe(0);
     expect(await conta('SELECT COUNT(*) AS c FROM messages WHERE sender_id = ?', [biaId])).toBe(0);
+    expect(((await ctx.db.queryAll("SELECT key FROM system_settings WHERE key LIKE 'cache_visitas:%'", [])) as any[]).map((r) => r.key)).toEqual(['cache_visitas:de-outro']);
     // O que é do outro continua: a mensagem e o post do Leo.
     expect(await conta('SELECT COUNT(*) AS c FROM messages WHERE sender_id = ?', [leoId])).toBe(1);
     expect(await conta('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?', [leoId])).toBe(1);

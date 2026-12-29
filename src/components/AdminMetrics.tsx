@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { adminService } from '@/services/api';
+import NaoCarregou from '@/components/admin/NaoCarregou';
 import { cn } from '@/lib/utils';
 import {
   Users, TrendingUp, Activity, DollarSign,
@@ -98,7 +99,10 @@ export default function AdminMetrics() {
     );
   }
 
-  const m = data!;
+  // Servidor sem resposta: antes a tela inteira do painel quebrava aqui.
+  if (!data) return <NaoCarregou oQue="Métricas" onTentar={() => void load()} />;
+
+  const m = data;
   const total = m.acquisition.total;
   const maxCity = Math.max(...m.acquisition.byCity.map((c) => c.count), 1);
   const maxState = Math.max(...m.acquisition.byState.map((s) => s.count), 1);

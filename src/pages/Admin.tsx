@@ -1,4 +1,5 @@
 import CotacaoEuro from '@/components/admin/CotacaoEuro';
+import NaoCarregou, { numeroDoPainel } from '@/components/admin/NaoCarregou';
 import ConversaDaDenuncia from '@/components/ConversaDaDenuncia';
 import PromoterAssets from '@/components/PromoterAssets';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -392,6 +393,19 @@ function getUsageHealth(percent: number) {
   return { label: 'Saudável', tone: 'text-emerald-600', bar: 'bg-emerald-500' };
 }
 
+/** O que o painel busca ao abrir, com o nome que aparece para o admin. */
+const PARTES_DO_PAINEL = {
+  fotos: 'Fotos',
+  usuarios: 'Usuários',
+  logs: 'Logs',
+  financas: 'Finanças',
+  cobranca: 'Cobrança',
+  denuncias: 'Denúncias',
+  receita: 'Relatório de receita',
+  pix: 'Pix não pago',
+} as const;
+type ParteDoPainel = keyof typeof PARTES_DO_PAINEL;
+
 export default function Admin() {
   const USERS_PAGE_SIZE = 200;
   const { user, updateUser } = useAuth();
@@ -485,6 +499,22 @@ export default function Admin() {
   const usersFilterMountedRef = useRef(false);
   const usersSentinelRef = useRef<HTMLDivElement | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Partes do painel que já chegaram. O que não está aqui aparece como "—" e
+  // com botão de tentar de novo, nunca como zero.
+  const [carregadas, setCarregadas] = useState<ParteDoPainel[]>([]);
+  const carregadasRef = useRef(new Set<ParteDoPainel>());
+  const marcarCarregada = useCallback((parte: ParteDoPainel) => {
+    if (carregadasRef.current.has(parte)) return;
+    carregadasRef.current.add(parte);
+    setCarregadas([...carregadasRef.current]);
+  }, []);
+  const [tentativaDoPainel, setTentativaDoPainel] = useState(0);
+  const [tentativaAssinaturas, setTentativaAssinaturas] = useState(0);
+  const [tentativaFunil, setTentativaFunil] = useState(0);
+  const numero = (parte: ParteDoPainel, valor: string | number) => numeroDoPainel(carregadas.includes(parte), isLoading, valor);
+  const naoCarregou = (parte: ParteDoPainel) => !isLoading && !carregadas.includes(parte);
+  const partesQueFaltam = isLoading ? [] : (Object.keys(PARTES_DO_PAINEL) as ParteDoPainel[]).filter((p) => !carregadas.includes(p));
+  const tentarPainelDeNovo = () => setTentativaDoPainel((n) => n + 1);
   const [busyPhotoId, setBusyPhotoId] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AdminSettings>({ subscriptionsEnabled: true });
@@ -593,22 +623,35 @@ export default function Admin() {
 
     const load = async () => {
       setIsLoading(true);
+      // Ao tentar de novo, busca só o que faltou: o que já está na tela (e pode
+      // ter sido mexido) fica como está, e o servidor não refaz tudo.
+      const chegou = new Set<ParteDoPainel>();
+      const buscar = async <T,>(parte: ParteDoPainel, pedir: () => Promise<T>): Promise<T | null> => {
+        if (carregadasRef.current.has(parte)) return null;
+        try {
+          const dados = await pedir();
+          chegou.add(parte);
+          return dados;
+        } catch {
+          return null;
+        }
+      };
       try {
         const [rawPhotos, rawUsersResult, rawLogs, rawFinance, rawSettings, rawReportsResult, rawRevenue, rawPixAbandon] = await Promise.all([
-          adminService.getPendingPhotos().catch(() => []),
-          adminService.getUsers({ page: 1, limit: USERS_PAGE_SIZE }).catch(() => []),
-          adminService.getLogs().catch(() => []),
-          adminService.getFinanceSummary().catch(() => null),
-          adminService.getSettings().catch(() => null),
-          adminService.getReports('pending').catch(() => []),
-          adminService.getRevenueReport().catch(() => null),
-          adminService.getPixAbandonment().catch(() => null),
+          buscar('fotos', () => adminService.getPendingPhotos()),
+          buscar('usuarios', () => adminService.getUsers({ page: 1, limit: USERS_PAGE_SIZE })),
+          buscar('logs', () => adminService.getLogs()),
+          buscar('financas', () => adminService.getFinanceSummary()),
+          buscar('cobranca', () => adminService.getSettings()),
+          buscar('denuncias', () => adminService.getReports('pending')),
+          buscar('receita', () => adminService.getRevenueReport()),
+          buscar('pix', () => adminService.getPixAbandonment()),
         ]);
         const rawReports = rawReportsResult;
 
         if (cancelled) return;
 
-        setPhotos(
+        if (chegou.has('fotos')) setPhotos(
           Array.isArray(rawPhotos)
             ? rawPhotos.map((photo) => {
                 const item = isRecord(photo) ? photo : {};
@@ -639,18 +682,20 @@ export default function Admin() {
             pendingReportCounts.set(targetId, (pendingReportCounts.get(targetId) || 0) + 1);
           }
         }
-        setUsers(
-          normalizedUsers.mapped.map((entry) => ({
-            ...entry,
-            reports: pendingReportCounts.get(entry.id) || 0,
-          }))
-        );
-        setUsersTotal(normalizedUsers.total);
-        setUsersPage(normalizedUsers.page);
-        setHasMoreUsers(normalizedUsers.hasMore);
-        setUsersOnlineNow(normalizedUsers.onlineNow);
+        if (chegou.has('usuarios')) {
+          setUsers(
+            normalizedUsers.mapped.map((entry) => ({
+              ...entry,
+              reports: pendingReportCounts.get(entry.id) || 0,
+            }))
+          );
+          setUsersTotal(normalizedUsers.total);
+          setUsersPage(normalizedUsers.page);
+          setHasMoreUsers(normalizedUsers.hasMore);
+          setUsersOnlineNow(normalizedUsers.onlineNow);
+        }
 
-        setLogs(
+        if (chegou.has('logs')) setLogs(
           Array.isArray(rawLogs)
             ? rawLogs.map((entry) => {
                 const item = isRecord(entry) ? entry : {};
@@ -664,13 +709,14 @@ export default function Admin() {
               })
             : []
         );
-        setFinance(isRecord(rawFinance) ? { ...DEFAULT_FINANCE, ...rawFinance } as FinanceSummary : DEFAULT_FINANCE);
-        setRevenueReport(rawRevenue ?? null);
-        setPixAbandon(rawPixAbandon ?? null);
-        setSettings({
+        if (chegou.has('financas')) setFinance(isRecord(rawFinance) ? { ...DEFAULT_FINANCE, ...rawFinance } as FinanceSummary : DEFAULT_FINANCE);
+        if (chegou.has('receita')) setRevenueReport(rawRevenue ?? null);
+        if (chegou.has('pix')) setPixAbandon(rawPixAbandon ?? null);
+        if (chegou.has('cobranca')) setSettings({
           subscriptionsEnabled: rawSettings?.subscriptionsEnabled !== false,
         });
-        setReports(
+        chegou.forEach(marcarCarregada);
+        if (chegou.has('denuncias')) setReports(
           Array.isArray(rawReports)
             ? rawReports.map((entry) => {
                 const item = isRecord(entry) ? entry : {};
@@ -710,7 +756,7 @@ export default function Admin() {
     return () => {
       cancelled = true;
     };
-  }, [toast]);
+  }, [toast, tentativaDoPainel, marcarCarregada]);
 
   // ── Quem gerou PIX e não pagou (lista para recuperação) ─────────────────────
   const loadPixAbandoners = async () => {
@@ -851,7 +897,7 @@ export default function Admin() {
       .catch(() => { if (!cancelled) setFunnel(null); })
       .finally(() => { if (!cancelled) setFunnelLoading(false); });
     return () => { cancelled = true; };
-  }, [funnelPeriod]);
+  }, [funnelPeriod, tentativaFunil]);
 
   // Analytics de assinaturas (dados reais do Hub) — carrega em separado para não
   // travar o load principal do admin (a chamada ao Hub pode levar alguns segundos).
@@ -864,7 +910,7 @@ export default function Admin() {
       .catch(() => { if (!cancelled) { setSubAnalytics(null); setSubAnalyticsError(true); } })
       .finally(() => { if (!cancelled) setSubAnalyticsLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [tentativaAssinaturas]);
 
   // Endpoint pesado (~17 queries em paralelo sobre site_visits) — em vez de
   // esconder falha/timeout mostrando cards zerados como se fossem dado real,
@@ -967,6 +1013,7 @@ export default function Admin() {
 
     if (mode === 'replace') {
       setUsers(mapped);
+      marcarCarregada('usuarios');
     } else {
       setUsers((prev) => {
         const seen = new Set(prev.map((u) => u.id));
@@ -1341,6 +1388,10 @@ export default function Admin() {
         </div>
       </div>
 
+      {partesQueFaltam.length > 0 && (
+        <NaoCarregou className="mb-6" oQue={partesQueFaltam.map((p) => PARTES_DO_PAINEL[p]).join(', ')} onTentar={tentarPainelDeNovo} />
+      )}
+
       <div className="grid grid-cols-1 gap-4 mb-6 sm:grid-cols-2 xl:grid-cols-5">
         <Card className="p-4 glass">
           <div className="flex items-center gap-3">
@@ -1348,7 +1399,7 @@ export default function Admin() {
               <Users className="w-5 h-5 text-primary" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{usersTotal}</p>
+              <p className="text-2xl font-bold">{numero('usuarios', usersTotal)}</p>
               <p className="text-xs text-muted-foreground">Usuários</p>
             </div>
           </div>
@@ -1359,7 +1410,7 @@ export default function Admin() {
               <Image className="w-5 h-5 text-warning" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{photos.length}</p>
+              <p className="text-2xl font-bold">{numero('fotos', photos.length)}</p>
               <p className="text-xs text-muted-foreground">Fotos</p>
             </div>
           </div>
@@ -1370,7 +1421,7 @@ export default function Admin() {
               <DollarSign className="w-5 h-5 text-success" />
             </div>
             <div>
-              <p className="text-2xl font-bold">R$ {Number(finance.revenue || 0).toLocaleString('pt-BR')}</p>
+              <p className="text-2xl font-bold">{numero('financas', `R$ ${Number(finance.revenue || 0).toLocaleString('pt-BR')}`)}</p>
               <p className="text-xs text-muted-foreground">Receita</p>
             </div>
           </div>
@@ -1381,7 +1432,7 @@ export default function Admin() {
               <TrendingUp className="w-5 h-5 text-gold" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{Number(finance.subscribers || 0)}</p>
+              <p className="text-2xl font-bold">{numero('financas', Number(finance.subscribers || 0))}</p>
               <p className="text-xs text-muted-foreground">Assinantes</p>
             </div>
           </div>
@@ -1392,7 +1443,7 @@ export default function Admin() {
               <Globe2 className="w-5 h-5 text-primary" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{Number(visitAnalytics.total || 0)}</p>
+              <p className="text-2xl font-bold">{numeroDoPainel(Number(visitAnalytics.total || 0) > 0, visitAnalyticsLoading, Number(visitAnalytics.total || 0))}</p>
               <p className="text-xs text-muted-foreground">Visitas registradas</p>
             </div>
           </div>
@@ -1404,7 +1455,7 @@ export default function Admin() {
           <div className="space-y-1">
             <p className="text-sm font-semibold text-brand-pink">Assinaturas da rede</p>
             <h3 className="text-xl font-semibold">
-              {settings.subscriptionsEnabled ? 'Cobrança premium ativa' : 'Cobrança premium desligada'}
+              {!carregadas.includes('cobranca') ? (isLoading ? 'Carregando…' : 'Situação da cobrança não carregou') : settings.subscriptionsEnabled ? 'Cobrança premium ativa' : 'Cobrança premium desligada'}
             </h3>
             <p className="text-sm text-muted-foreground">
               Desligando esta opção, os bloqueios premium deixam de valer e a área de planos para de oferecer checkout.
@@ -1412,11 +1463,11 @@ export default function Admin() {
           </div>
           <div className="flex items-center gap-3 self-start rounded-2xl border bg-background px-4 py-3">
             <span className={settings.subscriptionsEnabled ? 'text-sm font-medium text-emerald-600' : 'text-sm font-medium text-muted-foreground'}>
-              {settings.subscriptionsEnabled ? 'Ativadas' : 'Desativadas'}
+              {!carregadas.includes('cobranca') ? '—' : settings.subscriptionsEnabled ? 'Ativadas' : 'Desativadas'}
             </span>
             <Switch
               checked={settings.subscriptionsEnabled}
-              disabled={isSavingSettings}
+              disabled={isSavingSettings || !carregadas.includes('cobranca')}
               onCheckedChange={(checked) => void handleToggleSubscriptions(Boolean(checked))}
             />
           </div>
@@ -1629,6 +1680,8 @@ export default function Admin() {
 
             {isLoading ? (
               <div className="py-12 text-center text-muted-foreground">Carregando...</div>
+            ) : naoCarregou('fotos') ? (
+              <NaoCarregou oQue="Fotos" onTentar={tentarPainelDeNovo} />
             ) : photos.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <Check className="w-12 h-12 mx-auto mb-4" />
@@ -1932,7 +1985,7 @@ export default function Admin() {
                 {isLoadingMoreUsers && users.length === 0
                   ? 'Buscando…'
                   : <>
-                      <strong className="text-foreground">{usersTotal}</strong> usuário(s) encontrado(s)
+                      <strong className="text-foreground">{numero('usuarios', usersTotal)}</strong> usuário(s) encontrado(s)
                       {showOnlyShowcase ? <> · {filteredUsers.length} na vitrine</> : null}
                     </>}
               </p>
@@ -2113,7 +2166,9 @@ export default function Admin() {
                   </div>
                 </div>
               ))}
-              {!isLoading && filteredUsers.length === 0 ? (
+              {naoCarregou('usuarios') ? (
+                <NaoCarregou oQue="Usuários" onTentar={tentarPainelDeNovo} />
+              ) : !isLoading && filteredUsers.length === 0 ? (
                 <div className="text-sm text-muted-foreground">Nenhum usuário encontrado.</div>
               ) : null}
               {/* Rolagem infinita: sentinel observado carrega a próxima página sozinho */}
@@ -2147,13 +2202,15 @@ export default function Admin() {
                 </Button>
                 <Badge variant="outline" className="gap-1">
                   <Flag className="w-3 h-3" />
-                  {reports.length} pendente(s)
+                  {numero('denuncias', reports.length)} pendente(s)
                 </Badge>
               </div>
             </div>
 
             {isLoading ? (
               <div className="py-12 text-center text-muted-foreground">Carregando...</div>
+            ) : naoCarregou('denuncias') ? (
+              <NaoCarregou oQue="Denúncias" onTentar={tentarPainelDeNovo} />
             ) : reports.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <Check className="w-12 h-12 mx-auto mb-4" />
@@ -2317,9 +2374,7 @@ export default function Admin() {
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
               </div>
             ) : (subAnalyticsError || !subAnalytics) ? (
-              <p className="py-6 text-sm text-muted-foreground">
-                Não foi possível carregar os dados de billing do Hub agora. Tente recarregar em instantes.
-              </p>
+              <NaoCarregou oQue="Painel de Assinaturas" onTentar={() => setTentativaAssinaturas((n) => n + 1)} />
             ) : (() => {
               const a = subAnalytics;
               const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -2462,20 +2517,20 @@ export default function Admin() {
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground">Receita Total</span>
                   <span className="text-2xl font-bold text-success">
-                    R$ {Number(finance.revenue || 0).toLocaleString('pt-BR')}
+                    {numero('financas', `R$ ${Number(finance.revenue || 0).toLocaleString('pt-BR')}`)}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground">Assinantes Ativos</span>
-                  <span className="font-semibold">{Number(finance.subscribers || 0)}</span>
+                  <span className="font-semibold">{numero('financas', Number(finance.subscribers || 0))}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground">Novos Hoje</span>
-                  <span className="font-semibold text-brand-pink">+{Number(finance.newToday || 0)}</span>
+                  <span className="font-semibold text-brand-pink">{numero('financas', `+${Number(finance.newToday || 0)}`)}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground">Taxa de Churn</span>
-                  <span className="font-semibold">{Number(finance.churnRate || 0)}%</span>
+                  <span className="font-semibold">{numero('financas', `${Number(finance.churnRate || 0)}%`)}</span>
                 </div>
               </div>
             </Card>
@@ -2485,19 +2540,19 @@ export default function Admin() {
               <div className="space-y-3 text-sm text-muted-foreground">
                 <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/30">
                   <span>Usuários carregados</span>
-                  <span className="font-semibold text-foreground">{users.length} / {usersTotal}</span>
+                  <span className="font-semibold text-foreground">{numero('usuarios', `${users.length} / ${usersTotal}`)}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/30">
                   <span>Online simultâneos</span>
-                  <span className="font-semibold text-foreground">{usersOnlineNow}</span>
+                  <span className="font-semibold text-foreground">{numero('usuarios', usersOnlineNow)}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/30">
                   <span>Fotos retornadas</span>
-                  <span className="font-semibold text-foreground">{photos.length}</span>
+                  <span className="font-semibold text-foreground">{numero('fotos', photos.length)}</span>
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/30">
                   <span>Logs retornados</span>
-                  <span className="font-semibold text-foreground">{logs.length}</span>
+                  <span className="font-semibold text-foreground">{numero('logs', logs.length)}</span>
                 </div>
               </div>
             </Card>
@@ -2543,7 +2598,7 @@ export default function Admin() {
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
               </div>
             ) : !funnel ? (
-              <p className="mt-4 text-sm text-muted-foreground">Não foi possível carregar o funil agora.</p>
+              <NaoCarregou className="mt-4" oQue="Funil de conversão" onTentar={() => setTentativaFunil((n) => n + 1)} />
             ) : (() => {
               const f = funnel;
               const max = Math.max(1, ...f.funnel.map((s) => s.count));
@@ -2643,6 +2698,8 @@ export default function Admin() {
                   <p className="text-xs text-muted-foreground">Geraram e assinaram</p>
                 </div>
               </div>
+            ) : naoCarregou('pix') ? (
+              <NaoCarregou className="mt-4" oQue="Pix não pago" onTentar={tentarPainelDeNovo} />
             ) : (
               <p className="mt-4 text-sm text-muted-foreground">
                 Ainda sem dados elegíveis. A métrica passa a contar as gerações de PIX a partir de agora
@@ -2990,7 +3047,9 @@ export default function Admin() {
         <TabsContent value="logs">
           <div className="glass rounded-xl p-6">
             <h3 className="font-semibold mb-4">Logs do Sistema</h3>
-            {logs.length === 0 ? (
+            {naoCarregou('logs') ? (
+              <NaoCarregou oQue="Logs" onTentar={tentarPainelDeNovo} />
+            ) : logs.length === 0 ? (
               <div className="text-sm text-muted-foreground">A API atual não retornou logs.</div>
             ) : (
               <div className="space-y-2">
