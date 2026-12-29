@@ -6,6 +6,7 @@ import { assinantesPorCadastro } from './assinantesPorCadastro.js';
 import { GENTE, runVoltaNoMesmoDia } from './voltaNoMesmoDia.js';
 import { alcanceDaFoto, movimentoDaSemana } from './movimentoDaRegiao.js';
 import { MODO_PONTE } from './modoPonte.js';
+import { textoDosPagamentosFalhos, type FalhaDePagamento } from './avisoPagamentosFalhos.js';
 import { argumentosDaConversao, avisoDeFilaParada, FilaDeVideo, TEMPO_MAX_CONVERSAO_MS } from './conversaoDeVideo.js';
 import cors from 'cors';
 import { textoDaDica, ESPERA_EM_DIAS, TOTAL_DE_DICAS, pediuParaParar, RESPOSTA_PARAR, RESPOSTA_AUTOMATICA } from './dicasChat.js';
@@ -4498,12 +4499,6 @@ export function startRenewalReminderScheduler(db: DbHandle, env: Env) {
 // A cada 30 min pergunta ao Hub o que não foi aprovado nas últimas 6 h e avisa
 // só o que ainda não avisou (chaves guardadas em system_settings). Quem já está
 // com acesso liberado agora (pagou depois, por outro meio) não entra no aviso.
-const ROTULO_FALHA: Record<string, string> = {
-  cartao_recusado: '💳 Cartão recusado',
-  cartao_desistiu: '🚪 Desistiu na página do cartão',
-  pix_nao_pago: '⏳ Pix gerado e não pago (2 h)',
-  renovacao_recusada: '🔁 Renovação recusada',
-};
 const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 let falhasPagamentoRodando = false;
 async function avisarFalhasDePagamento(db: DbHandle, env: Env) {
@@ -4525,7 +4520,7 @@ async function avisarFalhasDePagamento(db: DbHandle, env: Env) {
     // Na primeira execução só marca o que já existia, para não despejar 6 h de uma vez.
     if (primeiraVez || !novos.length) return;
 
-    const linhas: string[] = [];
+    const falhas: FalhaDePagamento[] = [];
     // Oferta de Pix (09/12/2026): quem desistiu ou teve o cartão recusado e
     // ainda está sem acesso recebe notificação + push com o Pix, no máximo uma
     // vez a cada 24 h. Portugal fica de fora (lá o pagamento é no cartão).
@@ -4558,15 +4553,14 @@ async function avisarFalhasDePagamento(db: DbHandle, env: Env) {
         }
       }
       const quem = u?.name ? `${escHtml(String(u.name))} (${escHtml(String(u.email || i.email || ''))})` : escHtml(String(i.email || 'cliente sem e-mail'));
-      const hora = new Date(i.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-      const valor = (Number(i.valorCents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-      linhas.push(`${ROTULO_FALHA[i.tipo] ?? i.tipo} · ${hora} · ${valor}\n   ${quem}`);
+      falhas.push({
+        tipo: i.tipo, em: i.em, valorCents: Number(i.valorCents || 0), quem,
+        chave: String(u?.id || i.email || i.customerId || ''),
+      });
     }
     if (ofertou) await setSystemSetting(db, 'oferta_pix_apos_cartao', JSON.stringify(ofertas));
-    if (!linhas.length) return;
-    const mostradas = linhas.slice(0, 25);
-    const texto = `❌ <b>Pagamentos não aprovados (${linhas.length})</b>\n\n${mostradas.join('\n')}` +
-      (linhas.length > mostradas.length ? `\n\n… e mais ${linhas.length - mostradas.length}` : '');
+    const texto = textoDosPagamentosFalhos(falhas);
+    if (!texto) return;
     await notifyAdminsTelegram({ db, env }, texto, 'pagamentos_falhos');
   } catch (err) {
     console.error('[pagamentos-falhos] falhou:', err);
