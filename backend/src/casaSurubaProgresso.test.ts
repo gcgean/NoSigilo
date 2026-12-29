@@ -7,26 +7,9 @@ import { initDb, run, queryAll } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { entrarNosTestes } from './entrarNosTestes.js';
-import { minutosNaCasa, textoDaSuruba } from './casa.js';
+import { minutosNaCasa } from './casa.js';
 
-// 22/12/2026: em 19/12 a Suruba barrou 97 solteiros e só 1 entrou depois.
-describe('A Casa: recusa da Suruba mostra quanto falta', () => {
-  it('mostra primeiro o tempo e a conversa, depois pontos e curtidas', () => {
-    const t = textoDaSuruba({ pontos: 3, curtidas: 1, minutos: 8, falas: 1 }, null);
-    expect(t.titulo).toBe('🔒 Suruba: faltam 12 min na Casa e 2 mensagens nas salas');
-    expect(t.dica).toContain('Ou faça 10 pontos (você tem 3)');
-    expect(t.dica).toContain('2 curtidas de casais ou mulheres (você tem 1)');
-  });
-
-  it('acerta o singular', () => {
-    expect(textoDaSuruba({ pontos: 0, curtidas: 0, minutos: 30, falas: 2 }, null).titulo).toBe('🔒 Suruba: falta 1 mensagem nas salas');
-    expect(textoDaSuruba({ pontos: 0, curtidas: 0, minutos: 19, falas: 5 }, null).titulo).toBe('🔒 Suruba: falta 1 min na Casa');
-  });
-
-  it('avisa da brincadeira que está rolando agora', () => {
-    expect(textoDaSuruba({ pontos: 0, curtidas: 0, minutos: 0, falas: 0 }, 'Agora mesmo tem votação no Salão Principal!').dica.startsWith('Agora mesmo tem votação')).toBe(true);
-  });
-
+describe('A Casa: tempo dentro das salas', () => {
   it('soma as visitas da noite, trocando de sala ou caindo', () => {
     const e = (tipo: string, hhmm: string) => ({ tipo, created_at: `2026-12-26T${hhmm}:00.000Z` });
     const agora = Date.parse('2026-12-26T01:40:00.000Z');
@@ -35,7 +18,7 @@ describe('A Casa: recusa da Suruba mostra quanto falta', () => {
   });
 });
 
-describe('A Casa: solteiro que conversou entra na Suruba, com vagas; um toque dá pontos', () => {
+describe('A Casa: Suruba para quem assina, espiada de 5 minutos; um toque dá pontos', () => {
   let db: DbHandle;
   let app: ReturnType<typeof createApp>;
   let dbFile: string;
@@ -58,14 +41,14 @@ describe('A Casa: solteiro que conversou entra na Suruba, com vagas; um toque d�
     if (existsSync(dbFile)) unlinkSync(dbFile);
   });
 
-  async function criar(nome: string, gender: string) {
+  async function criar(nome: string, gender: string, premium = true) {
     const id = `u-${nome}-${Math.random().toString(16).slice(2)}`.toLowerCase();
     const email = `${id}@example.com`;
     const agora = new Date().toISOString();
     await run(db,
       `INSERT INTO users (id, email, password_hash, name, is_verified, is_premium, is_admin, created_at, trial_started_at, trial_ends_at, invite_status, gender)
-       VALUES (?, ?, ?, ?, 1, 1, 0, ?, ?, '2099-01-01T00:00:00.000Z', 'approved', ?)`,
-      [id, email, bcrypt.hashSync('senha123', 4), nome, agora, agora, gender]);
+       VALUES (?, ?, ?, ?, 1, ?, 0, ?, ?, ?, 'approved', ?)`,
+      [id, email, bcrypt.hashSync('senha123', 4), nome, premium ? 1 : 0, agora, agora, premium ? '2099-01-01T00:00:00.000Z' : '2020-01-01T00:00:00.000Z', gender]);
     await db.persist();
     return { id, token: await entrarNosTestes(app, email, 'senha123') };
   }
@@ -73,58 +56,61 @@ describe('A Casa: solteiro que conversou entra na Suruba, com vagas; um toque d�
     request(app).post(`/api/casa/${sala}/${rota}`).set('Authorization', `Bearer ${u.token}`).send(corpo);
   const casa = () => app.get('casaAvisos') as { tick: () => Promise<void>; iniciarJogo: (s: string, t: string) => Promise<void> };
 
-  it('20 minutos e 3 mensagens liberam, só 3 por vez, e o próximo da fila é chamado', async () => {
+  it('assinante entra na Suruba sem tarefa: 4 vagas, depois 2 homens por casal, e a fila chama', async () => {
     const homens = [];
-    for (let i = 1; i <= 5; i++) homens.push(await criar(`H${i}`, 'Homem'));
+    for (let i = 1; i <= 7; i++) homens.push(await criar(`H${i}`, 'Homem'));
     const casais = [];
-    for (let i = 1; i <= 6; i++) casais.push(await criar(`C${i}`, 'Casal (Ele/Ela)'));
+    for (let i = 1; i <= 3; i++) casais.push(await criar(`C${i}`, 'Casal (Ele/Ela)'));
     // Tarde de terça com a Casa aberta por fora do horário: a Suruba já nasce destrancada.
     vi.useFakeTimers({ toFake: ['Date'] });
     const inicio = Date.parse('2026-12-22T15:00:00-03:00');
-    const em = (min: number, s = 0) => vi.setSystemTime(new Date(inicio + min * 60_000 + s * 1000));
-    em(0);
+    vi.setSystemTime(new Date(inicio));
     await run(db, "INSERT INTO system_settings (key, value, updated_at) VALUES ('casa_aberta_ate', ?, ?)", [new Date(inicio + 3 * 3_600_000).toISOString(), new Date().toISOString()]);
     await casa().tick();
-    for (const c of casais) expect((await post(c, 'glory', 'entrar')).status).toBe(200);
-    for (const h of homens) expect((await post(h, 'cuckold', 'entrar')).status).toBe(200);
-
-    // Recém-chegado: barrado, com o que falta; e a fila não aceita quem ainda não merece.
-    const cedo = await post(homens[0], 'glory', 'entrar');
-    expect(cedo.status).toBe(403);
-    expect(cedo.body.titulo).toBe('🔒 Suruba: faltam 20 min na Casa e 3 mensagens nas salas');
-    expect((await post(homens[0], 'glory', 'fila', { entrar: true })).body.error).toBe('suruba_merito');
-
-    // Os quatro primeiros conversam; o quinto fica calado.
-    for (let m = 1; m <= 3; m++) {
-      em(m * 5);
-      for (const [i, h] of homens.slice(0, 4).entries()) {
-        const r = await post(h, 'cuckold', 'mensagem', { texto: `${['boa noite pessoal', 'noite animada hoje', 'de onde vocês são'][m - 1]} ${i}` });
-        expect(r.status, JSON.stringify(r.body)).toBe(200);
-      }
-    }
-    em(19);
-    expect((await post(homens[0], 'glory', 'entrar')).body.titulo).toBe('🔒 Suruba: falta 1 min na Casa');
-    em(21);
-    for (const u of casais) await post(u, 'glory', 'ping');
-    for (const h of homens) await post(h, 'cuckold', 'ping');
-    for (const h of homens.slice(0, 3)) {
-      const r = await post(h, 'glory', 'entrar');
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
-    }
-    // Quarto: já pode, mas as 3 vagas estão ocupadas. Quinto: ficou, mas não conversou.
-    const quarto = await post(homens[3], 'glory', 'entrar');
-    expect(quarto.status).toBe(409);
-    expect(quarto.body.error).toBe('suruba_vagas');
-    expect(quarto.body.posicaoNaFila).toBe(1);
-    expect((await post(homens[4], 'glory', 'entrar')).body.titulo).toBe('🔒 Suruba: faltam 3 mensagens nas salas');
-    // Com a sala cheia, o relógio não chama ninguém.
+    // Um casal só: valem as 4 vagas mínimas, para quem acabou de chegar.
+    expect((await post(casais[0], 'glory', 'entrar')).status).toBe(200);
+    for (const h of homens.slice(0, 4)) expect((await post(h, 'glory', 'entrar')).status).toBe(200);
+    // O quinto estava no Cuckold: sala cheia não tira ele de lá, e a fila aceita.
+    expect((await post(homens[4], 'cuckold', 'entrar')).status).toBe(200);
+    expect((await post(homens[4], 'glory', 'entrar')).body.error).toBe('lotada_homens');
+    expect((await post(homens[4], 'cuckold', 'ping')).body.dentro).toBe(true);
+    expect((await post(homens[4], 'glory', 'fila', { entrar: true })).body.posicaoNaFila).toBe(1);
     await casa().tick();
-    expect((await post(homens[3], 'glory', 'entrar')).status).toBe(409);
-    // Um sai: a fila chama o quarto e ele entra.
-    expect((await post(homens[0], 'cuckold', 'entrar')).status).toBe(200);
+    expect((await post(homens[4], 'glory', 'entrar')).status).toBe(409);
+    // Chegam mais dois casais: 6 vagas. O da fila é chamado e tem a vez dele guardada.
+    for (const c of casais.slice(1)) expect((await post(c, 'glory', 'entrar')).status).toBe(200);
     await casa().tick();
-    expect((await post(homens[3], 'glory', 'entrar')).status).toBe(200);
-    expect((await post(homens[0], 'glory', 'entrar')).body.error).toBe('suruba_vagas');
+    expect((await post(homens[5], 'glory', 'entrar')).status).toBe(200);
+    expect((await post(homens[6], 'glory', 'entrar')).body.error).toBe('lotada_homens');
+    expect((await post(homens[4], 'glory', 'entrar')).status).toBe(200);
+  }, 90_000);
+
+  it('quem não assina: Suruba pede assinatura, e a espiada acaba em 5 minutos somando as salas', async () => {
+    const visita = await criar('Visita', 'Homem', false);
+    const mulher = await criar('Mulher', 'Mulher', false);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const inicio = Date.parse('2026-12-24T15:00:00-03:00');
+    const em = (s: number) => vi.setSystemTime(new Date(inicio + s * 1000));
+    em(0);
+    await run(db, "UPDATE system_settings SET value = ? WHERE key = 'casa_aberta_ate'", ['2026-12-24T18:00:00-03:00']);
+    await casa().tick();
+    const suruba = await post(visita, 'glory', 'entrar');
+    expect(suruba.status).toBe(403);
+    expect(suruba.body).toMatchObject({ error: 'premium_required', motivo: 'suruba' });
+    expect((await post(visita, 'salao', 'entrar')).body.eu).toMatchObject({ podeFalar: false, espiarRestaMs: 300_000 });
+    let s = 0;
+    for (; s < 150;) { s += 25; em(s); await post(visita, 'salao', 'ping'); }
+    // Trocar de sala não devolve o tempo.
+    expect((await post(visita, 'cuckold', 'entrar')).body.eu.espiarRestaMs).toBe(150_000);
+    for (; s < 275;) { s += 25; em(s); expect((await post(visita, 'cuckold', 'ping')).body.dentro).toBe(true); }
+    em(300);
+    expect((await post(visita, 'cuckold', 'ping')).body).toMatchObject({ dentro: false, espiadaAcabou: true });
+    expect((await post(visita, 'salao', 'entrar')).body).toMatchObject({ error: 'premium_required', motivo: 'espiada' });
+    // Mulher continua com tudo, inclusive a Suruba.
+    expect((await post(mulher, 'glory', 'entrar')).body.eu.podeFalar).toBe(true);
+    // Assinou: entra na hora.
+    await run(db, "UPDATE users SET is_premium = 1, trial_ends_at = '2099-01-01T00:00:00.000Z' WHERE id = ?", [visita.id]);
+    expect((await post(visita, 'glory', 'entrar')).status).toBe(200);
   }, 90_000);
 
   it('a pulseira já coloca nas brincadeiras, menos a vermelha e quem desligou na mão', async () => {

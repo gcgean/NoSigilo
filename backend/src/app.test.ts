@@ -4689,8 +4689,8 @@ describe('nosigilo backend', () => {
 
     await request(ctx.app).post('/api/casa/glory/entrar').set(auth(casal.token)).expect(200);
     await request(ctx.app).post('/api/casa/glory/entrar').set(auth(mulher.token)).expect(200);
-    const barrado = await request(ctx.app).post('/api/casa/glory/entrar').set(auth(semMerito.token)).expect(403);
-    expect(barrado.body.error).toBe('suruba_merito');
+    // 27/12/2026: quem assina entra direto, sem cumprir tarefa.
+    await request(ctx.app).post('/api/casa/glory/entrar').set(auth(semMerito.token)).expect(200);
 
     // Duas curtidas de mulheres no perfil nas últimas 24 h liberam.
     for (const quem of [mulher, mulher2]) {
@@ -5272,6 +5272,18 @@ describe('nosigilo backend', () => {
     await run(ctx.db, 'UPDATE users SET is_admin = 0 WHERE id = ?', [String(adm.user.id)]);
   });
 
+  it('conta antiga sem tipo escolhe uma vez, só entre os tipos do cadastro', async () => {
+    const u = await registerInvitedUser(ctx, sponsorToken, { name: 'Sem Tipo', email: 'sem-tipo@example.com', password: 'senha123', gender: 'Homem' });
+    await run(ctx.db, 'UPDATE users SET gender = NULL WHERE id = ?', [u.user.id]);
+    const escolher = async (gender: string) => {
+      await request(ctx.app).put('/api/profile').set('Authorization', `Bearer ${u.token}`).send({ gender });
+      return ((await queryOne(ctx.db, 'SELECT gender FROM users WHERE id = ?', [u.user.id])) as any).gender;
+    };
+    expect(await escolher('Alien')).toBeNull();
+    expect(await escolher('Casal (Ele/Ela)')).toBe('Casal (Ele/Ela)');
+    expect(await escolher('Mulher')).toBe('Casal (Ele/Ela)');
+  });
+
   it('nome troca na hora; tipo de perfil só por pedido com motivo que o admin aprova ou recusa', async () => {
     const u = await registerInvitedUser(ctx, sponsorToken, { name: 'Nome Antigo', email: 'troca-nome@example.com', password: 'senha123', gender: 'Homem' });
     const auth = { Authorization: `Bearer ${u.token}` };
@@ -5578,7 +5590,7 @@ describe('nosigilo backend', () => {
     const casal = await registerInvitedUser(ctx, sponsorToken, { name: 'Casal Casa', email: 'casal-casa@example.com', password: 'senha123', gender: 'Casal (Ele/Ela)' });
     await run(ctx.db, 'UPDATE users SET is_admin = 1, totp_ativado_em = created_at WHERE id = ?', [String(casal.user.id)]);
     const homens: Awaited<ReturnType<typeof registerInvitedUser>>[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const h = await registerInvitedUser(ctx, sponsorToken, { name: `Homem Casa ${i}`, email: `homem-casa-${i}@example.com`, password: 'senha123', gender: 'Homem' });
       await grantPremium(ctx, String(h.user.id));
       homens.push(h);
@@ -5596,12 +5608,13 @@ describe('nosigilo backend', () => {
 
     const entrouCasal = (await request(ctx.app).post('/api/casa/salao/entrar').set(auth(casal.token)).expect(200)).body;
     expect(entrouCasal.eu.podeFalar).toBe(true);
-    // 1 casal na sala: até 2 homens (folga da sala vazia); o terceiro espera.
+    // 1 casal na sala: valem as 4 vagas mínimas de homem; o quinto espera.
     await request(ctx.app).post('/api/casa/salao/entrar').set(auth(homens[0].token)).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(auth(homens[1].token)).expect(200);
     // Chegada vira faixa que some sozinha: não entra mais no chat da sala.
     const doSalao = (await request(ctx.app).post('/api/casa/salao/entrar').set(auth(casal.token)).expect(200)).body;
     expect(doSalao.mensagens.some((m: any) => m.tipo === 'sistema' && /Homem Casa [01]/.test(m.texto))).toBe(false);
+    for (const h of homens.slice(3)) await request(ctx.app).post('/api/casa/salao/entrar').set(auth(h.token)).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(auth(homens[2].token)).expect(409);
     // Sala dos Casais guardada: quem não é admin nem entra.
     await request(ctx.app).post('/api/casa/casais/entrar').set(auth(homens[2].token)).expect(404);
@@ -5613,7 +5626,7 @@ describe('nosigilo backend', () => {
     await request(ctx.app).post('/api/casa/cuckold/chamar-pra-sala').set(auth(casal.token)).send({ para: String(homens[2].user.id), destino: 'salao' }).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(auth(casal.token)).expect(200);
     await request(ctx.app).post('/api/casa/salao/entrar').set(auth(homens[2].token)).expect(200);
-    await request(ctx.app).post('/api/casa/salao/sair').set(auth(homens[2].token)).expect(200);
+    for (const h of homens.slice(2)) await request(ctx.app).post('/api/casa/salao/sair').set(auth(h.token)).expect(200);
 
     await request(ctx.app).post('/api/casa/salao/mensagem').set(auth(casal.token)).send({ texto: 'Boa noite, sala!' }).expect(200);
     await request(ctx.app).post('/api/casa/salao/mensagem').set(auth(homens[0].token)).send({ texto: 'me chama em wa.me/5585' }).expect(400);

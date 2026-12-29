@@ -8625,7 +8625,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
   app.post('/api/casa/uso', requireAuth(env, db), async (req, res) => {
     try {
       const parsed = z.object({
-        evento: z.enum(['mapa_abriu', 'mapa_modo', 'sala_escolha', 'dentro_saiu', 'fundo3d', 'casais_viu', 'casais_chamou', 'casais_fechou']),
+        evento: z.enum(['mapa_abriu', 'mapa_modo', 'sala_escolha', 'dentro_saiu', 'fundo3d', 'casais_viu', 'casais_abriu', 'casais_chamou', 'casais_fechou']),
         detalhe: z.string().trim().max(40).optional(),
       }).safeParse(req.body);
       if (!parsed.success) { res.json({ ok: true }); return; }
@@ -13330,6 +13330,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     if ('gender' in data) {
       const cur = (await queryOne(db, 'SELECT gender FROM users WHERE id = ? LIMIT 1', [req.auth!.userId])) as any;
       if (cur?.gender && String(cur.gender).trim() !== '') {
+        delete (data as any).gender;
+      } else if (!(TIPOS_DE_PERFIL as readonly string[]).includes(String(data.gender ?? ''))) {
+        // Conta antiga sem tipo escolhendo agora: só vale um dos tipos do cadastro.
         delete (data as any).gender;
       }
     }

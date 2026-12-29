@@ -52,6 +52,7 @@ import RadarNightPrompt from '@/components/RadarNightPrompt';
 import NotaDoApp from '@/components/NotaDoApp';
 import OnboardingModal from '@/components/OnboardingModal';
 import CityRequiredModal from '@/components/CityRequiredModal';
+import TipoRequiredModal from '@/components/TipoRequiredModal';
 import PrimeirosPassos from '@/components/PrimeirosPassos';
 import DailyAvailabilityModal from '@/components/DailyAvailabilityModal';
 import WeekendAdventureModal from '@/components/WeekendAdventureModal';
@@ -1552,6 +1553,7 @@ export default function Layout() {
         <>
           <WeekendAdventureModal />
           <DailyAvailabilityModal />
+          <TipoRequiredModal />
         </>
       )}
       {!pagando && <><OnboardingModal /><CityRequiredModal /><PrimeirosPassos /></>}

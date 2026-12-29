@@ -86,6 +86,9 @@ const premiumBenefits = [
   { icon: Lock, title: 'Privacidade+', desc: 'Mais controle, mais alcance e recursos exclusivos' },
 ] as const;
 
+/** Veio d'A Casa: o título diz o que a assinatura abre (27/12/2026). */
+const TITULO_DA_CASA: Record<string, string> = { suruba: 'Assine para entrar na Suruba', espiada: 'Assine e continue na festa' };
+
 export default function Subscriptions() {
   useDocumentTitle('Planos');
   const { user, updateUser } = useAuth();
@@ -121,6 +124,7 @@ export default function Subscriptions() {
   // ?pagar=1&plano=<id> vem do cadeado do perfil (teste de 27/12/2026): a pessoa já
   // escolheu Pix ou cartão lá, então a cobrança abre sozinha quando os planos chegam.
   const pagarAoAbrirRef = useRef(new URLSearchParams(window.location.search).get('pagar') === '1');
+  const motivoDaCasa = new URLSearchParams(window.location.search).get('motivo') || '';
   const planoDaUrl = useRef(new URLSearchParams(window.location.search).get('plano'));
   const [checkoutBillingType, setCheckoutBillingType] = useState<MetodoDePagamento>('PIX');
   // Boleto é o único que exige documento em qualquer gateway (é do título
@@ -449,7 +453,7 @@ export default function Subscriptions() {
           <Crown className="w-3 h-3" /> Premium
         </Badge>
         <h1 className="text-2xl font-bold">
-          {isPremiumActive ? 'Renove seu NoSigilo Premium' : 'Assine o NoSigilo Premium'}
+          {isPremiumActive ? 'Renove seu NoSigilo Premium' : TITULO_DA_CASA[motivoDaCasa] ?? 'Assine o NoSigilo Premium'}
         </h1>
         <p className="text-sm text-muted-foreground">Converse, veja os vídeos e use o Radar</p>
       </div>

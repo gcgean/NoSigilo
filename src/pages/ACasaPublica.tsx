@@ -34,7 +34,7 @@ const SALAS_PUBLICAS: Record<string, string> = {
   'Salão Principal': 'A pista de todo mundo: conhecer, provocar e chamar alguém para a cabine.',
   'Sala dos Casais': 'Só casais e mulheres, com as brincadeiras mais quentes da noite.',
   'Quarto Cuckold': 'Para casais que gostam de exibir a esposa. Quem escolhe é ela; solteiros entram sem fila.',
-  'Suruba': 'A sala mais liberada da noite. Casais e mulheres entram direto; o solteiro entra se animou a noite ou se for chamado.',
+  'Suruba': 'A sala mais liberada da noite. Quem assina entra direto. Se lotar, tem fila e a gente avisa quando abrir vaga.',
 };
 
 const EXEMPLOS = [

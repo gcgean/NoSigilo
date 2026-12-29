@@ -120,7 +120,7 @@ apiClient.interceptors.response.use(
     const apiErrorCode = String(error.response?.data?.error || '');
     if (error.response?.status === 403 && apiErrorCode === 'premium_required' && /^\/?casa\//.test(String(error.config?.url || ''))) {
       // A Casa abre a tela de oferta na hora, em vez de só avisar (26/12/2026).
-      window.dispatchEvent(new Event(EVENTO_CASA_ASSINAR));
+      window.dispatchEvent(new CustomEvent(EVENTO_CASA_ASSINAR, { detail: error.response?.data?.motivo }));
     } else if (error.response?.status === 403 && apiErrorCode === 'premium_required') {
       // Não redireciona automaticamente — cada página trata o paywall por conta própria
       // (Match, Search, Stories, etc. já verificam premiumAccess client-side)

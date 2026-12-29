@@ -639,7 +639,7 @@ export const PERFIL_DA_SALA: Record<string, string> = {
 export const CHAMADAS_PARA_SALA: Record<SalaTematica, string[]> = {
   casais: ['💑 A Sala dos Casais tá animada agora… casais e mulheres, quem vai? 😈', '💑 Tem casal se exibindo na Sala dos Casais. Bora espiar? 🔥'],
   cuckold: ['😈 No Quarto Cuckold tem marido exibindo a esposa… homens, a vez é de vocês!', '😈 O Quarto Cuckold esquentou: quem escolhe é ela, quem se garante vai lá.'],
-  glory: ['🔥 A Suruba começou! Casais e mulheres entram direto, e os solteiros que mais animaram a noite também 😏'],
+  glory: ['🔥 A Suruba começou! Tem lugar para casais, mulheres e solteiros. Quem vem? 😏'],
 };
 
 // ─── Tema de cada noite de festa (31/10/2026) ─────────────────────────────────

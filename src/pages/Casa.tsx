@@ -31,6 +31,7 @@ import EfeitoDaCasa, { temEfeito, useFilaDeEfeitos } from '@/components/EfeitoDa
 import { profileService } from '@/services/api';
 import PerfilNaCasa from '@/components/PerfilNaCasa';
 import CasaisNaCasa from '@/components/CasaisNaCasa';
+import TempoEspiando from '@/components/TempoEspiando';
 import ProtecaoDaCasa from '@/components/ProtecaoDaCasa';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
 import MapaDaCasa, { type CabineDoMapa } from '@/components/MapaDaCasa';
@@ -94,7 +95,7 @@ type Jogo = {
 type Estado = {
   sala: { id: string; nome: string; emoji: string; descricao: string; nivel: string; fundo?: FotoDeFundo | null };
   mensagens: Msg[]; presentes: Pessoa[]; espiando: number; jogo: Jogo | null;
-  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null; vontades?: string[]; opcoesVontades?: { id: string; emoji: string; rotulo: string }[] };
+  eu: { podeFalar: boolean; querBrincar: boolean; espiando: boolean; espiarRestaMs?: number | null; pulseira: Pulseira | null; idPublico: string | null; revelado: boolean; primeiraNoite?: boolean; podePausar?: boolean; pausaAte?: number | null; vontades?: string[]; opcoesVontades?: { id: string; emoji: string; rotulo: string }[] };
   sala_anonima?: boolean;
   /** Quem está se exibindo ao vivo na sala, e se eu posso me exibir. */
   exibicoes?: Exibicao[]; podeExibir?: boolean;
@@ -132,7 +133,7 @@ const RESUMO_DA_SALA: Record<string, string> = {
   casais: 'Só casais e mulheres.',
   quarto: 'Para brincar de verdade.',
   cuckold: 'Casais exibem a esposa. Solteiros entram sem fila.',
-  glory: 'Todo mundo se pega. Solteiro conquista a entrada.',
+  glory: 'Todo mundo se pega. Lotou? Entra na fila e a gente te chama.',
 };
 const temaDaSala = (id: string) => TEMA_DA_SALA[id] ?? TEMA_DA_SALA.salao;
 
@@ -553,6 +554,15 @@ export default function Casa() {
     return () => clearInterval(t);
   }, [carregar, salaAtual, cabinesDaCasaAberto]);
 
+  const entrarNaFila = useCallback(async (salaId: string) => {
+    try {
+      const { data } = await apiClient.post(`/casa/${salaId}/fila`, { entrar: true });
+      toast({ title: `Sala cheia: você é o ${data.posicaoNaFila}º da fila`, description: 'Quando abrir vaga, chega um aviso e você tem 3 minutos para entrar.' });
+      void carregar();
+    } catch (e) {
+      if ((e as any)?.response?.data?.error !== 'premium_required') toast({ title: erroDe(e, 'Não foi possível entrar na fila.'), variant: 'destructive' });
+    }
+  }, [toast, carregar]);
   const entrar = useCallback(async (salaId: string, silencioso = false, voltando = false) => {
     setEntrando(salaId);
     try {
@@ -571,19 +581,20 @@ export default function Casa() {
         void carregar();
         return;
       }
-      if (String(dados?.error).startsWith('suruba_') && dados?.titulo) {
-        // 19/12/2026: mostra quanto falta (em 18/12, 112 solteiros barrados e nenhum entrou depois).
-        if (!silencioso) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
-      } else if (dados?.error === 'lotada_homens') {
-        if (!silencioso) toast({ title: 'Cota de homens cheia nesta sala', description: 'Toque em "Entrar na fila" e a gente te chama quando abrir vaga.' });
+      if (dados?.error === 'lotada_homens') {
+        // Encheu entre abrir o mapa e tocar: já entra na fila, sem outro toque.
+        if (!silencioso) void entrarNaFila(salaId);
+      } else if (dados?.error === 'premium_required') {
+        // A tela de assinatura abre sozinha (EVENTO_CASA_ASSINAR).
       } else if (!silencioso) toast({ title: erroDe(e, 'Não foi possível entrar agora.'), variant: 'destructive' });
-      // Barrado na Suruba continua na sala em que estava (o tempo dele segue contando).
-      setEstado((atual) => (String(dados?.error).startsWith('suruba_') && atual && atual.sala.id !== salaId ? atual : null));
+      // Sala cheia ou Suruba sem assinar: continua na sala em que estava.
+      const fica = dados?.error === 'lotada_homens' || dados?.motivo === 'suruba';
+      setEstado((atual) => (fica && atual && atual.sala.id !== salaId ? atual : null));
       void carregar();
     } finally {
       setEntrando(null);
     }
-  }, [toast, carregar]);
+  }, [toast, carregar, entrarNaFila]);
 
   const reservar = useCallback(async (reservarLugar = true, avisar = false) => {
     const pedindo = reservarLugar && avisar && typeof Notification !== 'undefined' && Notification.permission === 'default'
@@ -620,11 +631,13 @@ export default function Casa() {
   // (antes só aparecia o aviso "Assine para espiar as cabines", 25/12/2026).
   const soOlhando = estado ? !estado.eu.podeFalar : info ? !info.podeFalar : false;
   // Já na oferta não empilha outra: o "voltar" do celular tem que cair n'A Casa.
-  const abrirOferta = useCallback(() => { if (window.location.pathname !== '/subscriptions') navigate('/subscriptions?origem=casa'); }, [navigate]);
+  const abrirOferta = useCallback((motivo?: unknown) => {
+    if (window.location.pathname !== '/subscriptions') navigate(`/subscriptions?origem=casa${typeof motivo === 'string' && motivo ? `&motivo=${motivo}` : ''}`);
+  }, [navigate]);
   // O servidor respondeu "precisa assinar" em qualquer toque d'A Casa: abre a oferta e
   // some com o aviso de erro que apareceria por cima dela.
   useEffect(() => {
-    const abrir = () => { abrirOferta(); setTimeout(() => dismiss(), 0); };
+    const abrir = (e: Event) => { abrirOferta((e as CustomEvent).detail); setTimeout(() => dismiss(), 0); };
     window.addEventListener(EVENTO_CASA_ASSINAR, abrir);
     return () => window.removeEventListener(EVENTO_CASA_ASSINAR, abrir);
   }, [abrirOferta]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -653,18 +666,6 @@ export default function Casa() {
       toast({ title: erroDe(e, 'Não foi possível pedir agora.'), variant: 'destructive' });
     } finally {
       setPedindoCabine(null);
-    }
-  };
-
-  const entrarNaFila = async (salaId: string) => {
-    try {
-      const { data } = await apiClient.post(`/casa/${salaId}/fila`, { entrar: true });
-      toast({ title: `Você está na fila (posição ${data.posicaoNaFila})`, description: 'Quando abrir vaga, chega um aviso e você tem 3 minutos para entrar.' });
-      void carregar();
-    } catch (e) {
-      const dados = (e as any)?.response?.data;
-      if (dados?.error === 'suruba_merito' && dados?.titulo) toast({ title: dados.titulo, description: dados.dica, duration: 12_000 });
-      else toast({ title: erroDe(e, 'Não foi possível entrar na fila.'), variant: 'destructive' });
     }
   };
 
@@ -709,15 +710,19 @@ export default function Casa() {
     }), 2500);
   };
 
+  const pingarRef = useRef<() => void>(() => {});
   // Presença: ping a cada 25s; se o servidor esqueceu (reinício), entra de novo.
   useEffect(() => {
     if (!salaAtual) return;
     const pingar = async () => {
       try {
         const { data } = await apiClient.post(`/casa/${salaAtual}/ping`);
+        if (data?.espiadaAcabou) { setEstado(null); void carregar(); abrirOferta('espiada'); return; }
+        if (typeof data?.espiarRestaMs === 'number') setEstado((e) => (e ? { ...e, eu: { ...e.eu, espiarRestaMs: data.espiarRestaMs } } : e));
         if (!data?.dentro) void entrar(salaAtual, true, true);
       } catch { /* sem rede: tenta no próximo */ }
     };
+    pingarRef.current = () => void pingar();
     const t = setInterval(pingar, 25_000);
     // Celular bloqueado ou outro app por cima: avisa que saiu da tela (os avisos de drink,
     // resposta e cabine passam a chegar no sino e no celular na hora). Voltou: pinga já,
@@ -729,7 +734,7 @@ export default function Casa() {
     document.addEventListener('visibilitychange', aoMudarVisibilidade);
     // Fechou a aba sem sair: o servidor tira da sala sozinho em ~75s sem ping.
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', aoMudarVisibilidade); };
-  }, [salaAtual, entrar]);
+  }, [salaAtual, entrar, carregar, abrirOferta]);
 
   // Tempo real.
   useEffect(() => {
@@ -1965,7 +1970,7 @@ export default function Casa() {
         );
       })()}
       {estado.eu.podeFalar && !estado.sala_anonima && minhasCabines.length === 0 && estado.presentes.find((x) => x.id === estado.eu.idPublico)?.cat === 'casal' && (
-        <CasaisNaCasa sala={estado.sala.id} vontades={(estado.eu.vontades ?? []).join()} avatar={(p) => <Avatar p={p} tamanho="h-14 w-14" />} onChamar={convidar} onVerPerfil={setPerfilAberto}
+        <CasaisNaCasa sala={estado.sala.id} vontades={(estado.eu.vontades ?? []).join()} avatar={(p, mini) => <Avatar p={p} tamanho={mini ? 'h-7 w-7' : 'h-14 w-14'} />} onChamar={convidar} onVerPerfil={setPerfilAberto}
           escondido={!!texto || !!respondendo || videoNaSala || tourPasso !== null || (estado.eu.primeiraNoite && !dicaPrimeiraFechada && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico))} />
       )}
       {estado.eu.podeFalar && !texto && !respondendo && !(estado.eu.primeiraNoite && !dicaPrimeiraFechada) && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico) && (
@@ -2080,7 +2085,7 @@ export default function Casa() {
           <Button className="w-full bg-gradient-to-r from-rose-600 to-fuchsia-600" onClick={abrirOferta}>
             <Crown className="mr-2 h-4 w-4" /> Assine agora e entre na conversa
           </Button>
-          <p className="mt-1 text-center text-[11px] text-white/50">Você está espiando: ninguém vê que você está aqui.</p>
+          <p className="mt-1 text-center text-[11px] text-white/50">{typeof estado.eu.espiarRestaMs === 'number' ? <TempoEspiando restaMs={estado.eu.espiarRestaMs} onAcabou={() => pingarRef.current()} /> : 'Você está espiando: ninguém vê que você está aqui.'}</p>
         </div>
       )}
 
@@ -2712,7 +2717,7 @@ export default function Casa() {
                       : s.bloqueadaParaMim ? 'Só casais e mulheres'
                       : s.lotadaParaMim ? (s.posicaoNaFila ? `Na fila: você é o ${s.posicaoNaFila}º` : 'Sala cheia para homens · Entrar na fila')
                       : entrando === s.id ? 'Entrando…'
-                      : info.podeFalar ? 'Entrar' : 'Espiar'}
+                      : info.podeFalar ? 'Entrar' : s.id === 'glory' ? 'Assine para entrar' : 'Espiar'}
                   </Button>
                 )}
               </div>

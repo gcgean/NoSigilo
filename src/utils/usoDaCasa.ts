@@ -11,6 +11,7 @@ export type EventoUsoCasa =
   | 'fundo3d'         // detalhe: ligou | desligou
   | 'casais_viu'      // cartão "Combinam com vocês"; detalhe: quantas pessoas
   | 'casais_chamou'   // detalhe: mesma_sala | outra_sala
+  | 'casais_abriu'
   | 'casais_fechou';
 
 const ultimos = new Map<string, number>();

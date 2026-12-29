@@ -8,8 +8,8 @@
  * (o cliente reentra quando o ping volta "fora").
  *
  * Regras de entrada (decididas com o dono em 18/10/2026):
- * - Homem ocupa no máximo metade de cada sala (com folga de 2 quando a sala
- *   ainda está vazia, para não nascer morta). A Sala dos Casais não aceita homem.
+ * - Até 2 homens por casal ou mulher na sala, com no mínimo 4 vagas (27/12/2026); lotou,
+ *   entra na fila e recebe aviso. A Sala dos Casais não aceita homem.
  * - Só fala, vota e chama pra cabine quem tem acesso Premium (ou teste/vitalício).
  *   Quem não assina entra espiando: lê tudo, não aparece na lista e não ocupa vaga.
  * - Verdade ou desafio e match às cegas só sorteiam quem marcou "Quero brincar".
@@ -165,7 +165,6 @@ type Presente = {
   /** "O que te dá tesão hoje?": só aparece para quem combina (casaVontades.ts). */
   vontades: string[];
   /** Solteiro que entrou na Suruba pela conversa: ocupa uma das vagas limitadas. */
-  vagaConversa?: boolean;
   /** Olhares que esta pessoa deu: alvo -> quando (olhares cruzados viram sugestão de cabine). */
   olhares: Map<string, number>;
 };
@@ -333,14 +332,17 @@ const FOGO_MIN_PESSOAS = 8;
 const FOGO_MIN_MENSAGENS = 40;
 const FOGO_INTERVALO_MS = 30 * 60_000;
 const FOGO_MAX_CONVITES = 300;
-// Suruba: o solteiro precisa de pontos na noite, de curtidas de casais/mulheres ou
-// (22/12/2026) de ter ficado na Casa e conversado; por este último caminho há vagas
-// limitadas ao mesmo tempo. Em 19/12 foram 97 barrados, 90 com zero ponto, e 1 entrou.
-const SURUBA_MIN_PONTOS = 10;
-const SURUBA_MIN_CURTIDAS = 2;
-const SURUBA_MIN_MINUTOS = 20;
-const SURUBA_MIN_FALAS = 3;
-const SURUBA_VAGAS_CONVERSA = 3;
+// Homens por sala com cota (27/12/2026): 2 por casal ou mulher, com pelo menos 4 vagas.
+// Em 26/12 a Suruba barrou 119 solteiros (82 assinantes) com 0 ou 1 homem lá dentro.
+const HOMENS_POR_CASAL_OU_MULHER = 2;
+const HOMENS_MINIMO = 4;
+/** Quem não assina espia por 5 minutos na noite; depois abre a tela de assinatura (27/12/2026). */
+const ESPIAR_MS = 5 * 60_000;
+/** Entre um sinal e outro (25 s) conta no máximo isto: celular bloqueado não gasta o tempo. */
+const ESPIAR_PASSO_MS = 30_000;
+/** Recado reservado da Lola: por pessoa, 1 a cada 10 min e no máximo 4 na noite. */
+const RECADO_INTERVALO_MS = 10 * 60_000;
+const RECADO_MAX_NOITE = 4;
 /** Brincadeira de um toque (22/12/2026): votar também pontua, senão ninguém votava. */
 const PONTOS_VOTO = 2;
 const PONTOS_QUIZ = 5;
@@ -356,19 +358,6 @@ const ABORDAGENS_JANELA_MS = 5 * 60_000;
 const PAUSA_ABORDAGENS_MS = 15 * 60_000;
 
 /** Recusa da Suruba com o progresso do solteiro (19/12/2026), do jeito mais fácil para o mais difícil. */
-export function textoDaSuruba(p: { pontos: number; curtidas: number; minutos: number; falas: number }, agora: string | null) {
-  const faltaMin = Math.max(0, SURUBA_MIN_MINUTOS - p.minutos);
-  const faltaFalas = Math.max(0, SURUBA_MIN_FALAS - p.falas);
-  const partes = [
-    faltaMin > 0 ? `${faltaMin} min na Casa` : '',
-    faltaFalas > 0 ? `${faltaFalas} ${faltaFalas === 1 ? 'mensagem' : 'mensagens'} nas salas` : '',
-  ].filter(Boolean);
-  return {
-    titulo: `🔒 Suruba: ${partes.length ? `falta${faltaMin === 1 || (faltaMin === 0 && faltaFalas === 1) ? '' : 'm'} ${partes.join(' e ')}` : 'quase lá'}`,
-    dica: `${agora ? `${agora} ` : ''}Ou faça ${SURUBA_MIN_PONTOS} pontos (você tem ${p.pontos}): votar nas brincadeiras da Lola vale ${PONTOS_VOTO}, desafio da foto vale 10. Também entra com ${SURUBA_MIN_CURTIDAS} curtidas de casais ou mulheres (você tem ${p.curtidas}) ou se um casal te chamar 😈`,
-  };
-}
-
 /** Minutos que a pessoa passou dentro das salas nesta noite, somando as visitas. */
 export function minutosNaCasa(eventos: { tipo: string; created_at: string }[], agoraMs: number): number {
   let total = 0;
@@ -715,7 +704,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     ['quarto', novaSala('quarto', 'Quarto Escuro', '🖤', 'Para quem veio brincar de verdade. Sem filtro (com respeito).', 'muito_quente', false)],
     ['cuckold', novaSala('cuckold', 'Quarto Cuckold', '😈', 'Casais exibem a esposa para os homens: o marido gosta de ver os outros desejando, e até transando com ela. Sempre aberto: solteiros entram à vontade, sem fila. Quem escolhe é ela, e o casal pode chamar o solteiro para as outras salas.', 'muito_quente', false, false, true)],
     // Suruba no lugar do Glory Hole (31/10/2026). O id 'glory' ficou para não quebrar o histórico.
-    ['glory', novaSala('glory', 'Suruba', '🫦', 'Onde todo mundo se pega. Casais e mulheres entram direto; solteiro entra se ficou na Casa e conversou, se fez pontos nas brincadeiras, se ganhou curtidas ou se um casal ou uma mulher chamar.', 'muito_quente', false)],
+    ['glory', novaSala('glory', 'Suruba', '🫦', 'Onde todo mundo se pega. Todo mundo que participa da Casa entra. Homens: até 2 por casal ou mulher na sala; se encher, tem fila.', 'muito_quente', false)],
   ]);
   const convites = new Map<string, { de: string; para: string; sala: SalaId; criadoEm: number }>();
   // Desafios sugeridos por um perfil para outro, valendo tokens (guardados até cumprir).
@@ -1463,9 +1452,17 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   // Recado da Lola só para quem interessa (25/12/2026): "Fulano puxou papo", "já conhece?",
   // "também é de SP" e a ajuda eram 115 das 184 falas dela nas duas salas mais cheias, e a
   // sala inteira via. Não entra em sala.mensagens; no histórico fica uma linha por pessoa.
-  const lolaReservada = (sala: Sala, paraQuem: string[], msg: Pick<Msg, 'texto' | 'resposta'>) => {
+  // 27/12/2026: em 26/12 foram 503 recados, até 14 para a mesma pessoa. `pediu` = resposta a quem perguntou.
+  const recadosDaNoite = new Map<string, { n: number; em: number }>();
+  const lolaReservada = (sala: Sala, paraQuem: string[], msg: Pick<Msg, 'texto' | 'resposta'>, pediu = false) => {
     const completa: Msg = { ...msg, tipo: 'lola', reservada: true, id: randomUUID(), criadoEm: new Date().toISOString() };
     for (const id of new Set(paraQuem)) {
+      if (!pediu) {
+        const chave = `${chaveDaNoite}:${id}`;
+        const antes = recadosDaNoite.get(chave);
+        if (antes && (antes.n >= RECADO_MAX_NOITE || Date.now() - antes.em < RECADO_INTERVALO_MS)) continue;
+        recadosDaNoite.set(chave, { n: (antes?.n ?? 0) + 1, em: Date.now() });
+      }
       if (chaveDaNoite) {
         void db.run('INSERT INTO casa_mensagens (id, noite, sala, tipo, autor_id, texto, media_id, destino_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [randomUUID(), chaveDaNoite, sala.id, 'lola', null, completa.texto, null, id, completa.criadoEm]).catch((e) => console.error('[casa] histórico', e));
@@ -1811,13 +1808,8 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
   const limiteDeHomens = (sala: Sala) => {
     if (sala.homensLivres) return Number.POSITIVE_INFINITY;
     const c = contagem(sala);
-    return Math.max(c.mulher + c.casal + c.outros, 2);
+    return Math.max(HOMENS_POR_CASAL_OU_MULHER * (c.mulher + c.casal + c.outros), HOMENS_MINIMO);
   };
-
-  const esperaVagaDeConversa = new Set<string>();
-  /** Suruba: quantas vagas de solteiro "pela conversa" estão livres agora. */
-  const vagasDeConversa = (sala: Sala) =>
-    SURUBA_VAGAS_CONVERSA - [...sala.presentes.values()].filter((p) => p.vagaConversa && !p.semSinal).length;
 
   // ─── Esposa no Palco (22/12/2026, ideia do dono) ─────────────────────────
   const jaSubiuNoPalco = new Set<string>();
@@ -2915,9 +2907,8 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       }
       // Fila de espera dos homens: abriu vaga, chama o primeiro (3 min de prioridade).
       if (sala.convocado && agora > sala.convocado.ate) sala.convocado = null;
-      // Na Suruba, quem espera vaga "da conversa" só é chamado quando uma dessas abre.
       const proximo = !sala.convocado && sala.fila.length > 0 && contagem(sala).homem < limiteDeHomens(sala)
-        ? sala.fila.find((id) => sala.id !== 'glory' || !esperaVagaDeConversa.has(id) || vagasDeConversa(sala) > 0) : undefined;
+        ? sala.fila[0] : undefined;
       if (proximo) {
         sala.fila = sala.fila.filter((id) => id !== proximo);
         sala.convocado = { userId: proximo, ate: agora + 3 * 60_000 };
@@ -3583,43 +3574,17 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
 
   // Casal ou mulher chama um solteiro para outra sala: ele entra sem fila (vale 5 min, uma entrada).
   const convitesDeSala = new Map<string, { sala: SalaId; ate: number }>();
-  // Suruba: solteiro entra se animou a noite (pontos no ranking) ou se casais e mulheres
-  // curtiram o perfil dele nas últimas 24 h (contando pessoas diferentes).
-  // 19/12/2026: em 18/12 a Suruba barrou 112 solteiros (306 tentativas) e nenhum
-  // entrou depois: a recusa não dizia o quanto faltava. Agora devolve o progresso.
-  const progressoNaSuruba = async (userId: string) => {
-    const pontos = Number(((await db.queryOne('SELECT COALESCE(SUM(pontos), 0) AS n FROM casa_pontos WHERE noite = ? AND user_id = ?', [chaveDaNoite, userId])) as any)?.n || 0);
-    const curtidas = Number(((await db.queryOne(
-      `SELECT COUNT(DISTINCT l.user_id) AS n FROM likes l JOIN users u ON u.id = l.user_id
-        WHERE l.target_type = 'user' AND l.target_id = ? AND l.created_at >= ?
-          AND (LOWER(u.gender) LIKE 'casal%' OR LOWER(u.gender) LIKE 'mulher%')`,
-      [userId, new Date(Date.now() - 24 * 3_600_000).toISOString()],
-    )) as any)?.n || 0);
-    const eventos = (await db.queryAll(
-      "SELECT tipo, created_at FROM casa_eventos WHERE noite = ? AND user_id = ? AND tipo IN ('entrou', 'saiu', 'caiu', 'trocou', 'fechou', 'expulso')",
-      [chaveDaNoite, userId],
-    )) as { tipo: string; created_at: string }[];
-    const minutos = minutosNaCasa(eventos, Date.now());
-    // Só o que ele falou nas salas: conversa de cabine não conta.
-    const falas = Number(((await db.queryOne(
-      "SELECT COUNT(*) AS n FROM casa_mensagens WHERE noite = ? AND autor_id = ? AND tipo IN ('pessoa', 'midia') AND sala NOT LIKE 'cab:%'",
-      [chaveDaNoite, userId],
-    )) as any)?.n || 0);
-    return {
-      pontos, curtidas, minutos, falas,
-      merece: pontos >= SURUBA_MIN_PONTOS || curtidas >= SURUBA_MIN_CURTIDAS,
-      conversou: minutos >= SURUBA_MIN_MINUTOS && falas >= SURUBA_MIN_FALAS,
-    };
-  };
-  /** Brincadeira rolando agora em que um solteiro pode ganhar pontos (fora da Suruba). */
-  const jogoQueDaPontosAgora = () => {
-    for (const s of salas.values()) {
-      const j = s.jogo;
-      if (s.id === 'glory' || !j || j.fimEm < Date.now()) continue;
-      if (j.tipo === 'enquete' || j.tipo === 'eu_nunca' || ((j.tipo === 'duelo' || j.tipo === 'palco') && j.fase === 'votacao')) return `Agora mesmo tem votação no ${s.nome}: um toque vale ${PONTOS_VOTO} pontos!`;
-      if (j.tipo === 'relampago' && j.quem === 'todos') return `Agora mesmo tem um ⚡ Relâmpago no ${s.nome}: cumpre e já ganha pontos!`;
-    }
-    return null;
+  // Tempo que cada não assinante já espiou na noite (some se o servidor reiniciar: só ganha tempo).
+  const espiado = new Map<string, number>();
+  const chaveEspiada = (userId: string) => `${chaveDaNoite}:${userId}`;
+  const restaEspiar = (userId: string) => Math.max(0, ESPIAR_MS - (espiado.get(chaveEspiada(userId)) ?? 0));
+  /** Soma o tempo desde o último sinal de quem está espiando esta sala. */
+  const contarEspiada = (sala: Sala, userId: string) => {
+    const desde = sala.espiando.get(userId);
+    if (desde === undefined) return;
+    const passou = Math.min(ESPIAR_PASSO_MS, Math.max(0, Date.now() - desde));
+    espiado.set(chaveEspiada(userId), (espiado.get(chaveEspiada(userId)) ?? 0) + passou);
+    sala.espiando.set(userId, Date.now());
   };
 
   // Mulher entra grátis com tudo liberado (é quem segura a sala); o resto precisa assinar.
@@ -3803,7 +3768,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     presentes: resumoPresentes(sala, userId).presentes,
     espiando: resumoPresentes(sala, userId).espiando,
     jogo: jogoPublico(sala.jogo, userId),
-    eu: { podeFalar: !!p?.podeFalar, querBrincar: !!p?.querBrincar, espiando: !p, pulseira: p?.pulseira ?? null, idPublico: p?.idPublico ?? null, revelado: !!p && p.nome === p.nomeReal, primeiraNoite: p?.podeFalar ? await ehPrimeiraNoite(userId) : false,
+    eu: { podeFalar: !!p?.podeFalar, querBrincar: !!p?.querBrincar, espiando: !p, espiarRestaMs: p ? null : restaEspiar(userId), pulseira: p?.pulseira ?? null, idPublico: p?.idPublico ?? null, revelado: !!p && p.nome === p.nomeReal, primeiraNoite: p?.podeFalar ? await ehPrimeiraNoite(userId) : false,
       vontades: p?.vontades ?? [], opcoesVontades: p?.podeFalar ? vontadesPara(p.genero) : [],
       podePausar: p?.cat === 'mulher', pausaAte: pausaAtiva(userId) },
     sala_anonima: sala.anonima,
@@ -3854,36 +3819,38 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       res.status(403).json({ error: 'so_casais', message: 'A Sala dos Casais é só para casais e mulheres. Que tal o Salão Principal?' });
       return;
     }
-    let vagaConversa = false;
-    if (sala.id === 'glory' && perfil.cat === 'homem' && !perfil.admin && !sala.presentes.has(userId)) {
-      const convite = convitesDeSala.get(userId);
-      const chamado = !!convite && convite.sala === sala.id && convite.ate > Date.now();
-      const progresso = chamado ? null : await progressoNaSuruba(userId);
-      if (progresso && !progresso.merece && progresso.conversou) {
-        // Vaga guardada para quem a fila chamou: ele passa, os outros esperam.
-        const convocado = sala.convocado && sala.convocado.ate > Date.now() ? sala.convocado : null;
-        if (convocado?.userId !== userId && vagasDeConversa(sala) - (convocado ? 1 : 0) <= 0) {
-          esperaVagaDeConversa.add(userId);
-          if (!sala.fila.includes(userId)) sala.fila.push(userId);
-          const pos = sala.fila.indexOf(userId) + 1;
-          const titulo = '⏳ Você já pode entrar na Suruba!';
-          const dica = `As ${SURUBA_VAGAS_CONVERSA} vagas de solteiro estão ocupadas. Você é o ${pos}º da fila: quando abrir, a gente te chama e você tem 3 minutos para entrar.`;
-          res.status(409).json({ error: 'suruba_vagas', titulo, dica, posicaoNaFila: pos, message: `${titulo} ${dica}` });
-          return;
-        }
-        vagaConversa = true;
-      } else if (progresso && !progresso.merece) {
-        const { titulo, dica } = textoDaSuruba(progresso, jogoQueDaPontosAgora());
-        res.status(403).json({
-          error: 'suruba_merito', titulo, dica,
-          minutos: progresso.minutos, minMinutos: SURUBA_MIN_MINUTOS, falas: progresso.falas, minFalas: SURUBA_MIN_FALAS,
-          pontos: progresso.pontos, minPontos: SURUBA_MIN_PONTOS, curtidas: progresso.curtidas, minCurtidas: SURUBA_MIN_CURTIDAS,
-          message: `A Suruba é para casais, mulheres e os solteiros que animaram a noite. ${titulo.replace('🔒 Suruba: f', 'F').replace('🔒 Suruba: q', 'Q')}. ${dica}`,
+    const podeFalar = await podeFalarNaCasa(userId, perfil.cat);
+    if (!podeFalar && !perfil.admin) {
+      // 27/12/2026 (pedido do dono): a Suruba é só para quem assina; nas outras salas dá para
+      // espiar 5 min por noite. O código premium_required abre a tela de assinatura no site.
+      for (const s of salas.values()) contarEspiada(s, userId);
+      if (sala.id === 'glory') {
+        res.status(403).json({ error: 'premium_required', motivo: 'suruba', message: 'Assine para entrar na Suruba.' });
+        return;
+      }
+      if (restaEspiar(userId) <= 0) {
+        for (const s of salas.values()) if (s.espiando.delete(userId)) avisarPresentes(s);
+        res.status(403).json({ error: 'premium_required', motivo: 'espiada', message: 'Seu tempo espiando acabou por hoje. Assine para continuar na festa.' });
+        return;
+      }
+    } else if (podeFalar && !sala.presentes.has(userId) && perfil.cat === 'homem') {
+      // Conferida antes de sair da sala atual: quem encontra a sala cheia continua onde está.
+      const convocadoAtivo = sala.convocado && sala.convocado.ate > Date.now() ? sala.convocado : null;
+      const souConvocado = convocadoAtivo?.userId === userId;
+      const convidado = convitesDeSala.get(userId);
+      const temConvite = !!convidado && convidado.sala === sala.id && convidado.ate > Date.now();
+      if (temConvite) convitesDeSala.delete(userId);
+      else if (contagem(sala).homem + (convocadoAtivo && !souConvocado ? 1 : 0) >= limiteDeHomens(sala)) {
+        const pos = sala.fila.indexOf(userId);
+        res.status(409).json({
+          error: 'lotada_homens',
+          posicaoNaFila: pos >= 0 ? pos + 1 : null,
+          message: 'A sala está cheia para homens agora (até 2 por casal ou mulher). Entre na fila: quando abrir vaga, a gente te chama.',
         });
         return;
       }
+      if (souConvocado) sala.convocado = null;
     }
-    const podeFalar = await podeFalarNaCasa(userId, perfil.cat);
     ufDeQuemVe.set(userId, perfil.uf);
 
     // Uma sala por vez.
@@ -3904,26 +3871,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       return;
     }
     const jaEstava = sala.presentes.get(userId);
-    if (!jaEstava && perfil.cat === 'homem') {
-      const convocadoAtivo = sala.convocado && sala.convocado.ate > Date.now() ? sala.convocado : null;
-      const souConvocado = convocadoAtivo?.userId === userId;
-      const vagaGuardada = convocadoAtivo && !souConvocado ? 1 : 0;
-      const convidado = convitesDeSala.get(userId);
-      const temConvite = !!convidado && convidado.sala === sala.id && convidado.ate > Date.now();
-      if (temConvite) convitesDeSala.delete(userId);
-      else if (contagem(sala).homem + vagaGuardada >= limiteDeHomens(sala)) {
-        const pos = sala.fila.indexOf(userId);
-        res.status(409).json({
-          error: 'lotada_homens',
-          posicaoNaFila: pos >= 0 ? pos + 1 : null,
-          message: 'A cota de homens desta sala está cheia (no máximo metade da sala). Entre na fila: quando abrir vaga, a gente te chama.',
-        });
-        return;
-      }
-      if (souConvocado) sala.convocado = null;
-    }
     sala.fila = sala.fila.filter((id) => id !== userId);
-    if (sala.id === 'glory') esperaVagaDeConversa.delete(userId);
     sala.espiando.delete(userId);
     const apelido = sala.anonima ? `Anônimo ${++sala.contadorAnonimo}` : null;
     const p: Presente = jaEstava ?? {
@@ -3937,7 +3885,6 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     p.foraDaTela = false;
     p.semSinal = false;
     if (!jaEstava) await carregarVontades(p).catch((e) => console.error('[casa] vontades', e));
-    if (vagaConversa) { p.vagaConversa = true; registrarEvento(sala.id, 'suruba_conversa', userId); }
     sala.presentes.set(userId, p);
     if (!jaEstava) {
       if ((falantes(sala).length === 1 || sala.mensagens.length === 0) && Date.now() - (ultimaSaudacao.get(sala.id) ?? 0) > 30 * 60_000) {
@@ -3952,9 +3899,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         emitirParaSala(sala, 'casa.faixa', { sala: sala.id, tipo: 'chegada', nome: p.nome });
       }
       ultimaChegada.set(chaveChegada, Date.now());
-      // Recepção da Lola para mulher e casal: no máximo 1 a cada 5 min na sala
+      // Recepção da Lola para mulher e casal: no máximo 1 a cada 10 min na sala
       // (antes 30 s/2 min, e o chat virava lista de chegadas).
-      const intervaloRecepcao = 5 * 60_000;
+      const intervaloRecepcao = 10 * 60_000;
       const jaRecebido = recebidosNaNoite.has(`${noite.chave}:${userId}`);
       if ((p.cat === 'casal' || p.cat === 'mulher') && !jaRecebido && falantes(sala).length >= 2 && !salaAnimada(sala) && Date.now() - (ultimaRecepcao.get(sala.id) ?? 0) > intervaloRecepcao) {
         recebidosNaNoite.add(`${noite.chave}:${userId}`);
@@ -3990,7 +3937,20 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       p.ultimoPing = Date.now(); p.foraDaTela = false; p.semSinal = false;
       if (voltou) avisarPresentes(sala);
     }
-    else if (sala.espiando.has(userId)) sala.espiando.set(userId, Date.now());
+    else if (sala.espiando.has(userId)) {
+      contarEspiada(sala, userId);
+      // Acabou o tempo: sai da sala. 1 s de folga para o relógio da tela não chegar antes.
+      if (restaEspiar(userId) <= 1000) {
+        espiado.set(chaveEspiada(userId), ESPIAR_MS);
+        sala.espiando.delete(userId);
+        registrarEvento(sala.id, 'espiada_acabou', userId);
+        avisarPresentes(sala);
+        res.json({ dentro: false, espiadaAcabou: true });
+        return;
+      }
+      res.json({ dentro: true, espiarRestaMs: restaEspiar(userId) });
+      return;
+    }
     else {
       // Está em outra sala: foi outra tela (outra aba, o endereço antigo, outro aparelho) que
       // levou a pessoa. Esta tela não entra de novo, senão as duas se puxam e o ao vivo cai.
@@ -4014,6 +3974,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       res.json({ ok: true });
       return;
     }
+    contarEspiada(sala, userId);
     sala.espiando.delete(userId);
     if (sala.presentes.delete(userId)) { registrarEvento(sala.id, 'saiu', userId); avisarPresentes(sala); }
     res.json({ ok: true });
@@ -4025,16 +3986,9 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const userId = userDe(req);
     if (!sala) { res.status(404).json({ error: 'not_found' }); return; }
     if (!(await noitePara(userId))) { res.status(403).json({ error: 'fechada' }); return; }
-    // Suruba: sem merecer ainda, esperar na fila não adianta (seria chamado e barrado).
-    if (sala.id === 'glory' && (req.body as any)?.entrar !== false) {
-      const perfil = await carregarPerfil(userId);
-      const progresso = perfil?.cat === 'homem' && !perfil.admin ? await progressoNaSuruba(userId) : null;
-      if (progresso && !progresso.merece && !progresso.conversou) {
-        const { titulo, dica } = textoDaSuruba(progresso, jogoQueDaPontosAgora());
-        res.status(403).json({ error: 'suruba_merito', titulo, dica, message: `${titulo}. ${dica}` });
-        return;
-      }
-      if (progresso && !progresso.merece) esperaVagaDeConversa.add(userId);
+    if ((req.body as any)?.entrar !== false && !(await podeFalarNaCasa(userId, (await carregarPerfil(userId))?.cat))) {
+      res.status(403).json({ error: 'premium_required', message: 'Assine para entrar na fila.' });
+      return;
     }
     sala.fila = sala.fila.filter((id) => id !== userId);
     if ((req.body as any)?.entrar !== false) sala.fila.push(userId);
@@ -4423,7 +4377,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (ajuda && Date.now() - (ajudaDada.get(`${p.id}:${ajuda.slice(0, 20)}`) ?? 0) > 3 * 60_000) {
       ajudaDada.set(`${p.id}:${ajuda.slice(0, 20)}`, Date.now());
       if (ajudaDada.size > 5000) ajudaDada.clear();
-      lolaReservada(sala, [p.id], { texto: ajuda, resposta: { id: publicada.id, nome: p.nome, trecho: texto.slice(0, 80) } });
+      lolaReservada(sala, [p.id], { texto: ajuda, resposta: { id: publicada.id, nome: p.nome, trecho: texto.slice(0, 80) } }, true);
     }
     if (respondida?.tipo === 'lola') void responderComoLola(sala, p, texto, respondida.texto, publicada.id);
     if (respondida?.tipo === 'anfitriao') void responderComoAnfitrioes(sala, p, texto, publicada.id);

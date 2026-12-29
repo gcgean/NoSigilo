@@ -24,6 +24,8 @@ const fechadoHoje = () => {
 /**
  * "Combinam com vocês" (26/12/2026): só para casais. Casais e mulheres que estão
  * n'A Casa agora e procuram um perfil como o deles, com um botão que chama para a cabine.
+ * Desde 27/12/2026 nasce como uma linha fina e só abre no toque: em 26/12, 67 pessoas
+ * fecharam o cartão grande e umas 19 chamaram alguém.
  */
 export default function CasaisNaCasa({ sala, vontades = '', escondido = false, avatar, onChamar, onVerPerfil }: {
   sala: string;
@@ -31,7 +33,7 @@ export default function CasaisNaCasa({ sala, vontades = '', escondido = false, a
   vontades?: string;
   /** Some sem perder os convites já feitos (escrevendo, vendo ao vivo…). */
   escondido?: boolean;
-  avatar: (p: PessoaParaCasal) => ReactNode;
+  avatar: (p: PessoaParaCasal, mini?: boolean) => ReactNode;
   /** true = o convite saiu. */
   onChamar: (p: PessoaParaCasal) => Promise<boolean>;
   onVerPerfil: (id: string) => void;
@@ -39,6 +41,7 @@ export default function CasaisNaCasa({ sala, vontades = '', escondido = false, a
   const [pessoas, setPessoas] = useState<PessoaParaCasal[]>([]);
   const [chamados, setChamados] = useState<string[]>([]);
   const [fechado, setFechado] = useState(fechadoHoje);
+  const [aberto, setAberto] = useState(false);
   const [esperando, setEsperando] = useState(false);
   const espera = useRef<number>();
   const medido = useRef(false);
@@ -88,12 +91,17 @@ export default function CasaisNaCasa({ sala, vontades = '', escondido = false, a
   };
 
   return (
-    <section className="shrink-0 border-t border-white/10 bg-zinc-900 pb-2.5" aria-label="Combinam com vocês" data-testid="casais-na-casa">
-      <div className="flex items-center justify-between pl-3">
-        <h2 className="text-sm font-semibold">Combinam com vocês</h2>
-        <button type="button" onClick={fechar} aria-label="Fechar" className="flex h-9 w-11 items-center justify-center text-white/60">✕</button>
+    <section className={`shrink-0 border-t border-white/10 bg-zinc-900 ${aberto ? 'pb-2.5' : ''}`} aria-label="Combinam com vocês" data-testid="casais-na-casa">
+      <div className="flex items-center">
+        <button type="button" aria-expanded={aberto} onClick={() => { if (!aberto) registrarUsoCasa('casais_abriu', pessoas.length); setAberto(!aberto); }}
+          className="flex h-11 min-w-0 flex-1 items-center gap-2.5 pl-3 text-left text-sm">
+          {!aberto && <span className="flex shrink-0 -space-x-2" aria-hidden="true">{pessoas.slice(0, 3).map((p) => <span key={p.id}>{avatar(p, true)}</span>)}</span>}
+          <span className="min-w-0 flex-1 truncate font-semibold">{aberto ? 'Combinam com vocês' : pessoas.length === 1 ? '1 perfil combina com vocês' : `${pessoas.length} perfis combinam com vocês`}</span>
+          <span className="shrink-0 text-xs font-semibold text-rose-300">{aberto ? 'Recolher' : 'Ver'}</span>
+        </button>
+        <button type="button" onClick={fechar} aria-label="Fechar" className="flex h-11 w-11 shrink-0 items-center justify-center text-white/60">✕</button>
       </div>
-      <ul className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none]">
+      {aberto && <ul className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none]">
         {pessoas.map((p) => {
           const chamado = p.chamado || chamados.includes(p.id);
           return (
@@ -112,7 +120,7 @@ export default function CasaisNaCasa({ sala, vontades = '', escondido = false, a
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </section>
   );
 }

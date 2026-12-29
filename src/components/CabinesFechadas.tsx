@@ -67,7 +67,7 @@ export function CabinesAbertas({ salas, onEspiar }: { salas: SalaComCabines[]; o
   return (
     <div className="space-y-2">
       <p className="text-sm font-bold">👀 Cabines de porta aberta</p>
-      <p className="-mt-1 text-xs text-white/55">Dá para espiar à vontade. Entrar e interagir só se quem está dentro deixar.</p>
+      <p className="-mt-1 text-xs text-white/55">Dá para espiar. Entrar e interagir só se quem está dentro deixar.</p>
       {abertas.map(({ s, c }) => (
         <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-amber-500/10 p-3 ring-1 ring-amber-400/30">
           {!!c.membros?.length && <Carinhas membros={c.membros} />}
