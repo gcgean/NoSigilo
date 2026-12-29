@@ -6,6 +6,7 @@ import { assinantesPorCadastro } from './assinantesPorCadastro.js';
 import { GENTE, runVoltaNoMesmoDia } from './voltaNoMesmoDia.js';
 import { alcanceDaFoto, movimentoDaSemana } from './movimentoDaRegiao.js';
 import { MODO_PONTE } from './modoPonte.js';
+import { argumentosDaConversao, avisoDeFilaParada, FilaDeVideo, TEMPO_MAX_CONVERSAO_MS } from './conversaoDeVideo.js';
 import cors from 'cors';
 import { textoDaDica, ESPERA_EM_DIAS, TOTAL_DE_DICAS, pediuParaParar, RESPOSTA_PARAR, RESPOSTA_AUTOMATICA } from './dicasChat.js';
 import express from 'express';
@@ -1933,28 +1934,15 @@ function replaceFileExtension(filename: string, nextExtension: string) {
 // site inteiro travou. No máximo 2 por vez; o resto espera a vez. O envio
 // continua instantâneo (a compressão já roda em segundo plano).
 const VIDEOS_EM_PARALELO = 2;
-let videosComprimindo = 0;
-const filaDeVideo: Array<() => void> = [];
-async function esperarVezDoVideo() {
-  if (videosComprimindo < VIDEOS_EM_PARALELO) { videosComprimindo++; return; }
-  await new Promise<void>((resolve) => filaDeVideo.push(resolve));
-  videosComprimindo++;
-}
-function liberarVezDoVideo() {
-  videosComprimindo = Math.max(0, videosComprimindo - 1);
-  filaDeVideo.shift()?.();
-}
-/** Para o vigia de recursos dizer se o aperto é compressão de vídeo. */
-function estadoDaFilaDeVideo() {
-  return { comprimindo: videosComprimindo, esperando: filaDeVideo.length };
-}
+const filaDeVideo = new FilaDeVideo(VIDEOS_EM_PARALELO);
 
-async function compressUploadedVideo(file: Express.Multer.File, marca?: string) {
-  await esperarVezDoVideo();
+/** "atrasado": retomado depois de reinício; os recém-enviados passam na frente. */
+async function compressUploadedVideo(file: Express.Multer.File, marca?: string, atrasado = false) {
+  await filaDeVideo.esperarVez(atrasado);
   try {
     return await comprimirVideo(file, marca);
   } finally {
-    liberarVezDoVideo();
+    filaDeVideo.liberarVez();
   }
 }
 
@@ -1963,35 +1951,22 @@ async function comprimirVideo(file: Express.Multer.File, marca?: string) {
   const tempOutputPath = `${currentPath}.compressed.mp4`;
   const nextFilename = replaceFileExtension(file.filename, '.mp4');
   const nextPath = path.join(path.dirname(currentPath), nextFilename);
-  const VIDEO_MAX_DURATION_SECONDS = 300; // 5 minutes
 
-  const args = [
-    '-y',
-    '-i', currentPath,
-    '-t', String(VIDEO_MAX_DURATION_SECONDS),
-    '-vf', marca ? `scale='min(1280,iw)':-2,${filtroMarcaDagua(marca)}` : "scale='min(1280,iw)':-2",
-    '-c:v', 'libx264',
-    '-preset', 'faster',
-    // No máximo 2 núcleos por vídeo: sobra CPU para o site.
-    '-threads', '2',
-    '-crf', '24',
-    '-maxrate', '2500k',
-    '-bufsize', '5000k',
-    '-pix_fmt', 'yuv420p',
-    '-movflags', '+faststart',
-    '-c:a', 'aac',
-    '-b:a', '96k',
-    '-ac', '2',
-    '-ar', '48000',
-    tempOutputPath,
-  ];
+  const args = argumentosDaConversao(currentPath, tempOutputPath, marca ? filtroMarcaDagua(marca) : undefined);
 
   const compressionResult = await new Promise<'ok' | 'skip'>((resolve) => {
     // Prioridade mínima: o site (node) sempre passa na frente da compressão.
     const ffmpeg = spawn('nice', ['-n', '19', 'ffmpeg', ...args], { stdio: 'ignore' });
+    // Vídeo que não termina não pode segurar a fila: para e fica o original.
+    const limite = setTimeout(() => {
+      console.warn(`[upload] conversão passou de ${TEMPO_MAX_CONVERSAO_MS / 60_000} min, fica o original: ${file.filename}`);
+      filaDeVideo.registrarCorte();
+      ffmpeg.kill('SIGKILL');
+    }, TEMPO_MAX_CONVERSAO_MS);
+    limite.unref();
 
-    ffmpeg.on('error', () => resolve('skip'));
-    ffmpeg.on('close', (code) => resolve(code === 0 ? 'ok' : 'skip'));
+    ffmpeg.on('error', () => { clearTimeout(limite); resolve('skip'); });
+    ffmpeg.on('close', (code) => { clearTimeout(limite); resolve(code === 0 ? 'ok' : 'skip'); });
   });
 
   if (compressionResult !== 'ok' || !existsSync(tempOutputPath)) {
@@ -15677,7 +15652,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           size: Number(m.size || 0),
         } as Express.Multer.File;
         const marca = String(m.source) === 'chat' ? undefined : textoDaMarca(m.autor);
-        void compressUploadedVideo(arquivo, marca)
+        void compressUploadedVideo(arquivo, marca, true)
           .then(async (final) => {
             await run(db, 'UPDATE media SET filename = ?, mime_type = ?, size = ?, processando = 0 WHERE id = ?', [final.filename, final.mimetype, final.size, mediaId]);
             await persist();
@@ -22440,7 +22415,21 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   const vigiarRecursos = async () => {
     try {
       const agora = await medirRecursos();
-      const fila = estadoDaFilaDeVideo();
+      const fila = filaDeVideo.estado();
+      const filaParada = avisoDeFilaParada(fila);
+      if (filaParada && Date.now() - (ultimoAviso.fila ?? 0) >= ESPERA_ENTRE_AVISOS_MS) {
+        ultimoAviso.fila = Date.now();
+        console.warn(`[recursos] ${filaParada}`);
+        void notifyAdminsTelegram({ db, env }, filaParada, 'servidor').catch(() => undefined);
+      }
+      const cortes = filaDeVideo.retirarCortes();
+      if (cortes > 0) {
+        void notifyAdminsTelegram(
+          { db, env },
+          `🎬 ${cortes} vídeo(s) passaram de ${TEMPO_MAX_CONVERSAO_MS / 60_000} minutos convertendo e foram parados. Ficou o arquivo original e a fila seguiu (${fila.esperando} esperando).`,
+          'servidor'
+        ).catch(() => undefined);
+      }
       const carga = loadavg()[0] / Math.max(1, cpus().length);
       // Histórico (base do diagnóstico diário de upgrade).
       try {
@@ -22457,7 +22446,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       // O que está pesando agora — para separar "falta de servidor" de uma
       // tarefa pontual (ex.: muitos vídeos sendo comprimidos de uma vez).
       const causaProvavel = fila.comprimindo + fila.esperando > 0
-        ? `\n🎬 Agora: ${fila.comprimindo} vídeo(s) sendo comprimidos e ${fila.esperando} na fila — provável causa: compressão de vídeo (passa sozinho quando a fila esvaziar), não falta de servidor.`
+        ? `\n🎬 Agora: ${fila.comprimindo} vídeo(s) sendo comprimidos e ${fila.esperando} na fila — provável causa: compressão de vídeo, não falta de servidor. ${filaParada ? 'A fila está PARADA ou lenta demais: precisa olhar.' : 'Passa sozinho quando a fila esvaziar.'}`
         : '\nNenhum vídeo sendo comprimido agora: se continuar, é o uso normal do site pesando — sinal de que o servidor está ficando pequeno.';
       for (const chave of ['cpu', 'memoria', 'disco'] as const) {
         const valor = agora[chave];
