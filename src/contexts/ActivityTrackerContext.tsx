@@ -39,6 +39,9 @@ const ActivityTrackerContext = createContext<ActivityTrackerContextType>({
 });
 
 const SESSION_KEY = 'nosigilo:activity-registered';
+// Guarda o DIA, não só "já foi": com o app aberto depois da meia-noite, a
+// primeira interação do novo dia também precisa contar.
+const hojeLocal = () => new Date().toLocaleDateString('en-CA');
 const STREAK_KEY  = 'nosigilo:streak-session';
 
 interface CachedStreak {
@@ -72,8 +75,9 @@ export function ActivityTrackerProvider({ children }: { children: React.ReactNod
   const streakRef = useRef<number>(readStreakCache()?.streak ?? 0);
 
   const registerActivity = useCallback((action: ActivityAction) => {
-    // Already registered this session — instant no-op
-    if (sessionStorage.getItem(SESSION_KEY) === '1') return;
+    // Already registered today — instant no-op
+    const hoje = hojeLocal();
+    if (sessionStorage.getItem(SESSION_KEY) === hoje) return;
     if (inflightRef.current) return;
     inflightRef.current = true;
 
@@ -81,12 +85,12 @@ export function ActivityTrackerProvider({ children }: { children: React.ReactNod
       .then((data) => {
         if (data.alreadyDoneToday) {
           // Mark session as done even if today was already registered
-          sessionStorage.setItem(SESSION_KEY, '1');
+          sessionStorage.setItem(SESSION_KEY, hoje);
           streakRef.current = data.streak;
           return;
         }
 
-        sessionStorage.setItem(SESSION_KEY, '1');
+        sessionStorage.setItem(SESSION_KEY, hoje);
         streakRef.current = data.streak;
 
         // Update streak cache so StreakBadge shows correct value

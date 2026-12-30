@@ -3306,6 +3306,30 @@ describe('nosigilo backend', () => {
     const depois = await acoes(casal.token);
     expect(depois.find((m: any) => m.acao === 'comment')).toMatchObject({ pontos: 3, limite: 10, hoje: 1 });
   });
+  it('tokens: o dia vira à meia-noite de Brasília, na tela e nos 5 pontos', async () => {
+    const u = await registerInvitedUser(ctx, sponsorToken, {
+      name: 'Pontos Noite', email: 'pontos-noite@example.com', password: 'senha123', gender: 'Homem',
+    });
+    await run(ctx.db, "UPDATE users SET state = 'MG' WHERE id = ?", [u.user.id]);
+    const base = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const h = { Authorization: `Bearer ${u.token}` };
+    // Horas de Brasília a partir da 0h do dia base.
+    const as = async <T,>(horas: number, f: () => Promise<T>) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(Date.parse(`${base}T03:00:00Z`) + horas * 3_600_000) });
+      try { return await f(); } finally { vi.useRealTimers(); }
+    };
+    const agir = () => request(ctx.app).post('/api/users/register-activity').set(h).send({ action: 'like', timezoneOffsetMinutes: 180 }).expect(200);
+    const feito = async () => (await request(ctx.app).get('/api/tokens/me').set(h).expect(200)).body.comoGanhar.find((m: any) => m.acao === 'checkin').hoje;
+    const pagos = async () => (await queryAll(ctx.db, "SELECT ref_id FROM token_transactions WHERE user_id = ? AND action_type = 'checkin'", [u.user.id]) as any[]).length;
+
+    await as(1.5, async () => { await agir(); expect(await feito()).toBe(1); });
+    // 21h46: já ganhou hoje, a tela não pode dizer que falta.
+    await as(21.8, async () => { await agir(); expect(await feito()).toBe(1); expect(await pagos()).toBe(1); });
+    // Dia seguinte: primeira interação só às 22h; no outro dia, de manhã, ganha de novo.
+    await as(24.1, async () => { expect(await feito()).toBe(0); });
+    await as(46, async () => { await agir(); expect(await pagos()).toBe(2); });
+    await as(58, async () => { await agir(); await agir(); expect(await pagos()).toBe(3); });
+  });
   it('tokens: diz ate quando o dia gratis vale e avisa quando os ganhos ja venceram', async () => {
     const u = await registerInvitedUser(ctx, sponsorToken, {
       name: 'Dias Ganhos', email: 'dias-ganhos@example.com', password: 'senha123', gender: 'Homem',

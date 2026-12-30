@@ -6,6 +6,7 @@ import { assinantesPorCadastro } from './assinantesPorCadastro.js';
 import { GENTE, runVoltaNoMesmoDia } from './voltaNoMesmoDia.js';
 import { alcanceDaFoto, movimentoDaSemana } from './movimentoDaRegiao.js';
 import { MODO_PONTE } from './modoPonte.js';
+import { diaDosPontos, inicioDoLimite } from './diaDosPontos.js';
 import { textoDosPagamentosFalhos, type FalhaDePagamento } from './avisoPagamentosFalhos.js';
 import { argumentosDaConversao, avisoDeFilaParada, FilaDeVideo, TEMPO_MAX_CONVERSAO_MS } from './conversaoDeVideo.js';
 import cors from 'cors';
@@ -739,7 +740,6 @@ async function awardTokens(db: DbHandle, userId: string, actionType: string, ref
     const rule = TOKEN_RULES[actionType];
     if (!rule) return false;
     const now = nowIso();
-    const todayPrefix = now.slice(0, 10); // YYYY-MM-DD (UTC), consistente com o resto
 
     // Dedup por alvo — ex.: curtir o mesmo post só pontua uma vez (descurtir+curtir não farma)
     if (refId) {
@@ -752,10 +752,11 @@ async function awardTokens(db: DbHandle, userId: string, actionType: string, ref
     }
 
     // Teto diário por tipo de ação
+    const perfil = (await queryOne(db, 'SELECT state FROM users WHERE id = ? LIMIT 1', [userId])) as any;
     const cntRow = (await queryOne(
       db,
       "SELECT COUNT(*) AS c FROM token_transactions WHERE user_id = ? AND action_type = ? AND points > 0 AND created_at >= ?",
-      [userId, actionType, todayPrefix]
+      [userId, actionType, inicioDoLimite(actionType, perfil?.state)]
     )) as any;
     if (Number(cntRow?.c || 0) >= rule.dailyCap) return false;
 
@@ -12627,10 +12628,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const todayLocal = nowLocal.toISOString().slice(0, 10);
 
     const result = await applyStreakAction(userId, todayLocal);
-    // Check-in diário rende pontos uma vez por dia (a ação em si é registrada no servidor pelos endpoints)
-    if (result.streakRegistered) {
-      await awardTokens(db, userId, 'checkin', `checkin-${todayLocal}`, req.app.get('io'));
-    }
+    // Pontos da primeira interação: uma vez por dia, no dia dos pontos (não no
+    // relógio do celular). Tenta sempre: o awardTokens não paga o mesmo dia duas vezes.
+    const perfil = (await queryOne(db, 'SELECT state FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+    await awardTokens(db, userId, 'checkin', `checkin-${diaDosPontos(perfil?.state).dia}`, req.app.get('io'));
     res.json({ ...result, action, todayLocal });
   });
 
@@ -12639,17 +12640,17 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const userId = req.auth!.userId;
     const row = (await queryOne(
       db,
-      'SELECT COALESCE(token_points,0) AS points, COALESCE(tokens_comprados,0) AS comprados, COALESCE(token_points_total,0) AS total, COALESCE(token_free_days,0) AS free_days, trial_ends_at, is_premium, hub_license_end_at, boost_until, gender FROM users WHERE id = ?',
+      'SELECT COALESCE(token_points,0) AS points, COALESCE(tokens_comprados,0) AS comprados, COALESCE(token_points_total,0) AS total, COALESCE(token_free_days,0) AS free_days, trial_ends_at, is_premium, hub_license_end_at, boost_until, gender, state FROM users WHERE id = ?',
       [userId]
     )) as any;
     // "Como ganhar pontos" com o que já fez hoje. O card "Missões do dia" saiu do
     // feed em 17/10 e a página não dizia mais como ganhar (cliente perguntou se
-    // as missões tinham acabado, 15/11). Mesmo dia (UTC) e tetos do awardTokens.
-    const hojeUtc = nowIso().slice(0, 10);
+    // as missões tinham acabado, 15/11). Mesmo dia (inicioDoLimite) e tetos do awardTokens.
+    const inicioDeHoje = diaDosPontos(row?.state).desde;
     const feitosHoje = new Map<string, number>(((await queryAll(
       db,
       'SELECT action_type, COUNT(*) AS c FROM token_transactions WHERE user_id = ? AND points > 0 AND created_at >= ? GROUP BY action_type',
-      [userId, hojeUtc]
+      [userId, inicioDeHoje]
     )) as any[]).map((r) => [String(r.action_type), Number(r.c || 0)]));
     const publicaPontua = genderEarnsPostTokens(row?.gender);
     const comoGanhar = ([
