@@ -879,6 +879,7 @@ export default function Register() {
                   city={formData.city}
                   state={formData.state}
                   registrarAceite
+                  convite={inviteToken}
                 />
                 <p className="text-center text-[11px] text-muted-foreground">Ao continuar, você tem 18+ e aceita os termos no fim da página.</p>
 

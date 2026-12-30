@@ -1101,6 +1101,85 @@ async function markInviteeAction(
     await checkAndGrantReferralRewards(db, io, String(entry.inviter_user_id), env);
   }
 }
+/**
+ * Liga a conta nova a quem convidou: prazo de validação, travas contra conta
+ * falsa e aviso para quem convidou. Usado pelo cadastro por e-mail e pelo Google
+ * (que até 29/12/2026 perdia o convite: nem dias grátis, nem comissão).
+ */
+async function registrarConvidado(
+  db: DbHandle,
+  io: SocketIOServer | undefined,
+  novo: { invite: InviteRow; id: string; name: string; email: string; createdAt: string; ipHash: string | null }
+) {
+  const { invite, id, name, email, createdAt, ipHash } = novo;
+  // Compute validation deadline (REFERRAL_VALIDATION_DAYS days from signup)
+  const validationDeadline = addDaysIso(createdAt, REFERRAL_VALIDATION_DAYS);
+  // Check if same IP as inviter (soft flag, not a hard block)
+  const inviterRow = (await queryOne(
+    db,
+    'SELECT registration_ip_hash FROM users WHERE id = ? LIMIT 1',
+    [String(invite.inviter_user_id)]
+  )) as any;
+  const sameIpAsInviter =
+    ipHash &&
+    inviterRow?.registration_ip_hash &&
+    ipHash === String(inviterRow.registration_ip_hash);
+  // Vários convidados saindo da mesma conexão: só o primeiro conta. Em
+  // 28/10/2026 um convidante criou 12 contas falsas pelo mesmo IP em 2h.
+  const ipDeOutroConvidado = !sameIpAsInviter && ipHash
+    ? await queryOne(
+        db,
+        `SELECT 1 AS x FROM invite_link_entries e JOIN invite_links l ON l.id = e.invite_link_id
+         WHERE l.inviter_user_id = ? AND e.invitee_ip_hash = ? LIMIT 1`,
+        [String(invite.inviter_user_id), ipHash]
+      )
+    : null;
+  const motivoFalha = sameIpAsInviter ? 'same_ip_as_inviter' : ipDeOutroConvidado ? 'same_ip_as_other_invitee' : null;
+
+  await run(
+    db,
+    `INSERT INTO invite_link_entries
+       (id, invite_link_id, invitee_user_id, invitee_email, created_at,
+        validation_status, invitee_ip_hash, validation_deadline, actions_bitmask, failed_reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      randomUUID(),
+      String(invite.id),
+      id,
+      email,
+      createdAt,
+      motivoFalha ? 'failed' : 'pending',
+      ipHash,
+      motivoFalha ? null : validationDeadline,
+      0,
+      motivoFalha,
+    ]
+  );
+  // Multi-uso: NÃO mudamos o status para 'approved' (isso tornava o link de
+  // uso único). O link permanece 'created' (ativo) para os próximos cadastros;
+  // só registramos os timestamps de primeiro uso.
+  await run(
+    db,
+    'UPDATE invite_links SET approved_at = COALESCE(approved_at, ?), used_at = COALESCE(used_at, ?), updated_at = ? WHERE id = ?',
+    [createdAt, createdAt, createdAt, String(invite.id)]
+  );
+  await createNotification(
+    { db, io },
+    {
+      userId: String(invite.inviter_user_id),
+      type: 'invite.approved',
+      title: 'Novo convidado entrou na rede',
+      description: `${name} entrou na rede usando o seu convite.`,
+      dataJson: { inviteId: String(invite.id), inviteeUserId: id, inviteeName: name, inviteeEmail: email },
+    }
+  );
+}
+
+/** O link é de um promotor ativo? */
+async function conviteDePromotor(db: DbHandle, invite: InviteRow | null): Promise<boolean> {
+  if (!invite?.inviter_user_id) return false;
+  return !!(await queryOne(db, "SELECT id FROM promoters WHERE user_id = ? AND status = 'active' LIMIT 1", [invite.inviter_user_id]));
+}
 // ───────────────────────────────────────────────────────────────────────────
 
 
@@ -5599,15 +5678,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     // Convites vindos de PROMOTORES entram em cobrança direta (sem trial), para
     // monetizar imediatamente — EXCETO perfis de mulher, que mantêm o trial.
     // Vale só para links cujo dono é um promotor ATIVO.
-    let fromPromoter = false;
-    if (invite?.inviter_user_id) {
-      const promoterRow = await queryOne(
-        db,
-        "SELECT id FROM promoters WHERE user_id = ? AND status = 'active' LIMIT 1",
-        [invite.inviter_user_id]
-      );
-      fromPromoter = !!promoterRow;
-    }
+    const fromPromoter = await conviteDePromotor(db, invite);
     const trialEndsAt = (fromPromoter && !isFemaleProfile)
       ? createdAt
       : trialEndForGender(createdAt, registeredGender, env.TRIAL_DAYS);
@@ -5679,73 +5750,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
       await run(db, 'UPDATE users SET origem_canal = ?, origem_json = ? WHERE id = ?', [canalDaOrigem(toque, fonte), toque ? JSON.stringify(toque) : null, id]);
     }
     await agendarDicas(id, { veterano: false, emMs: 2 * 60 * 1000 });
-    if (invite) {
-      // Compute validation deadline (REFERRAL_VALIDATION_DAYS days from signup)
-      const validationDeadline = addDaysIso(createdAt, REFERRAL_VALIDATION_DAYS);
-      // Check if same IP as inviter (soft flag, not a hard block)
-      const inviterRow = (await queryOne(
-        db,
-        'SELECT registration_ip_hash FROM users WHERE id = ? LIMIT 1',
-        [String(invite.inviter_user_id)]
-      )) as any;
-      const sameIpAsInviter =
-        registrationIpHash &&
-        inviterRow?.registration_ip_hash &&
-        registrationIpHash === String(inviterRow.registration_ip_hash);
-      // Vários convidados saindo da mesma conexão: só o primeiro conta. Em
-      // 28/10/2026 um convidante criou 12 contas falsas pelo mesmo IP em 2h.
-      const ipDeOutroConvidado = !sameIpAsInviter && registrationIpHash
-        ? await queryOne(
-            db,
-            `SELECT 1 AS x FROM invite_link_entries e JOIN invite_links l ON l.id = e.invite_link_id
-             WHERE l.inviter_user_id = ? AND e.invitee_ip_hash = ? LIMIT 1`,
-            [String(invite.inviter_user_id), registrationIpHash]
-          )
-        : null;
-      const motivoFalha = sameIpAsInviter ? 'same_ip_as_inviter' : ipDeOutroConvidado ? 'same_ip_as_other_invitee' : null;
-
-      await run(
-        db,
-        `INSERT INTO invite_link_entries
-           (id, invite_link_id, invitee_user_id, invitee_email, created_at,
-            validation_status, invitee_ip_hash, validation_deadline, actions_bitmask, failed_reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          randomUUID(),
-          String(invite.id),
-          id,
-          email,
-          createdAt,
-          motivoFalha ? 'failed' : 'pending',
-          registrationIpHash,
-          motivoFalha ? null : validationDeadline,
-          0,
-          motivoFalha,
-        ]
-      );
-      // Multi-uso: NÃO mudamos o status para 'approved' (isso tornava o link de
-      // uso único). O link permanece 'created' (ativo) para os próximos cadastros;
-      // só registramos os timestamps de primeiro uso.
-      await run(
-        db,
-        'UPDATE invite_links SET approved_at = COALESCE(approved_at, ?), used_at = COALESCE(used_at, ?), updated_at = ? WHERE id = ?',
-        [createdAt, createdAt, createdAt, String(invite.id)]
-      );
-    }
+    if (invite) await registrarConvidado(db, req.app.get('io'), { invite, id, name, email, createdAt, ipHash: registrationIpHash });
     await persist();
-
-    if (invite) {
-      await createNotification(
-        { db, io: req.app.get('io') },
-        {
-          userId: String(invite.inviter_user_id),
-          type: 'invite.approved',
-          title: 'Novo convidado entrou na rede',
-          description: `${name} entrou na rede usando o seu convite.`,
-          dataJson: { inviteId: String(invite.id), inviteeUserId: id, inviteeName: name, inviteeEmail: email },
-        }
-      );
-    }
 
     const userRow = await getUserWithSponsorById(db, id);
     if (!userRow) {
@@ -8072,6 +8078,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     if (typeof req.query.termos === 'string' && req.query.termos) statePayload.termos = req.query.termos.slice(0, 20);
     // Primeiro contato (JSON curto) para gravar a origem se a conta for criada.
     if (typeof req.query.pt === 'string' && req.query.pt.length <= 400) statePayload.pt = req.query.pt;
+    // Link de convite: também só sobrevive à ida ao Google dentro do state.
+    if (typeof req.query.convite === 'string' && /^[a-zA-Z0-9_-]{4,80}$/.test(req.query.convite)) statePayload.convite = req.query.convite;
     const state = jwt.sign(statePayload, env.JWT_SECRET, { expiresIn: '10m' });
     const params = new URLSearchParams({
       client_id: clientId,
@@ -8202,11 +8210,18 @@ export function createApp(options: { db: DbHandle; env: Env }) {
         // Tipo de perfil é OBRIGATÓRIO. Se veio via Google sem escolher o perfil
         // (ex.: entrou direto pelo login), manda para o cadastro escolher o tipo.
         if (!String(gender || '').trim()) {
-          res.redirect(`${frontendOrigin}/register?error=profile_type_required`);
+          const levaConvite = stateClaims.convite ? `&invite=${encodeURIComponent(stateClaims.convite)}` : '';
+          res.redirect(`${frontendOrigin}/register?error=profile_type_required${levaConvite}`);
           return;
         }
-        // Trial por tipo de perfil: Homem 1h · Casal 15d · Mulher 30d · Outros 7d.
-        const trialEndsAt = trialEndForGender(createdAt, gender, env.TRIAL_DAYS);
+        // Link revogado ou que não existe mais: a conta nasce do mesmo jeito, sem convite.
+        const invite = stateClaims.convite
+          ? ((await queryOne(db, "SELECT * FROM invite_links WHERE invite_token = ? AND status <> 'revoked' LIMIT 1", [String(stateClaims.convite)])) as InviteRow | null)
+          : null;
+        // Mesma regra do cadastro por e-mail: link de promotor não dá teste, menos para mulher.
+        const trialEndsAt = !ehMulher(gender) && (await conviteDePromotor(db, invite))
+          ? createdAt
+          : trialEndForGender(createdAt, gender, env.TRIAL_DAYS);
         const name   = stateClaims.name
           ? await uniqueGoogleName(stateClaims.name)
           : await uniqueGoogleName(googleName);
@@ -8227,13 +8242,14 @@ export function createApp(options: { db: DbHandle; env: Env }) {
              created_at, trial_started_at, trial_ends_at, invited_by_user_id, invite_status,
              registration_ip_hash, google_id, signup_source
            ) VALUES (?, ?, NULL, ?, ?, NULL, NULL, ?, ?, NULL, ?, NULL, NULL, NULL, NULL, NULL,
-                     NULL, NULL, NULL, NULL, NULL, NULL, ?, 0, 0, ?, ?, ?, ?, NULL, 'approved', ?, ?, ?)`,
+                     NULL, NULL, NULL, NULL, NULL, NULL, ?, 0, 0, ?, ?, ?, ?, ?, 'approved', ?, ?, ?)`,
           [
             id, email, name, '',
             city, state, gender,
             gender ? JSON.stringify(googleDefaultLookingFor(gender)) : null,
             0,
             createdAt, createdAt, trialEndsAt,
+            invite ? String(invite.inviter_user_id) : null,
             registrationIpHash, googleId, signupSource,
           ]
         );
@@ -8249,6 +8265,11 @@ export function createApp(options: { db: DbHandle; env: Env }) {
           await run(db, 'UPDATE users SET origem_canal = ?, origem_json = ? WHERE id = ?', [canalDaOrigem(toque, signupSource), toque ? JSON.stringify(toque) : null, id]);
         }
         await agendarDicas(id, { veterano: false, emMs: 2 * 60 * 1000 });
+        if (invite) {
+          // O convite nunca pode impedir a conta de abrir.
+          try { await registrarConvidado(db, req.app.get('io'), { invite, id, name, email, createdAt, ipHash: registrationIpHash }); }
+          catch (e) { console.error('[oauth] registrar convidado falhou', e); }
+        }
         await persist();
         userRow = (await queryOne(db, 'SELECT * FROM users WHERE id = ? LIMIT 1', [id])) as any;
         // Isca imediata da vitrine (homem) — mesmo comportamento do cadastro por e-mail.

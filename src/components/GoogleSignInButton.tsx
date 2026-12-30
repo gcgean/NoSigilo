@@ -20,6 +20,8 @@ interface GoogleSignInButtonProps {
   registrarAceite?: boolean;
   // O caminho principal da tela: botão branco, grande, que chama mais atenção que o resto.
   destaque?: boolean;
+  // Código do link de convite: sem ele, quem convidou não ganha nada pelo cadastro no Google.
+  convite?: string;
 }
 
 export default function GoogleSignInButton({
@@ -32,6 +34,7 @@ export default function GoogleSignInButton({
   aceite,
   registrarAceite = false,
   destaque = false,
+  convite,
 }: GoogleSignInButtonProps) {
   const [abrindoChrome, setAbrindoChrome] = useState(false);
   const handleClick = () => {
@@ -41,6 +44,7 @@ export default function GoogleSignInButton({
     if (name)   params.set('name', name);
     if (city)   params.set('city', city);
     if (state)  params.set('state', state);
+    if (convite) params.set('convite', convite);
     // O cadastro por Google sai do app e volta pelo callback do backend, entao
     // a origem tem de viajar junto na ida — quando a conta e criada, la no
     // callback, o navegador ainda nem voltou para o app. Sem isto, todo cadastro
