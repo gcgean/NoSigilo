@@ -3,6 +3,7 @@ import SaibaMais from '@/components/SaibaMais';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NomePerfil from '@/components/NomePerfil';
 import ContactProfileFilter from '@/components/ContactProfileFilter';
+import QuemPodeVerPerfil from '@/components/QuemPodeVerPerfil';
 import {
   User, Lock, Bell, Eye, Shield, Globe, Moon, Sun, LogOut,
   ChevronRight, Camera, Mail, MapPin, Calendar, Trash2, UserPlus, EyeOff, MessageSquarePlus, MessageCircle, CheckCircle2, Clock, XCircle, Lightbulb, Send, Zap, Film, Loader2, Download
@@ -208,6 +209,7 @@ export default function Settings() {
     allowMessages: (user?.allowMessages || 'everyone') as any,
     blockOutsidePrefs: !!((user as any)?.blockOutsidePrefs),
     contactProfileTypes: user?.contactProfileTypes ?? [],
+    ocultoPara: user?.ocultoPara ?? [],
     // Pedidos de contato: ligado por padrão, sem tipos liberados automaticamente.
     pedidosContato: (user as any)?.pedidosContato ?? true,
     pedidosDireto: ((user as any)?.pedidosDireto ?? []) as string[],
@@ -337,6 +339,7 @@ export default function Settings() {
         allowMessages: privacy.allowMessages,
         blockOutsidePrefs: privacy.blockOutsidePrefs,
         contactProfileTypes: privacy.contactProfileTypes,
+        ocultoPara: privacy.ocultoPara,
         pedidosContato: privacy.pedidosContato,
         pedidosDireto: privacy.pedidosDireto,
         radarRecebe: privacy.radarRecebe,
@@ -751,6 +754,12 @@ export default function Settings() {
                   options={audienceOptions}
                   onEnabledChange={(enabled) => setPrivacy({ ...privacy, blockOutsidePrefs: enabled })}
                   onSelectionChange={(selected) => setPrivacy({ ...privacy, contactProfileTypes: selected })}
+                />
+                <QuemPodeVerPerfil
+                  oculto={privacy.ocultoPara}
+                  options={audienceOptions}
+                  casal={isCoupleProfile}
+                  onChange={(ocultoPara) => setPrivacy((p) => ({ ...p, ocultoPara }))}
                 />
                 <p className="text-xs text-muted-foreground">{privacy.pedidosContato ? 'Desconhecidos chegam como pedido; vocês decidem.' : 'Contatos permitidos entram direto nas conversas.'}</p>
                 <Button type="button" onClick={handleSaveProfile} disabled={isLoading} className="min-h-11 w-full">{isLoading ? 'Salvando...' : 'Salvar minhas preferências'}</Button>
@@ -1611,6 +1620,13 @@ export default function Settings() {
               options={audienceOptions}
               onEnabledChange={(enabled) => setPrivacy({ ...privacy, blockOutsidePrefs: enabled })}
               onSelectionChange={(selected) => setPrivacy({ ...privacy, contactProfileTypes: selected })}
+            />
+
+            <QuemPodeVerPerfil
+              oculto={privacy.ocultoPara}
+              options={audienceOptions}
+              casal={isCoupleProfile}
+              onChange={(ocultoPara) => setPrivacy((p) => ({ ...p, ocultoPara }))}
             />
 
             {/* Avisos do Radar: dá para não receber nenhum. */}

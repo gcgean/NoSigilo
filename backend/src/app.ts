@@ -6,6 +6,7 @@ import { assinantesPorCadastro } from './assinantesPorCadastro.js';
 import { GENTE, runVoltaNoMesmoDia } from './voltaNoMesmoDia.js';
 import { alcanceDaFoto, movimentoDaSemana } from './movimentoDaRegiao.js';
 import { MODO_PONTE } from './modoPonte.js';
+import { esquecerVisibilidade, perfilOcultoPara, TIPOS_DE_PERFIL, visibilidadePara } from './visibilidadeDoPerfil.js';
 import { diaDosPontos, inicioDoLimite } from './diaDosPontos.js';
 import { textoDosPagamentosFalhos, type FalhaDePagamento } from './avisoPagamentosFalhos.js';
 import { argumentosDaConversao, avisoDeFilaParada, FilaDeVideo, TEMPO_MAX_CONVERSAO_MS } from './conversaoDeVideo.js';
@@ -181,6 +182,7 @@ export type PublicUser = {
   availabilityStatus?: string | null;
   blockOutsidePrefs?: boolean;
   contactProfileTypes?: string[];
+  ocultoPara?: string[];
   pedidosContato?: boolean;
   pedidosDireto?: string[];
   radarRecebe?: boolean;
@@ -2410,7 +2412,8 @@ async function isUserBlocked(options: { db: DbHandle }, data: { viewerId: string
     `SELECT 1 FROM blocks WHERE (blocker_user_id = ? AND blocked_user_id = ?) OR (blocker_user_id = ? AND blocked_user_id = ?) LIMIT 1`,
     [data.viewerId, data.targetId, data.targetId, data.viewerId]
   );
-  return !!row;
+  // Quem se escondeu deste tipo de perfil vale como bloqueio para quem está vendo.
+  return !!row || perfilOcultoPara(options.db, data.viewerId, data.targetId);
 }
 
 // Bloqueio vale para TUDO entre os dois (pedido do dono, 16/11/2026): quem
@@ -2422,7 +2425,7 @@ async function bloqueioEntre(db: DbHandle, a: string, b: unknown): Promise<boole
   return isUserBlocked({ db }, { viewerId: a, targetId: outro });
 }
 
-/** Todos com quem `userId` tem bloqueio, nos dois sentidos. */
+/** Todos com quem `userId` tem bloqueio, nos dois sentidos, mais quem se escondeu dele. */
 async function idsComBloqueio(db: DbHandle, userId: string): Promise<Set<string>> {
   const linhas = (await queryAll(
     db,
@@ -2431,7 +2434,7 @@ async function idsComBloqueio(db: DbHandle, userId: string): Promise<Set<string>
      SELECT blocker_user_id AS id FROM blocks WHERE blocked_user_id = ?`,
     [userId, userId]
   )) as any[];
-  return new Set(linhas.map((l) => String(l.id)));
+  return new Set([...linhas.map((l) => String(l.id)), ...(await visibilidadePara(db, userId)).ids]);
 }
 
 /** Trecho SQL: `col` não tem bloqueio com o usuário dos dois `?` (passar o id duas vezes). */
@@ -2505,7 +2508,7 @@ async function conversaLiberadaEntre(db: DbHandle, fromUserId: string, toUserId:
   return !!recebida;
 }
 
-const CONTACT_PROFILE_TYPES = ['Mulher', 'Homem', 'Casal (Ele/Ela)', 'Casal (Ele/Ele)', 'Casal (Ela/Ela)', 'Transexual', 'Crossdresser (CD)', 'Travesti'] as const;
+const CONTACT_PROFILE_TYPES = TIPOS_DE_PERFIL;
 
 async function canSendMessage(options: { db: DbHandle }, data: { fromUserId: string; toUserId: string }) {
   if (data.fromUserId === data.toUserId) return true;
@@ -2984,6 +2987,7 @@ function rowToPublicUser(
     subscriptionsEnabled: options?.subscriptionsEnabled ?? true,
     ...(options?.showEmail
       ? {
+          ocultoPara: safeJsonParse(row.oculto_para_json) ?? [],
           billingDocument: row.billing_document ?? null,
           billingLegalName: row.billing_legal_name ?? null,
           billingPersonType: row.billing_person_type ?? null,
@@ -3784,7 +3788,7 @@ export async function runAvisoNovosNaRegiao(db: DbHandle, env: Env) {
     }
     const leitores = (await queryAll(
       db,
-      `SELECT u.id, u.city, u.state, u.lat, u.lon, u.looking_for_json, u.aviso_novos_regiao
+      `SELECT u.id, u.gender, u.city, u.state, u.lat, u.lon, u.looking_for_json, u.aviso_novos_regiao
          FROM users u
         WHERE u.last_seen_at >= ?
           AND u.deleted_at IS NULL
@@ -8843,6 +8847,7 @@ async function contarParaRanking(tabela: 'likes' | 'comments', ids: string[]) {
 }
 
 app.get('/api/feed', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const subscriptionsEnabled = await getSubscriptionsEnabled(db);
     const viewerRow = await queryOne(
       db,
@@ -8993,7 +8998,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            SELECT 1 FROM blocks b
            WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
               OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-         )
+         )${vis.sql('u.id')}
          ${genderFilter}
          ${friendsAuthorFilter}
          ${reelsOnlyFilter}`;
@@ -10448,6 +10453,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const conta = avisosDeStoryHoje.get(uid);
       const n = conta && conta.dia === dia ? conta.n : 0;
       if (n >= 2) continue;
+      if (await perfilOcultoPara(db, uid, autorId)) continue;
       avisosDeStoryHoje.set(uid, { dia, n: n + 1 });
       await sendPushToUser({ db, env }, {
         userId: uid,
@@ -11230,6 +11236,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // mais antiga. Diferente dos "vistos", isso o servidor já sabe (likes e
   // comments guardam quem fez), então vale em qualquer aparelho.
   app.get('/api/videos/minhas', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const tipo = String(req.query.tipo || '');
     if (tipo !== 'curtidos' && tipo !== 'comentados') { res.status(400).json({ error: 'invalid_input' }); return; }
     const tabela = tipo === 'curtidos' ? 'likes' : 'comments';
@@ -11258,7 +11265,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
             SELECT 1 FROM blocks b
              WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
                 OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-          )
+          )${vis.sql('u.id')}
         ORDER BY i.ultima DESC
         LIMIT 200`,
       [myId, myId, myId]
@@ -11273,6 +11280,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.post('/api/videos/by-ids', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const parsed = z.object({ mediaIds: z.array(z.string().min(1).max(64)).max(500) }).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: 'invalid_input' }); return; }
     const ids = Array.from(new Set(parsed.data.mediaIds));
@@ -11300,7 +11308,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
             SELECT 1 FROM blocks b
              WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
                 OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-          )`,
+          )${vis.sql('u.id')}`,
       [...ids, myId, myId]
     )) as any[];
     const videos = await montarVideosDosPosts(rows, {
@@ -11443,6 +11451,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/videos/search', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const myId = req.auth!.userId;
     const viewerRow = await queryOne(db, 'SELECT id, lat, lon, looking_for_json FROM users WHERE id = ? LIMIT 1', [myId]) as any;
     const viewerLat = typeof viewerRow?.lat === 'number' ? viewerRow.lat : null;
@@ -11524,7 +11533,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
                 SELECT 1 FROM blocks b
                 WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
                    OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-              )
+              )${vis.sql('u.id')}
               ${whereExtra}`,
           params.slice(0, -2)
         )) as any[];
@@ -11602,7 +11611,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            SELECT 1 FROM blocks b
            WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
               OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-         )
+         )${vis.sql('u.id')}
          ${whereExtra}
        ORDER BY ${orderByClause}
        LIMIT ? OFFSET ?`,
@@ -11631,6 +11640,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // primeiro acesso ("X perfis procuram alguém como você"). A LISTA em si é
   // premium (o count é o gancho, aberto a todos).
   app.get('/api/discovery/seeking-me', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const viewer = (await queryOne(db, 'SELECT gender FROM users WHERE id = ? LIMIT 1', [req.auth!.userId])) as any;
     const g = String(viewer?.gender || '').trim();
     if (!g) { res.json({ count: 0, previews: [] }); return; }
@@ -11646,7 +11656,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
          AND (u.is_admin = 0 OR u.is_admin IS NULL)
          AND (u.is_banned = 0 OR u.is_banned IS NULL)
          AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
-         AND ${prefCond}`;
+         AND ${prefCond}${vis.sql('u.id')}`;
     const countRow = (await queryOne(db, `SELECT COUNT(*) as c ${base}`, params)) as any;
     const previewRows = (await queryAll(
       db,
@@ -11879,6 +11889,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/feed/experiences', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const page = Number(req.query.page || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
     const offset = (Math.max(1, page) - 1) * limit;
@@ -11923,7 +11934,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           SELECT 1 FROM blocks b
           WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
              OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-        )
+        )${vis.sql('u.id')}
         AND (e.status = 'publicado' OR e.user_id = ?)
         ${filtros.map((f) => `AND ${f}`).join(' ')}
       ORDER BY ${ordenacao}
@@ -12455,6 +12466,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // Returns today's profile activity stats for the "curiosity gap" card on feed.
   // Non-premium users see counts but not identities (drives upgrade).
   app.get('/api/feed/social-pulse', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const userId = req.auth!.userId;
     const subscriptionsEnabled = await getSubscriptionsEnabled(db);
     const viewerRow = await queryOne(db, 'SELECT email, is_premium, trial_ends_at, hub_license_end_at FROM users WHERE id = ?', [userId]);
@@ -12505,7 +12517,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
          JOIN users u ON u.id = pv.visitor_user_id
          WHERE pv.visited_user_id = ? AND pv.created_at >= ?
            AND (u.is_banned = 0 OR u.is_banned IS NULL)
-           AND ${sqlSemBloqueio('u.id')}
+           AND ${sqlSemBloqueio('u.id')}${vis.sql('u.id')}
          ORDER BY pv.created_at DESC LIMIT 3`,
         [userId, todayStr, userId, userId]
       );
@@ -12525,7 +12537,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
          JOIN users u ON u.id = l.user_id
          WHERE l.target_type = 'user' AND l.target_id = ?
            AND (u.is_banned = 0 OR u.is_banned IS NULL)
-           AND ${sqlSemBloqueio('u.id')}
+           AND ${sqlSemBloqueio('u.id')}${vis.sql('u.id')}
          ORDER BY l.created_at DESC LIMIT 3`,
         [userId, userId, userId]
       );
@@ -13037,6 +13049,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
 
   // Quem está "Disponível hoje" perto de mim (compatível com o que procuro).
   app.get('/api/disponiveis-hoje', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const eu = (await queryOne(db, 'SELECT id, gender, looking_for_json, lat, lon, city, state, disponivel_ate FROM users WHERE id = ?', [req.auth!.userId])) as any;
     if (!eu) { res.json({ perfis: [], meuDisponivelAte: null }); return; }
     const meuDisponivelAte = eu.disponivel_ate && new Date(String(eu.disponivel_ate)).getTime() > Date.now() ? String(eu.disponivel_ate) : null;
@@ -13048,7 +13061,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
           AND (u.is_banned = 0 OR u.is_banned IS NULL)
           AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
           AND u.deleted_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id) OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?))
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id) OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?))${vis.sql('u.id')}
           ${eu.state ? 'AND UPPER(TRIM(u.state)) = UPPER(TRIM(?))' : ''}
         LIMIT 200`,
       eu.state ? [nowIso(), eu.id, eu.id, eu.id, eu.state] : [nowIso(), eu.id, eu.id, eu.id]
@@ -13230,6 +13243,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         radarRecebe: z.boolean().optional().nullable(),
         blockOutsidePrefs: z.boolean().optional().nullable(),
         contactProfileTypes: z.array(z.enum(CONTACT_PROFILE_TYPES)).max(8).optional(),
+        // Tipos que não encontram este perfil. Todos os 8 seria sumir do site: não vale.
+        ocultoPara: z.array(z.enum(CONTACT_PROFILE_TYPES)).max(7).optional(),
         notificationVisits: z.boolean().optional().nullable(),
         notificationEmail: z.boolean().optional().nullable(),
         avisoNovosRegiao: z.boolean().optional().nullable(),
@@ -13403,6 +13418,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       setParts.push('bio_link = ?');
       values.push(normalized);
     }
+    if ('ocultoPara' in data) {
+      setParts.push('oculto_para_json = ?');
+      values.push(data.ocultoPara?.length ? JSON.stringify([...new Set(data.ocultoPara)]) : null);
+    }
     if ('contactProfileTypes' in data) {
       setParts.push('contact_profile_types_json = ?');
       values.push(JSON.stringify([...new Set(data.contactProfileTypes)]));
@@ -13450,6 +13469,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     if (setParts.length > 0) {
       values.push(req.auth!.userId);
       await run(db, `UPDATE users SET ${setParts.join(', ')} WHERE id = ?`, values);
+      if ('ocultoPara' in data) esquecerVisibilidade(db);
       await persist();
 
       // Referral action tracking: bit0 = profile ≥50% complete
@@ -14127,6 +14147,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // perfil; "seguindo" = quem o perfil curtiu (dois lados da mesma tabela
   // `likes`). Aberta a qualquer usuário logado, como nas redes sociais.
   app.get('/api/users/:userId/follows', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const viewerId = req.auth!.userId;
     const alvoParam = String(req.params.userId || '');
     const tipo = req.query.type === 'following' ? 'following' : 'followers';
@@ -14161,7 +14182,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            SELECT 1 FROM blocks b
            WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
               OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-         )
+         )${vis.sql('u.id')}
        ORDER BY l.created_at DESC
        LIMIT ? OFFSET ?`,
       [alvoId, viewerId, viewerId, limit + 1, offset]
@@ -14182,6 +14203,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/users/suggest', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const viewerId = req.auth!.userId;
     const q = req.query.q ? String(req.query.q).trim() : '';
     const termo = termoDeNome(q);
@@ -14200,7 +14222,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            SELECT 1 FROM blocks b
            WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
               OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-         )
+         )${vis.sql('u.id')}
        ORDER BY CASE WHEN ${NOME_SEM_ESPACO} = ? THEN 0 WHEN ${NOME_SEM_ESPACO} LIKE ? THEN 1 ELSE 2 END, LOWER(u.name) ASC
        LIMIT 8`,
       [viewerId, `%${termo}%`, viewerId, viewerId, termo, `${termo}%`]
@@ -14385,6 +14407,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       if (blockRow) {
         const isViewerBlocked = (blockRow as any).blocker_user_id === targetId;
         res.status(403).json({ error: 'blocked', blockedBy: isViewerBlocked ? 'target' : 'viewer' });
+        return;
+      }
+      // "Quem pode ver nosso perfil": sem dizer o motivo, para não virar assunto.
+      if (await perfilOcultoPara(db, viewerId, targetId)) {
+        res.status(404).json({ error: 'not_found' });
         return;
       }
     }
@@ -14657,6 +14684,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   };
 
   app.get('/api/users', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const viewerId = req.auth!.userId;
     const viewerRow = (await queryOne(db, 'SELECT is_admin, lat, lon, city, state, looking_for_json FROM users WHERE id = ?', [viewerId])) as any;
     const viewerIsAdmin = Number(viewerRow?.is_admin || 0) === 1;
@@ -14685,7 +14713,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         SELECT 1 FROM blocks b
         WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
            OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-      )`,
+      )${vis.sql('u.id')}`,
     ];
     params.push(viewerId, viewerId, viewerId);
 
@@ -15857,6 +15885,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // alguém assinar. Nenhum dado novo é exposto: perfis já aparecem no Feed para
   // quem não é assinante.
   app.get('/api/match/cards', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const me = (await queryOne(db, 'SELECT lat, lon, city, state, looking_for_json, is_admin FROM users WHERE id = ?', [req.auth!.userId])) as any;
     const myLat = me?.lat ? Number(me.lat) : null;
     const myLon = me?.lon ? Number(me.lon) : null;
@@ -15887,7 +15916,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       SELECT 1 FROM blocks b
       WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
          OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-    )`;
+    )${vis.sql('u.id')}`;
     params.push(req.auth!.userId, req.auth!.userId);
     if (!viewerIsAdmin) {
       whereClause += ' AND (u.is_admin = 0 OR u.is_admin IS NULL)';
@@ -16439,7 +16468,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // que a pessoa procura. Regras e limites em novosNaRegiao.ts.
   app.get('/api/regiao/novos', requireAuth(env, db), async (req, res) => {
     const userId = req.auth!.userId;
-    const eu = (await queryOne(db, 'SELECT id, city, state, lat, lon, looking_for_json FROM users WHERE id = ? LIMIT 1', [userId])) as any;
+    const eu = (await queryOne(db, 'SELECT id, gender, city, state, lat, lon, looking_for_json FROM users WHERE id = ? LIMIT 1', [userId])) as any;
     if (!eu) {
       res.status(404).json({ error: 'not_found' });
       return;
@@ -17043,6 +17072,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/radar', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const presence = req.app.get('presence') as undefined | { isOnline: (userId: string) => boolean };
     const io = req.app.get('io') as SocketIOServer | undefined;
     const subscriptionsEnabled = await getSubscriptionsEnabled(db);
@@ -17103,7 +17133,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         FROM radar_broadcasts rb
        JOIN users u ON u.id = rb.user_id
        WHERE rb.user_id != ?
-         AND ${sqlSemBloqueio('rb.user_id')}
+         AND ${sqlSemBloqueio('rb.user_id')}${vis.sql('rb.user_id')}
          AND rb.deactivated_at IS NULL
          AND rb.expires_at > ?
        ORDER BY rb.created_at DESC
@@ -17299,6 +17329,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/radar/highlights', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const me = (await queryOne(
       db,
       'SELECT id, name, gender, city, state, lat, lon, looking_for_json FROM users WHERE id = ? LIMIT 1',
@@ -17320,7 +17351,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
        FROM radar_broadcasts rb
        JOIN users u ON u.id = rb.user_id
        WHERE rb.user_id != ?
-         AND ${sqlSemBloqueio('rb.user_id')}
+         AND ${sqlSemBloqueio('rb.user_id')}${vis.sql('rb.user_id')}
          AND rb.deactivated_at IS NULL
          AND rb.expires_at > ?
        ORDER BY rb.created_at DESC
@@ -19656,6 +19687,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   });
 
   app.get('/api/posts/:postId', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const viewerId = req.auth!.userId;
     const post = (await queryOne(
       db,
@@ -19672,7 +19704,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
            SELECT 1 FROM blocks b
            WHERE (b.blocker_user_id = ? AND b.blocked_user_id = u.id)
               OR (b.blocker_user_id = u.id AND b.blocked_user_id = ?)
-         )
+         )${vis.sql('u.id')}
        LIMIT 1`,
       [String(req.params.postId || ''), viewerId, viewerId, viewerId]
     )) as any;
@@ -21561,6 +21593,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // Radares: reaproveita os que o fan-out do radar já entregou a este viewer.
   // Eventos: futuros, com público-alvo compatível e na cidade/estado do viewer.
   app.get('/api/feed/nearby-activity', requireAuth(env, db), async (req, res) => {
+    const vis = await visibilidadePara(db, req.auth!.userId);
     const myId = req.auth!.userId;
     const me = (await queryOne(db, 'SELECT gender, city, state, lat, lon FROM users WHERE id = ? LIMIT 1', [myId])) as any;
     if (!me) { res.json({ radars: [], events: [] }); return; }
@@ -21580,7 +21613,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
        JOIN users u ON u.id = rb.user_id
        WHERE v.viewer_user_id = ? AND rb.deactivated_at IS NULL AND rb.expires_at > ?
          AND (u.is_banned = 0 OR u.is_banned IS NULL) AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
-         AND ${sqlSemBloqueio('rb.user_id')}
+         AND ${sqlSemBloqueio('rb.user_id')}${vis.sql('rb.user_id')}
        ORDER BY rb.created_at DESC LIMIT 20`,
       [myId, now, myId, myId]
     )) as any[];
@@ -21613,7 +21646,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
        FROM events e JOIN users u ON u.id = e.user_id
        WHERE e.user_id != ? AND e.created_at >= ?
          AND (u.is_banned = 0 OR u.is_banned IS NULL) AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
-         AND ${sqlSemBloqueio('e.user_id')}
+         AND ${sqlSemBloqueio('e.user_id')}${vis.sql('e.user_id')}
        ORDER BY e.created_at DESC LIMIT 150`,
       [myId, sinceIso, myId, myId]
     )) as any[];

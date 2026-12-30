@@ -33,6 +33,8 @@ export type PerfilNovo = {
   createdAt: string;
   avatarFilename: string;
   boasVindasRecebidas: number;
+  /** Tipos de perfil que este perfil escolheu não receber ("quem pode ver nosso perfil"). */
+  ocultoPara?: string;
 };
 
 export type Leitor = {
@@ -42,6 +44,7 @@ export type Leitor = {
   lat: number | null;
   lon: number | null;
   lookingFor: string[];
+  gender?: string | null;
 };
 
 function normalizar(v: unknown) {
@@ -95,6 +98,7 @@ export function leitorDaLinha(row: any): Leitor {
     lat: numero(row.lat),
     lon: numero(row.lon),
     lookingFor: lerLookingFor(row.looking_for_json),
+    gender: row.gender ?? null,
   };
 }
 
@@ -123,7 +127,7 @@ export function naRegiao(
 /** Perfis criados desde `desdeIso`, prontos para aparecer (com foto, ativos). */
 export async function perfisNovosDesde(db: DbHandle, desdeIso: string): Promise<PerfilNovo[]> {
   const rows = (await db.queryAll(
-    `SELECT u.id, u.name, u.gender, u.city, u.state, u.lat, u.lon, u.created_at,
+    `SELECT u.id, u.name, u.gender, u.city, u.state, u.lat, u.lon, u.created_at, u.oculto_para_json,
             (SELECT m.filename FROM media m WHERE m.user_id = u.id AND m.is_main = 1 AND m.is_private = 0 ORDER BY m.created_at DESC LIMIT 1) AS avatar_filename,
             (SELECT COUNT(*) FROM boas_vindas b WHERE b.to_user_id = u.id) AS boas_vindas
        FROM users u
@@ -150,6 +154,7 @@ export async function perfisNovosDesde(db: DbHandle, desdeIso: string): Promise<
       createdAt: String(r.created_at),
       avatarFilename: String(r.avatar_filename),
       boasVindasRecebidas: Number(r.boas_vindas || 0),
+      ocultoPara: String(r.oculto_para_json || ''),
     }));
 }
 
@@ -184,6 +189,7 @@ export function novosParaLeitor(leitor: Leitor, perfis: PerfilNovo[], bloqueios:
     if (p.id === leitor.id) return;
     if (p.boasVindasRecebidas >= MAX_BOAS_VINDAS_RECEBIDAS) return;
     if (bloqueios.has(`${leitor.id}|${p.id}`)) return;
+    if (leitor.gender && p.ocultoPara?.includes(`"${leitor.gender}"`)) return;
     if (!combinaComOQueProcura(leitor.lookingFor, p.gender)) return;
     const r = naRegiao(leitor, p, incluirEstado);
     if (!r) return;

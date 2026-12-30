@@ -54,7 +54,7 @@ export async function runVoltaNoMesmoDia(db: DbHandle, d: {
   if ((d.modo !== '1' && d.modo !== 'todos') || !horaDoConvite(agora)) return r;
   const iso = (ms: number) => new Date(ms).toISOString();
   const pessoas = ((await queryAll(db,
-    `SELECT u.id, u.name, u.email, u.city, u.state, u.lat, u.lon, u.looking_for_json, u.created_at, u.last_seen_at, u.avatar,
+    `SELECT u.id, u.name, u.gender, u.email, u.city, u.state, u.lat, u.lon, u.looking_for_json, u.created_at, u.last_seen_at, u.avatar,
             (SELECT COUNT(DISTINCT pv.visitor_user_id) FROM profile_visits pv JOIN users v ON v.id = pv.visitor_user_id WHERE pv.visited_user_id = u.id AND ${GENTE}) AS visitas,
             (SELECT COUNT(DISTINCT l.user_id) FROM likes l JOIN users v ON v.id = l.user_id WHERE l.target_type = 'user' AND l.target_id = u.id AND ${GENTE}) AS curtidas
        FROM users u

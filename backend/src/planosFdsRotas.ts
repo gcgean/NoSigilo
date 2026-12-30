@@ -50,6 +50,8 @@ async function quemCombina(db: DbHandle, distanciaKm: Dependencias['distanciaKm'
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_user_id = u.id AND b.blocked_user_id = ?)`,
     [fds.chave, u.id, ...(soEste ? [soEste] : []), la - dLat, la + dLat, lo - dLon, lo + dLon, u.id, u.id])) as any[];
   return linhas.flatMap((x) => {
+    // "Quem pode ver nosso perfil": o par só existe se nenhum dos dois se escondeu do outro.
+    if (String(x.oculto_para_json || '').includes(`"${u.gender}"`) || String(u.oculto_para_json || '').includes(`"${x.gender}"`)) return [];
     const km = distanciaKm({ lat: la, lon: lo }, { lat: Number(x.plano_lat), lon: Number(x.plano_lon) });
     const emComum = combinar(meu, { ...lerPlano(x), tipo: tipoDoPerfil(x.gender) }, km, fds.dias);
     return emComum ? [{ linha: x, km, emComum }] : [];
@@ -86,7 +88,7 @@ export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avi
     const liberacao = await chaveLiberacao(db);
     for (const chave of chaves) {
       const linhas = (await queryAll(db,
-        `SELECT p.*, u.id AS uid, u.gender, u.state, u.lat AS ulat, u.lon AS ulon,
+        `SELECT p.*, u.id AS uid, u.gender, u.oculto_para_json, u.state, u.lat AS ulat, u.lon AS ulon,
                 CASE WHEN EXISTS (SELECT 1 FROM planos_respostas r WHERE r.fim_de_semana = p.fim_de_semana AND r.alvo_id = p.user_id AND r.resposta = 'topo' AND r.avisar = 1
                   AND r.created_at > COALESCE(p.topo_avisado_em, '')) THEN 1 ELSE 0 END AS toparam
            FROM planos_fds p JOIN users u ON u.id = p.user_id WHERE p.fim_de_semana = ? AND ${NAO_SAIU}`, [chave])) as any[];
@@ -98,7 +100,7 @@ export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avi
         const querLembrete = !p.lembrado_em && faz(p.created_at, 3) && faz(p.avisado_em, 12) && ms - (vistoEm.get(p.id) ?? 0) >= 2 * HORA;
         if (!querTopo && !querLembrete) continue;
         vistoEm.set(p.id, ms);
-        const u = { id: p.uid, gender: p.gender, state: p.state, lat: p.ulat, lon: p.ulon };
+        const u = { id: p.uid, gender: p.gender, oculto_para_json: p.oculto_para_json, state: p.state, lat: p.ulat, lon: p.ulon };
         const respondi = new Map(((await queryAll(db, 'SELECT alvo_id, resposta FROM planos_respostas WHERE fim_de_semana = ? AND user_id = ?', [chave, u.id])) as any[]).map((r) => [String(r.alvo_id), String(r.resposta)]));
         const todos = await quemCombina(db, distanciaKm, u, p, fds);
         const faltam = todos.filter((x) => !respondi.has(String(x.linha.id)));
@@ -122,7 +124,7 @@ export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avi
 
 export function registrarPlanos(app: express.Express, d: Dependencias, agora: () => Date = () => new Date()) {
   const { db, auth } = d;
-  const eu = async (id: string) => (await queryOne(db, 'SELECT id, name, gender, state, city, lat, lon FROM users WHERE id = ?', [id])) as any;
+  const eu = async (id: string) => (await queryOne(db, 'SELECT id, name, gender, state, city, lat, lon, oculto_para_json FROM users WHERE id = ?', [id])) as any;
   const meuPlano = async (id: string, chave: string) => (await queryOne(db, 'SELECT * FROM planos_fds WHERE user_id = ? AND fim_de_semana = ?', [id, chave])) as any;
   const online = (req: express.Request, id: string) => !!(req.app.get('presence') as any)?.isOnline?.(id);
 

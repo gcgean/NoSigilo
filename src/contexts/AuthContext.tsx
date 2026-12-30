@@ -50,6 +50,8 @@ export interface User {
   allowMessages?: 'everyone' | 'matches' | 'friends' | 'nobody';
   blockOutsidePrefs?: boolean;
   contactProfileTypes?: string[];
+  /** Tipos de perfil que não encontram o meu (só vem no próprio usuário). */
+  ocultoPara?: string[];
   lastSeenAt?: string | null;
   isOnline?: boolean;
   invitationStatus?: string | null;
@@ -489,6 +491,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           'meetingTagline',
           'allowMessages',
           'blockOutsidePrefs',
+          'contactProfileTypes',
+          'ocultoPara',
           'notificationVisits',
           'notificationEmail',
           'avisoNovosRegiao',
