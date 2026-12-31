@@ -9,6 +9,7 @@ import { MODO_PONTE } from './modoPonte.js';
 import { esquecerVisibilidade, perfilOcultoPara, TIPOS_DE_PERFIL, visibilidadePara } from './visibilidadeDoPerfil.js';
 import { diaDosPontos, inicioDoLimite } from './diaDosPontos.js';
 import { textoDosPagamentosFalhos, type FalhaDePagamento } from './avisoPagamentosFalhos.js';
+import { avisarVerificacoesParadas } from './avisoVerificacoesParadas.js';
 import { argumentosDaConversao, avisoDeFilaParada, FilaDeVideo, TEMPO_MAX_CONVERSAO_MS } from './conversaoDeVideo.js';
 import cors from 'cors';
 import { textoDaDica, ESPERA_EM_DIAS, TOTAL_DE_DICAS, pediuParaParar, RESPOSTA_PARAR, RESPOSTA_AUTOMATICA } from './dicasChat.js';
@@ -1912,7 +1913,7 @@ export const AVISOS_TELEGRAM = [
   { id: 'resumo', rotulo: 'Resumo diário', descricao: 'Cadastros e faturamento do dia anterior, de manhã.' },
   { id: 'suporte', rotulo: 'Suporte', descricao: 'Pessoa pedindo atendente, mensagens fora da IA e falhas da IA.' },
   { id: 'sugestoes', rotulo: 'Sugestões', descricao: 'Sugestão que a IA marcou como "precisa da equipe".' },
-  { id: 'moderacao', rotulo: 'Moderação', descricao: 'Denúncia grave e conto segurado para revisão.' },
+  { id: 'moderacao', rotulo: 'Moderação', descricao: 'Denúncia grave, conto segurado para revisão, pedido de verificação e verificação parada há mais de 24 horas.' },
   { id: 'notas', rotulo: 'Notas baixas', descricao: 'Avaliação de 0 a 6 no app.' },
   { id: 'servidor', rotulo: 'Servidor e e-mail', descricao: 'CPU, memória ou disco no limite, hora de upgrade, cota do e-mail acabou.' },
   { id: 'casa', rotulo: 'A Casa', descricao: 'Abertura, meia-noite e resumo da noite; expulsões e denúncias da Casa.' },
@@ -4657,6 +4658,31 @@ export function startFalhasDePagamentoScheduler(db: DbHandle, env: Env) {
   setTimeout(() => void avisarFalhasDePagamento(db, env), 60_000);
   setInterval(() => void avisarFalhasDePagamento(db, env), 30 * 60 * 1000);
   console.log('[pagamentos-falhos] aviso no Telegram a cada 30 min');
+}
+
+export function startVerificacoesParadasScheduler(db: DbHandle, env: Env) {
+  const chave = 'verificacoes_paradas_ultimo_aviso';
+  let rodando = false;
+  const check = async () => {
+    if (rodando || !env.TELEGRAM_BOT_TOKEN) return;
+    rodando = true;
+    try {
+      await avisarVerificacoesParadas({
+        db,
+        agora: Date.now(),
+        lerUltimoDia: () => getSystemSetting(db, chave),
+        gravarUltimoDia: (dia) => setSystemSetting(db, chave, dia),
+        enviar: (texto) => notifyAdminsTelegram({ db, env }, texto, 'moderacao'),
+      });
+    } catch (err) {
+      console.error('[verificacoes-paradas] falhou:', err);
+    } finally {
+      rodando = false;
+    }
+  };
+  setInterval(() => void check(), 5 * 60 * 1000);
+  void check();
+  console.log('[verificacoes-paradas] agendador ativo (todo dia 10h BRT, só se houver pedido parado)');
 }
 
 export function startAdminDailySummaryScheduler(db: DbHandle, env: Env) {
