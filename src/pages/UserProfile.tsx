@@ -325,18 +325,20 @@ function PhotoItem({
           />
         </div>
       </DialogTrigger>
-      <DialogContent className="max-h-[96dvh] max-w-[96vw] overflow-y-auto border-white/10 bg-black/92 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl sm:p-3">
+      <DialogContent className="max-h-[calc(96dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] max-w-[96vw] overflow-y-auto border-white/10 bg-black/95 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-2xl sm:p-3 [&>button.absolute]:hidden">
+        {/* Fechar sempre à vista (30/12/2026): "bg-black/92" não existe no Tailwind 3 e deixava a janela
+            transparente; o X de 36 px sumia no escuro, embaixo da barra do relógio do iPhone, e rolava junto. */}
         <DialogTitle className="sr-only">Foto ampliada</DialogTitle>
-        <Button
-          type="button"
-          size="icon"
-          variant="secondary"
-          className="absolute right-3 top-3 z-[60] h-9 w-9 rounded-full border border-white/20 bg-black/70 text-white hover:bg-black/85"
-          onClick={() => setOpen(false)}
-          aria-label="Fechar foto"
-        >
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="pointer-events-none sticky top-0 z-[60] -mb-12 flex h-12 justify-end">
+          <button
+            type="button"
+            className="pointer-events-auto flex h-11 items-center gap-1 rounded-full bg-black/80 px-3 text-sm font-semibold text-white shadow-lg ring-1 ring-white/60"
+            onClick={() => setOpen(false)}
+            aria-label="Fechar foto"
+          >
+            <X className="h-4 w-4" /> Fechar
+          </button>
+        </div>
         {hasGalleryNavigation ? (
           <>
             <Button
