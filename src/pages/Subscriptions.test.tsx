@@ -10,7 +10,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user, updateUser })
 vi.mock('@/utils/funil', () => ({ registrarFunil: vi.fn() }));
 vi.mock('@/components/VerificacaoPerfil', () => ({ default: () => null }));
 vi.mock('@/services/api', () => ({
-  subscriptionsService: { getPlans: vi.fn(), getStatus: vi.fn(), getPaymentMethods: vi.fn(), checkout: vi.fn() },
+  subscriptionsService: { getAnual: vi.fn(async () => null), getPlans: vi.fn(), getStatus: vi.fn(), getPaymentMethods: vi.fn(), checkout: vi.fn() },
   authService: { getMe: vi.fn(async () => ({ id: 'u1' })) },
   invitesService: { getRewardProgress: vi.fn(async () => ({ validatedCount: 0 })) },
   profileService: { getStats: vi.fn(async () => ({ visits: 0, followers: 0 })) },
@@ -84,5 +84,25 @@ describe('Assinar: a pessoa escolhe entre Pix e cartão', () => {
     expect(subscriptionsService.checkout).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Gerar PIX agora/ }));
     await waitFor(() => expect(metodos()).toEqual(['PIX']));
+  });
+
+  it('renovando com a oferta anual: um toque gera o Pix de 12 meses, e o mensal fica à mão', async () => {
+    vi.mocked(subscriptionsService.getAnual).mockResolvedValueOnce({ planId: 'anual', precoCents: 5990, mensalCents: 990, tokens: 400 });
+    await abrir();
+    const oferta = await screen.findByRole('button', { name: /12 meses de Premium/ });
+    expect(oferta.textContent).toContain('R$ 59,90');
+    expect(oferta.textContent).toContain('Economize R$ 58,90');
+    expect(oferta.textContent).toContain('R$ 4,99 por mês');
+    // O mensal não mudou: o Pix continua cobrando num toque, no plano mensal.
+    fireEvent.click(oferta);
+    await screen.findByText('12 meses de Premium · R$ 59,90');
+    fireEvent.click(screen.getByRole('button', { name: /Prefiro 1 mês por R\$ 9,90/ }));
+    await waitFor(() => expect(vi.mocked(subscriptionsService.checkout).mock.calls.map((c) => [c[0], c[1]])).toEqual([['anual', 'PIX'], ['mensal', 'PIX']]));
+    await waitFor(() => expect(screen.queryByText('12 meses de Premium · R$ 59,90')).toBeNull());
+  });
+
+  it('sem oferta (primeira compra), a tela não fala de anual', async () => {
+    await abrir();
+    expect(screen.queryByText(/12 meses/)).toBeNull();
   });
 });

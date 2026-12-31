@@ -54,6 +54,7 @@ import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
 import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDoPerfil } from './planosFds.js';
 import { avisosDosEncontros, lembretesDosPlanos, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
+import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS, TOKENS_DO_ANUAL, ehPlanoAnual, pagouOAnual, podeVerAnual, type OfertaAnual } from './planoAnual.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -500,9 +501,9 @@ export async function visitasPor(db: DbHandle, coluna: 'device_type' | 'origin_t
 export const ehPlanoPortugal = (plan: { name?: unknown; code?: unknown }) =>
   /portugal/i.test(`${String(plan?.name ?? '')} ${String(plan?.code ?? '')}`);
 
-/** "O plano" do Brasil, para preço em avisos, relatórios e renovação por Pix. */
+/** "O plano" do Brasil (o mensal), para preço em avisos, relatórios e renovação por Pix. */
 function planoDoBrasil<T extends { isActive?: unknown; status?: unknown; name?: unknown; code?: unknown }>(plans: T[]): T | undefined {
-  const doBrasil = plans.filter((p) => !ehPlanoPortugal(p));
+  const doBrasil = plans.filter((p) => !ehPlanoPortugal(p) && !ehPlanoAnual(p));
   return doBrasil.find((p) => p.isActive !== false && String(p.status) === 'active') ?? doBrasil[0];
 }
 
@@ -917,7 +918,7 @@ async function settleRankingMonth(db: DbHandle, env: Env, io: SocketIOServer | u
       db,
       `SELECT u.id, u.name, COALESCE(SUM(CASE WHEN t.points > 0 THEN t.points ELSE 0 END), 0) AS total
        FROM users u
-       JOIN token_transactions t ON t.user_id = u.id AND t.created_at >= ? AND t.created_at < ? AND t.action_type NOT IN ('gift_received', 'compra_tokens')
+       JOIN token_transactions t ON t.user_id = u.id AND t.created_at >= ? AND t.created_at < ? AND t.action_type NOT IN ('gift_received', 'compra_tokens', 'plano_anual')
        WHERE (u.is_admin = 0 OR u.is_admin IS NULL) AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
          AND ${cat.cond}
        GROUP BY u.id, u.name, u.created_at
@@ -1287,6 +1288,60 @@ async function creditarBonusAssinatura(db: DbHandle, userId: string, licencaAte:
   }
 }
 
+// Presente do plano anual: entra como token COMPRADO, porque o ganho vira dia
+// grátis sozinho a cada 100. O id fixo da transação é a trava: duas
+// sincronizações ao mesmo tempo não creditam em dobro.
+async function creditarTokensDoAnual(db: DbHandle, userId: string, licencaAte: string, ctx?: { io?: SocketIOServer; env?: Env }) {
+  const ref = `anual-${licencaAte.slice(0, 10)}`;
+  const id = `${ref}-${userId}`;
+  try {
+    if (await queryOne(db, 'SELECT 1 AS x FROM token_transactions WHERE id = ? LIMIT 1', [id])) return;
+    try {
+      await run(db, 'INSERT INTO token_transactions (id, user_id, action_type, points, ref_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [id, userId, 'plano_anual', TOKENS_DO_ANUAL, ref, nowIso()]);
+    } catch (err) {
+      if (await queryOne(db, 'SELECT 1 AS x FROM token_transactions WHERE id = ? LIMIT 1', [id])) return; // outra sincronização chegou antes
+      throw err;
+    }
+    await run(db, 'UPDATE users SET token_points = COALESCE(token_points,0) + ?, tokens_comprados = COALESCE(tokens_comprados,0) + ? WHERE id = ?', [TOKENS_DO_ANUAL, TOKENS_DO_ANUAL, userId]);
+    await db.persist();
+    const saldo = (await queryOne(db, 'SELECT COALESCE(token_points,0) AS p FROM users WHERE id = ?', [userId])) as any;
+    ctx?.io?.to(`user:${userId}`).emit('tokens.updated', { points: Number(saldo?.p || 0) });
+    const titulo = `🎁 +${TOKENS_DO_ANUAL} tokens pelo seu plano anual!`;
+    const texto = 'Pagamento confirmado. Seu Premium está garantido por 12 meses e os tokens já estão na sua conta.';
+    await createNotification({ db, io: ctx?.io }, { userId, type: 'tokens.bonus_assinatura', title: titulo, description: texto, dataJson: { url: '/tokens' } });
+    if (ctx?.env) await sendPushToUser({ db, env: ctx.env }, { userId, payload: { title: titulo, body: texto, url: '/tokens', tag: 'bonus-assinatura' } });
+  } catch (err) {
+    console.error('[plano-anual] tokens falharam:', userId, err);
+  }
+}
+
+/** Passou o prazo de arrependimento: a comissão do anual fica aprovada. */
+export async function liberarComissoesDoAnual(db: DbHandle, agoraMs = Date.now()) {
+  await run(db, "UPDATE promoter_commissions SET status = 'approved' WHERE status = 'pending' AND event_type = ? AND created_at <= ?",
+    [EVENTO_COMISSAO_ANUAL, new Date(agoraMs - DIAS_DE_ARREPENDIMENTO * 86_400_000).toISOString()]);
+  await db.persist();
+}
+
+/** Plano anual para mostrar a esta pessoa na renovação, ou null. */
+async function ofertaAnualPara(db: DbHandle, env: Env, userId: string): Promise<OfertaAnual | null> {
+  const modo = String((await getSystemSetting(db, 'plano_anual')) || '');
+  if (!modo || !shouldUseHubBilling(env)) return null;
+  const u = await queryOne(
+    db,
+    `SELECT id, email, gender, state, trial_ends_at, hub_license_end_at, hub_subscription_id, is_banned, is_deactivated, deleted_at
+       FROM users WHERE id = ? LIMIT 1`,
+    [userId]
+  );
+  if (!podeVerAnual(u, modo, String((await getSystemSetting(db, 'plano_anual_emails')) || ''))) return null;
+  const limite = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('HubBilling timeout')), 5000));
+  const ativos = (await Promise.race([listHubPlans(getHubConfig(env)), limite])).filter((p) => p.isActive !== false && String(p.status) === 'active');
+  const anual = ativos.find(ehPlanoAnual);
+  const mensal = planoDoBrasil(ativos);
+  if (!anual || !mensal) return null;
+  return { planId: String(anual.id), precoCents: Number(anual.amount), mensalCents: Number(mensal.amount), tokens: TOKENS_DO_ANUAL };
+}
+
 export async function syncHubAccessForUser(
   db: DbHandle,
   userId: string,
@@ -1305,6 +1360,7 @@ export async function syncHubAccessForUser(
   const fimDepois = result.licenseEndAt ? new Date(String(result.licenseEndAt)).getTime() : 0;
   // Licença nova ou estendida = entrou um pagamento.
   const pagouAgora = result.accessStatus === 'licensed' && fimDepois > fimAntes;
+  const pagouAnual = pagouAgora && pagouOAnual(result.planCode, fimAntes, fimDepois);
   await run(
     db,
     `UPDATE users
@@ -1342,12 +1398,17 @@ export async function syncHubAccessForUser(
     // Antes este caminho só criava a PRIMEIRA comissão: renovação que chegava
     // pelo sync (o caminho comum) não gerava comissão nem aviso ao promotor
     // (20/11/2026). 'por-periodo' tem trava de uma por assinante por mês.
-    await ensurePromoterCommission(db, userId, 990, 'access_synced', ctx, pagouAgora ? 'por-periodo' : 'primeira');
+    // Quem está no anual e não pagou agora não gera nada: a comissão dele nasceu
+    // no pagamento, com o valor cheio (criar aqui daria uma mensal no lugar).
+    if (pagouAnual) await ensurePromoterCommission(db, userId, await precoDoAnualCents(ctx?.env), EVENTO_COMISSAO_ANUAL, ctx, 'por-periodo');
+    else await ensurePromoterCommission(db, userId, 990, 'access_synced', ctx, pagouAgora ? 'por-periodo' : 'primeira');
   }
   if (pagouAgora) {
     await registrarPagamentoRenovacao(db, userId, ctx?.io);
     // Ajuste pequeno de data no Hub não é pagamento: um período pago soma semanas.
-    if (fimDepois - fimAntes >= 7 * 86_400_000) {
+    if (pagouAnual) {
+      await creditarTokensDoAnual(db, userId, String(result.licenseEndAt), ctx);
+    } else if (fimDepois - fimAntes >= 7 * 86_400_000) {
       await creditarBonusAssinatura(db, userId, String(result.licenseEndAt), ctx);
     }
   }
@@ -1466,7 +1527,13 @@ async function ensurePromoterCommission(
   const promoter = await queryOne(db, "SELECT id FROM promoters WHERE user_id = ? AND status = 'active' LIMIT 1", [inviterUserId]);
   if (!promoter) return false;
 
-  const period = new Date().toISOString().slice(0, 7);
+  let period = new Date().toISOString().slice(0, 7);
+  // Pagou um mensal e o anual no mesmo mês: a trava é uma comissão por mês, então
+  // a do anual entra no mês seguinte em vez de se perder.
+  if (eventType === EVENTO_COMISSAO_ANUAL && await queryOne(db, 'SELECT id FROM promoter_commissions WHERE subscriber_user_id = ? AND period = ? LIMIT 1', [subscriberUserId, period])) {
+    const [ano, mes] = period.split('-').map(Number);
+    period = new Date(Date.UTC(ano, mes, 1)).toISOString().slice(0, 7);
+  }
 
   // Antes daqui a checagem era só por subscriber_user_id, sem periodo — o que
   // dava UMA comissão por assinante para sempre. A renovacao chegava, o
@@ -1495,6 +1562,8 @@ async function ensurePromoterCommission(
   )) as any;
   const taxa = taxaDaComissao(Number(vendasNoMes?.c || 0));
   const commAmount = Math.round(subAmount * taxa);
+  // O anual espera o prazo de arrependimento (liberarComissoesDoAnual aprova depois).
+  const statusInicial = eventType === EVENTO_COMISSAO_ANUAL ? 'pending' : 'approved';
   await run(
     db,
     // ON CONFLICT: o indice unico (subscriber_user_id, period) da migracao 086
@@ -1505,7 +1574,7 @@ async function ensurePromoterCommission(
       : 'INSERT OR IGNORE INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, period, event_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     // Aprovada assim que o indicado paga (pedido do dono, 20/11/2026); o Pix
     // sai no dia 01 do mês seguinte para quem tiver o mínimo aprovado.
-    [randomUUID(), inviterUserId, subscriberUserId, subAmount, commAmount, 'approved', period, eventType, nowIso()]
+    [randomUUID(), inviterUserId, subscriberUserId, subAmount, commAmount, statusInicial, period, eventType, nowIso()]
   );
   console.log(`[promoter] commission created (${eventType}): promoter=${inviterUserId} subscriber=${subscriberUserId} R$${(commAmount / 100).toFixed(2)}`);
 
@@ -1545,6 +1614,7 @@ async function ensurePromoterCommission(
       saldoCents: saldoDaVez,
       minimoCents: PROMOTER_MIN_PAYOUT_CENTS,
       faixaAlta: taxa > 0.2,
+      liberaEmDias: statusInicial === 'pending' ? DIAS_DE_ARREPENDIMENTO : undefined,
     });
     await createNotification(
       { db, io: ctx?.io },
@@ -4290,6 +4360,15 @@ async function precoDoPlanoCents(env: Env) {
   }
   precoPlanoCache = { cents, em: Date.now() };
   return cents;
+}
+
+async function precoDoAnualCents(env?: Env): Promise<number> {
+  if (!env || !shouldUseHubBilling(env)) return PRECO_ANUAL_PADRAO_CENTS;
+  try {
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000));
+    const plans = await Promise.race([listHubPlans(getHubConfig(env)), timeout]);
+    return Number(plans.find(ehPlanoAnual)?.amount) || PRECO_ANUAL_PADRAO_CENTS;
+  } catch { return PRECO_ANUAL_PADRAO_CENTS; }
 }
 
 const precoLabel = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -8640,7 +8719,7 @@ export function createApp(options: { db: DbHandle; env: Env }) {
     'bloqueio_viu', 'bloqueio_ver_planos', 'bloqueio_convidar', 'bloqueio_fechou',
     'planos_abriu', 'planos_fechou', 'plano_escolheu', 'metodo_escolheu',
     'cobranca_pediu', 'cobranca_gerou', 'cobranca_erro', 'cartao_abriu', 'pix_copiou',
-    'pagou', 'volta_sem_pagamento',
+    'pagou', 'volta_sem_pagamento', 'anual_viu', 'anual_tocou',
   ] as const;
   // Como a pessoa vê A Casa (mapa 3D, planta, por dentro, fundo 3D). Só mede.
   app.post('/api/casa/uso', requireAuth(env, db), async (req, res) => {
@@ -12774,7 +12853,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       `SELECT u.id, u.name, u.avatar, u.gender,
               COALESCE(SUM(CASE WHEN t.points > 0 THEN t.points ELSE 0 END), 0) AS total
        FROM users u
-       JOIN token_transactions t ON t.user_id = u.id AND t.created_at >= ? AND t.action_type NOT IN ('gift_received', 'compra_tokens')
+       JOIN token_transactions t ON t.user_id = u.id AND t.created_at >= ? AND t.action_type NOT IN ('gift_received', 'compra_tokens', 'plano_anual')
        WHERE (u.is_admin = 0 OR u.is_admin IS NULL)
          AND u.is_banned = 0 AND (u.is_deactivated = 0 OR u.is_deactivated IS NULL)
          AND ${genderCond}
@@ -20021,7 +20100,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       }
       const precoFuturoCents = await getPrecoFuturoCents(db);
       const plans = rawPlans
-        .filter((plan: any) => plan.isActive !== false && String(plan.status || 'active') === 'active')
+        // O anual nunca entra nesta lista: ele só aparece na renovação (rota abaixo).
+        .filter((plan: any) => plan.isActive !== false && String(plan.status || 'active') === 'active' && !ehPlanoAnual(plan))
         .map((plan: any) => ({
           id: String(plan.id),
           code: String(plan.code || plan.id),
@@ -20053,6 +20133,18 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     } catch (error) {
       console.error('Failed to load subscription plans:', error);
       res.status(500).json({ error: 'plans_unavailable' });
+    }
+  });
+
+  // Plano anual para quem vai renovar (null para todos os outros).
+  app.get('/api/subscriptions/anual', requireAuth(env, db), async (req, res) => {
+    try {
+      const portugal = await situacaoPortugal(db, req, req.auth!.userId);
+      res.json({ oferta: portugal.dePortugal ? null : await ofertaAnualPara(db, env, req.auth!.userId) });
+    } catch (err) {
+      // Sem a oferta a pessoa renova no mensal, como sempre.
+      console.warn('[plano-anual] oferta indisponível:', (err as Error).message);
+      res.json({ oferta: null });
     }
   });
 
@@ -20254,6 +20346,16 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       if (!selectedPlan) {
         res.status(404).json({ error: 'plan_not_found' });
         return;
+      }
+      if (ehPlanoAnual(selectedPlan)) {
+        if ((parsed.data.billingType || 'PIX') !== 'PIX') {
+          res.status(400).json({ error: 'anual_so_no_pix', message: 'O plano anual é pago no Pix.' });
+          return;
+        }
+        if (!(await ofertaAnualPara(db, env, req.auth!.userId))) {
+          res.status(400).json({ error: 'anual_indisponivel', message: 'O plano anual não está disponível para a sua conta. Recarregue a página para renovar no mensal.' });
+          return;
+        }
       }
       const portugal = await situacaoPortugal(db, req, req.auth!.userId);
       const existePlanoPortugal = plans.some((p) => ehPlanoPortugal(p) && p.isActive !== false && String(p.status) === 'active');
@@ -26755,6 +26857,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       podePix: !!u.hub_customer_id,
       tokensCartao: TOKEN_RULES.pagou_cartao.points,
       tokensRenovar: TOKEN_RULES.assinatura_paga.points,
+      anual: await ofertaAnualPara(db, env, tk.userId).catch(() => null),
     });
   });
 
@@ -26784,7 +26887,12 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       const plans = await listHubPlans(hubConfig);
       const ativos = plans.filter((p) => p.isActive !== false && String(p.status) === 'active');
       // Quem é de Portugal renova no valor de Portugal (mesma regra do checkout).
-      const plano = (await usaPlanoPortugalPorUf(tk.userId)) ? (ativos.find(ehPlanoPortugal) ?? planoDoBrasil(ativos)) : planoDoBrasil(ativos);
+      const querAnual = String(req.body?.plano || '') === 'anual';
+      const oferta = querAnual ? await ofertaAnualPara(db, env, tk.userId) : null;
+      if (querAnual && !oferta) { res.status(400).json({ error: 'anual_indisponivel', message: 'O plano anual não está disponível para a sua conta.' }); return; }
+      const plano = oferta
+        ? ativos.find((p) => String(p.id) === oferta.planId)
+        : (await usaPlanoPortugalPorUf(tk.userId)) ? (ativos.find(ehPlanoPortugal) ?? planoDoBrasil(ativos)) : planoDoBrasil(ativos);
       if (!plano) { res.status(404).json({ error: 'plan_not_found' }); return; }
       const order = await createHubOrder(hubConfig, { customerId, planId: String(plano.id), contractedAmount: Number(plano.amount || 0) });
       const orderId = String(order.id || order.orderId || '');
@@ -27659,10 +27767,12 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
         if (!lembreteId) continue;
         try {
           const nov = etapa === 'p1' || etapa === 'p5' ? await novidadesDesde(db, userId, iso(fimMs)) : { visitas: 0, curtidas: 0, mensagens: 0 };
+          const anual = await ofertaAnualPara(db, env, userId).catch(() => null);
           const t = textoRenovacao(etapa, {
             nome: String(u.name || ''), fimMs, preco, link: `${frontend}${url}`,
             tokensRenovar: TOKEN_RULES.assinatura_paga.points, tokensVolta: TOKEN_RULES.volta_renovou.points,
             visitas: nov.visitas, curtidas: nov.curtidas,
+            anual: anual ? { preco: precoLabel(anual.precoCents), tokens: anual.tokens } : null,
           });
           await createNotification({ db, io }, { userId, type: 'assinatura.renovacao', title: t.titulo, description: t.descricao, dataJson: { url } });
           const bloqueou = await queryOne(db, 'SELECT 1 AS x FROM blocks WHERE blocker_user_id = ? AND blocked_user_id = ?', [userId, oficial]);
@@ -28285,6 +28395,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     setInterval(() => void enviarBoasVindasPromotores(), 60 * 60 * 1000);
     setInterval(() => void fecharDesafioSemanal(), 30 * 60 * 1000);
     setInterval(() => void lembrarPagamentoDosPromotores(), 30 * 60 * 1000);
+    setInterval(() => void liberarComissoesDoAnual(db).catch((err) => console.error('[plano-anual] comissões:', err)), 60 * 60 * 1000);
   }
   // Os testes chamam as tarefas direto (sem esperar o relógio).
   app.set('promotoresTarefas', { avisarMaterialNovo, enviarBoasVindasPromotores, fecharDesafioSemanal, lembrarPagamentoDosPromotores, enviarEmailsPromotores });

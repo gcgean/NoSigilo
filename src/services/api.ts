@@ -1921,10 +1921,18 @@ export const onboardingService = {
 };
 
 // Subscriptions Service
+export type OfertaAnual = { planId: string; precoCents: number; mensalCents: number; tokens: number };
+
 export const subscriptionsService = {
   getPlans: async () => {
     const response = await apiClient.get('/subscriptions/plans');
     return response.data;
+  },
+
+  /** Plano anual para quem vai renovar no Pix; null para todos os outros. */
+  getAnual: async (): Promise<OfertaAnual | null> => {
+    const response = await apiClient.get('/subscriptions/anual');
+    return response.data?.oferta ?? null;
   },
 
   getDiscount: async () => {

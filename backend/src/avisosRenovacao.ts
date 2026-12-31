@@ -36,14 +36,17 @@ export function podeReceberAviso(u: any): boolean {
 export type DadosAviso = {
   nome: string; fimMs: number; preco: string; link: string;
   tokensRenovar: number; tokensVolta: number; visitas: number; curtidas: number;
+  /** Só para quem pode levar o plano anual (planoAnual.ts). */
+  anual?: { preco: string; tokens: number } | null;
 };
 
 export function textoRenovacao(etapa: EtapaAviso, d: DadosAviso): { chat: string | null; titulo: string; descricao: string } {
   const nome = d.nome.trim().split(/\s+/)[0] || '';
   const [, mes, dia] = new Date(d.fimMs - 3 * 3_600_000).toISOString().slice(0, 10).split('-');
+  const ouAnual = d.anual ? `, ou leve 12 meses por R$ ${d.anual.preco} e ganhe +${d.anual.tokens}` : '';
   const inicio = (resto: string) => (nome ? `${nome}, ${resto}` : resto.charAt(0).toUpperCase() + resto.slice(1));
   if (etapa === 'a3') return {
-    chat: `💋 Lola: Oi${nome ? `, ${nome}` : ''}! Seu Premium vai até ${dia}/${mes}. Como foi no Pix, ele não renova sozinho. Renove por R$ ${d.preco} e ganhe +${d.tokensRenovar} tokens: ${d.link}`,
+    chat: `💋 Lola: Oi${nome ? `, ${nome}` : ''}! Seu Premium vai até ${dia}/${mes}. Como foi no Pix, ele não renova sozinho. Renove por R$ ${d.preco} e ganhe +${d.tokensRenovar} tokens${ouAnual}: ${d.link}`,
     titulo: `Seu Premium vai até ${dia}/${mes}`,
     descricao: `Ele não renova sozinho. Renove por R$ ${d.preco} no Pix e ganhe +${d.tokensRenovar} tokens.`,
   };
@@ -59,7 +62,7 @@ export function textoRenovacao(etapa: EtapaAviso, d: DadosAviso): { chat: string
     ].filter(Boolean);
     const novidade = partes.length ? ` Desde então você teve ${partes.join(' e ')} 👀` : '';
     return {
-      chat: `💋 Lola: ${inicio('seu Premium venceu ontem, mas seu perfil continua aqui.')}${novidade} Volte por R$ ${d.preco} no Pix: ${d.link}`,
+      chat: `💋 Lola: ${inicio('seu Premium venceu ontem, mas seu perfil continua aqui.')}${novidade} Volte por R$ ${d.preco} no Pix${ouAnual}${ouAnual ? ' tokens' : ''}: ${d.link}`,
       titulo: 'Seu Premium venceu ontem',
       descricao: `${partes.length ? `Desde então você teve ${partes.join(' e ')}. ` : ''}Volte por R$ ${d.preco} no Pix.`,
     };

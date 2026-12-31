@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { subscriptionsService, authService, invitesService, profileService } from '@/services/api';
+import { subscriptionsService, authService, invitesService, profileService, type OfertaAnual as Oferta } from '@/services/api';
 import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
 import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { dataCurta, situacaoDoAcesso } from '@/utils/situacaoDoAcesso';
 import EscolhaDoPagamento, { type MetodoDePagamento } from '@/components/EscolhaDoPagamento';
+import OfertaAnual from '@/components/OfertaAnual';
 
 type Plan = {
   id: string;
@@ -127,6 +128,15 @@ export default function Subscriptions() {
   const motivoDaCasa = new URLSearchParams(window.location.search).get('motivo') || '';
   const planoDaUrl = useRef(new URLSearchParams(window.location.search).get('plano'));
   const [checkoutBillingType, setCheckoutBillingType] = useState<MetodoDePagamento>('PIX');
+  // Plano anual: só vem para quem está renovando no Pix (30/12/2026).
+  const [anual, setAnual] = useState<Oferta | null>(null);
+  const [cobrancaAnual, setCobrancaAnual] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    // Sem resposta, a tela fica só com o mensal.
+    subscriptionsService.getAnual().then((o) => { if (vivo) setAnual(o); }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, []);
   // Boleto é o único que exige documento em qualquer gateway (é do título
   // bancário). O resto depende da rota, que o servidor informa.
   const [metodosComDocumento, setMetodosComDocumento] = useState<Array<'PIX' | 'CREDIT_CARD' | 'BOLETO'>>(['BOLETO']);
@@ -292,8 +302,9 @@ export default function Subscriptions() {
   const documentoObrigatorio = !!billingMethod && metodosComDocumento.includes(billingMethod);
   const nomeObrigatorio = !!billingMethod && metodosComNome.includes(billingMethod);
 
-  const handleCheckout = async (metodo: MetodoDePagamento | null = billingMethod) => {
-    if (!selectedPlanId || !metodo || isCheckingOut) return;
+  const handleCheckout = async (metodo: MetodoDePagamento | null = billingMethod, doAnual = false) => {
+    const planoId = doAnual ? anual?.planId : selectedPlanId;
+    if (!planoId || !metodo || isCheckingOut) return;
     if (metodosComNome.includes(metodo) && !billingLegalName.trim()) {
       toast({ title: 'Preencha seu nome completo', variant: 'destructive' });
       return;
@@ -306,9 +317,10 @@ export default function Subscriptions() {
     registrarFunil('cobranca_pediu', metodo);
     setCheckoutResult(null);
     setCheckoutBillingType(metodo);
+    setCobrancaAnual(doAnual);
     preCheckoutLicenseRef.current = user?.hubLicenseEndAt ?? null;
     try {
-      const result = await subscriptionsService.checkout(selectedPlanId, metodo, {
+      const result = await subscriptionsService.checkout(planoId, metodo, {
         // Sem nome digitado, o servidor usa o do perfil.
         billingLegalName: billingLegalName.trim() || undefined,
         // Vazio vira ausente: o backend só sobrescreve o documento salvo quando
@@ -369,6 +381,13 @@ export default function Subscriptions() {
     if (falta) { window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); return; }
     void handleCheckout(billingMethod);
   }, [isLoading, selectedPlanId, billingMethod]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Anual: é só no Pix, então um toque já gera a cobrança (se o banco não pedir dados). */
+  const levarAnual = () => {
+    const falta = (metodosComNome.includes('PIX') && !billingLegalName.trim()) || (metodosComDocumento.includes('PIX') && !billingDocument.trim());
+    if (falta) { setBillingMethod('PIX'); formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    void handleCheckout('PIX', true);
+  };
 
   /** Tocar no preço leva à escolha entre Pix e cartão. */
   const pagarPeloPreco = () =>
@@ -498,6 +517,10 @@ export default function Subscriptions() {
         </button>
       )}
 
+      {!isLoading && subscriptionsEnabled === true && anual && !checkoutResult && (
+        <OfertaAnual oferta={anual} gerando={isCheckingOut && cobrancaAnual} onEscolher={levarAnual} />
+      )}
+
       {/* Perda concreta: quantas pessoas já demonstraram interesse e o usuário
           não consegue ver. Só aparece se os números forem reais e > 0. */}
       {!isLoading && !isPremiumActive && subscriptionsEnabled === true && meusNumeros
@@ -614,7 +637,7 @@ export default function Subscriptions() {
         <>
           {/* ── PIX Card (shown after generating) ────────────────────────── */}
           {checkoutResult && (
-            <div ref={pixCardRef}>
+            <div ref={pixCardRef} className="scroll-mt-20">
               <Card className={cn(
                 'p-5 border-2',
                 isPaid ? 'border-emerald-400/60 bg-emerald-50/60' : 'border-primary/30 bg-primary/5'
@@ -642,6 +665,9 @@ export default function Subscriptions() {
                       </span>
                     </div>
 
+                    {cobrancaAnual && anual && (
+                      <p className="mb-3 text-base font-bold">12 meses de Premium · R$ {(anual.precoCents / 100).toFixed(2).replace('.', ',')}</p>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
                       {/* Left: code + buttons */}
                       <div className="space-y-3">
@@ -856,6 +882,11 @@ export default function Subscriptions() {
           {/* A cobrança aberta nunca prende: a outra forma fica à mão. */}
           {checkoutResult && !isPaid && (
             <div className="space-y-2">
+              {cobrancaAnual && (
+                <Button variant="outline" className="h-12 w-full gap-2 border-primary/50 text-base font-bold" disabled={isCheckingOut} onClick={() => escolherMetodo('PIX')}>
+                  <QrCode className="h-5 w-5" /> Prefiro 1 mês por R$ {headlinePriceLabel}
+                </Button>
+              )}
               <Button variant="outline" className="h-12 w-full gap-2 border-primary/50 text-base font-bold" disabled={isCheckingOut}
                 onClick={() => escolherMetodo(checkoutBillingType === 'PIX' ? 'CREDIT_CARD' : 'PIX')}>
                 {isCheckingOut ? <RefreshCw className="h-5 w-5 animate-spin" /> : checkoutBillingType === 'PIX' ? <CreditCard className="h-5 w-5" /> : <QrCode className="h-5 w-5" />}

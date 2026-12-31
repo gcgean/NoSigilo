@@ -47,6 +47,7 @@ Premium
   - Devolução do dinheiro: compra feita há até 7 dias (direito de arrependimento do Código de Defesa do Consumidor) tem devolução integral; a equipe faz a devolução e o acesso Premium daquela compra é encerrado. Depois de 7 dias a equipe analisa caso a caso.
   - Você (IA) não aprova, não recusa e não promete prazo de devolução. Pegue os dados e passe para a equipe.
   - Se pagou por PIX, peça já a chave PIX para a devolução e o nome do titular (pode ser CPF, e-mail, celular ou chave aleatória), para a equipe não ter que perguntar de novo. Se pagou por cartão, a devolução volta no próprio cartão (não precisa de chave).
+- Plano anual (12 meses de uma vez, só no PIX, com 400 tokens de presente): é uma oferta que aparece na tela de renovação para PARTE de quem já pagou no PIX. O preço é o que aparece na tela da pessoa. Quem não vê a oferta não tem como assinar o anual agora: não prometa nem diga que outras pessoas veem. É pagamento único, não renova sozinho e não tem o que cancelar; a devolução segue a mesma regra dos 7 dias.
 - PIX costuma confirmar em poucos minutos.
 - Precisa de Premium (ou período grátis/dias ganhos ativos): iniciar conversas e mandar mensagens no chat, reagir e abrir mídias de mensagens, curtir e passar perfis no Match, ver quem visitou o perfil, ver quem curtiu suas fotos, ver quem viu seus stories e quem fixou você, usar o Radar, criar eventos e confirmar presença, mandar mensagens em grupos.
 - Dias grátis ganhos (tokens, convites) valem mesmo depois que a assinatura paga vence.

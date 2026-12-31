@@ -184,6 +184,8 @@ export function textoDaComissao(c: {
   saldoCents: number;
   minimoCents: number;
   faixaAlta: boolean;
+  /** Plano anual: a comissão é aprovada depois do prazo de arrependimento. */
+  liberaEmDias?: number;
   agora?: Date;
 }): { titulo: string; texto: string } {
   const nome = primeiroNome(c.nomeDoIndicado) || 'Um indicado seu';
@@ -191,9 +193,11 @@ export function textoDaComissao(c: {
   const titulo = c.renovacao
     ? `🔁 ${nome} renovou! +R$ ${reais(c.comissaoCents)} pra você`
     : `💰 ${nome} assinou pelo seu link! +R$ ${reais(c.comissaoCents)}`;
+  const situacao = c.liberaEmDias ? `que será aprovada em ${c.liberaEmDias} dias` : 'já aprovada';
+  const plano = c.liberaEmDias ? 'o plano anual' : 'o Premium';
   const acao = c.renovacao
-    ? `${nome} renovou o Premium e você ganhou mais R$ ${reais(c.comissaoCents)} de comissão, já aprovada.`
-    : `${nome} assinou o Premium pelo seu convite e você ganhou R$ ${reais(c.comissaoCents)} de comissão, já aprovada.`;
+    ? `${nome} renovou ${plano} e você ganhou mais R$ ${reais(c.comissaoCents)} de comissão, ${situacao}.`
+    : `${nome} assinou ${plano} pelo seu convite e você ganhou R$ ${reais(c.comissaoCents)} de comissão, ${situacao}.`;
   const faltam = c.minimoCents - c.saldoCents;
   const saldo = faltam <= 0
     ? `Você já acumulou R$ ${reais(c.saldoCents)} para o Pix do dia ${pix} 💸`

@@ -8,7 +8,7 @@ export type EventoFunil =
   | 'bloqueio_viu' | 'bloqueio_ver_planos' | 'bloqueio_convidar' | 'bloqueio_fechou'
   | 'planos_abriu' | 'planos_fechou' | 'plano_escolheu' | 'metodo_escolheu'
   | 'cobranca_pediu' | 'cobranca_gerou' | 'cobranca_erro' | 'cartao_abriu' | 'pix_copiou'
-  | 'pagou' | 'volta_sem_pagamento';
+  | 'pagou' | 'volta_sem_pagamento' | 'anual_viu' | 'anual_tocou';
 
 /** Caminho sem ids: /users/123 → /users/:id (agrupa as telas iguais). */
 export function telaAtual(path = window.location.pathname): string {

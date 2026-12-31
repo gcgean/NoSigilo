@@ -19,6 +19,8 @@ export type HubResolveAccessResult = {
   features: Record<string, unknown> | null;
   canAccess: boolean;
   banner: string | null;
+  /** Plano da licença atual (o Hub manda quando a licença é paga). */
+  planCode?: string | null;
 };
 
 export type HubPlan = {

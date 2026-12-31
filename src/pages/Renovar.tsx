@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Copy, CreditCard, Loader2 } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
 import { Button } from '@/components/ui/button';
+import OfertaAnual from '@/components/OfertaAnual';
+import type { OfertaAnual as Oferta } from '@/services/api';
 
 type Info = {
   nome: string;
@@ -12,7 +14,11 @@ type Info = {
   podePix: boolean;
   tokensCartao: number;
   tokensRenovar?: number;
+  /** Plano anual, para quem pode ver (30/12/2026). */
+  anual?: Oferta | null;
 };
+
+type Plano = 'mensal' | 'anual';
 
 type Checkout = {
   checkoutUrl?: string | null;
@@ -33,7 +39,10 @@ function normalizarQr(value?: string | null) {
 }
 
 const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const dataCurta = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+/** Com o ano quando a data está longe: "vale até 30/12" não diz de qual ano. */
+const dataCurta = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', {
+  day: '2-digit', month: '2-digit', ...(new Date(iso).getTime() - Date.now() > 180 * 86_400_000 ? { year: 'numeric' as const } : {}),
+});
 
 /**
  * Página aberta pelo botão "Renovar com Pix" dos e-mails de renovação. Não
@@ -45,19 +54,25 @@ export default function Renovar() {
   const t = params.get('t') || '';
   const [info, setInfo] = useState<Info | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [checkout, setCheckout] = useState<Checkout | null>(null);
+  const [plano, setPlano] = useState<Plano>('mensal');
+  // Um Pix por plano: trocar de um para o outro não gera cobrança de novo.
+  const [cobrancas, setCobrancas] = useState<Partial<Record<Plano, Checkout | null>>>({});
+  const checkout = cobrancas[plano] ?? null;
   const [gerando, setGerando] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [renovadoAte, setRenovadoAte] = useState<string | null>(null);
   const licencaInicial = useRef<string | null>(null);
   const gerouUmaVez = useRef(false);
 
-  const gerarPix = async () => {
-    setGerando(true);
+  const gerarPix = async (qual: Plano = plano) => {
+    setPlano(qual);
     setErro(null);
+    setCopiado(false);
+    if (cobrancas[qual]) return;
+    setGerando(true);
     try {
-      const { data } = await apiClient.post('/public/renovar', { t });
-      setCheckout(data.checkout || null);
+      const { data } = await apiClient.post('/public/renovar', { t, ...(qual === 'anual' ? { plano: qual } : {}) });
+      setCobrancas((c) => ({ ...c, [qual]: data.checkout || null }));
     } catch (e: any) {
       const codigo = e?.response?.data?.error;
       setErro(
@@ -80,7 +95,7 @@ export default function Renovar() {
         const jaRenovou = data.ativo && data.licencaAte && new Date(data.licencaAte).getTime() > Date.now() + 7 * 86_400_000;
         if (jaRenovou) { setRenovadoAte(data.licencaAte); return; }
         if (!data.podePix) { setErro('precisa_entrar'); return; }
-        if (!gerouUmaVez.current) { gerouUmaVez.current = true; void gerarPix(); }
+        if (!gerouUmaVez.current) { gerouUmaVez.current = true; void gerarPix('mensal'); }
       })
       .catch(() => setErro('link_invalido'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,6 +114,7 @@ export default function Renovar() {
     return () => window.clearInterval(id);
   }, [checkout, renovadoAte, t]);
 
+  const precoCents = plano === 'anual' && info?.anual ? info.anual.precoCents : info?.precoCents ?? 0;
   const pixCode = checkout?.pixCode || checkout?.pixPayload || '';
   const qr = normalizarQr(checkout?.pixQrCode);
   const hosted = !pixCode && !qr && checkout?.checkoutUrl ? checkout.checkoutUrl : null;
@@ -156,11 +172,18 @@ export default function Renovar() {
                 {info.ativo && info.licencaAte
                   ? `seu acesso vale até ${dataCurta(info.licencaAte)}.`
                   : 'seu Premium venceu.'}{' '}
-                Pague {brl(info.precoCents)} no Pix e continue de onde parou.
+                Pague {brl(precoCents)} no Pix {plano === 'anual' ? 'e fique 12 meses sem se preocupar.' : 'e continue de onde parou.'}
               </p>
             </div>
 
+            {info.anual && plano === 'mensal' && (
+              <OfertaAnual oferta={info.anual} gerando={gerando} onEscolher={() => void gerarPix('anual')} />
+            )}
+
             <div className="glass space-y-4 rounded-2xl p-5">
+              {info.anual && (
+                <p className="text-center text-base font-bold">{plano === 'anual' ? '12 meses' : '1 mês'} · {brl(precoCents)}</p>
+              )}
               {gerando || (!checkout && !erro) ? (
                 <div className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
                   <Loader2 className="h-7 w-7 animate-spin" /> Gerando seu Pix…
@@ -172,13 +195,13 @@ export default function Renovar() {
                 </div>
               ) : hosted ? (
                 <Button asChild className="h-12 w-full rounded-xl bg-gradient-primary text-base font-bold">
-                  <a href={hosted}>Pagar {brl(info.precoCents)} agora</a>
+                  <a href={hosted}>Pagar {brl(precoCents)} agora</a>
                 </Button>
               ) : (
                 <>
                   {qr && (
                     <div className="flex justify-center">
-                      <img src={qr} alt="QR Code do Pix" className="h-56 w-56 rounded-xl bg-white p-2" />
+                      <img src={qr} alt="QR Code do Pix" className={`rounded-xl bg-white p-2 ${info.anual && plano === 'mensal' ? 'h-36 w-36 sm:h-56 sm:w-56' : 'h-56 w-56'}`} />
                     </div>
                   )}
                   {pixCode && (
@@ -198,9 +221,15 @@ export default function Renovar() {
               )}
             </div>
 
+            {plano === 'anual' && (
+              <Button variant="outline" disabled={gerando} onClick={() => void gerarPix('mensal')} className="h-12 w-full rounded-xl text-base font-bold">
+                Prefiro 1 mês por {brl(info.precoCents)}
+              </Button>
+            )}
+
             {!!info.tokensRenovar && (
               <p className="rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3 text-center text-sm font-medium">
-                Renovando você ganha <strong>{info.tokensRenovar} tokens</strong>
+                Renovando você ganha <strong>{plano === 'anual' && info.anual ? info.anual.tokens : info.tokensRenovar} tokens</strong>
               </p>
             )}
             <Link
