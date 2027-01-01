@@ -56,6 +56,7 @@ import { avisosDosEncontros, lembretesDosPlanos, registrarPlanos } from './plano
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS, TOKENS_DO_ANUAL, ehPlanoAnual, pagouOAnual, podeVerAnual, type OfertaAnual } from './planoAnual.js';
 import { avisarVisita } from './avisoDeVisita.js';
+import { lerCpu, usoEntre } from './usoDeCpu.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -22544,16 +22545,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
   // máquina. Em 15/09/2026 ela mostrava "100% Muito alto" com a CPU 93% livre,
   // e isso mandou investigar um problema que não existia.
   const medirCpuReal = async (): Promise<number> => {
-    const somar = () => cpus().reduce((acc, c) => {
-      const t = c.times;
-      const total = t.user + t.nice + t.sys + t.idle + t.irq;
-      return { ocioso: acc.ocioso + t.idle, total: acc.total + total };
-    }, { ocioso: 0, total: 0 });
-    const a = somar();
+    const antes = lerCpu();
     await new Promise((r) => setTimeout(r, 500));
-    const b = somar();
-    const total = b.total - a.total;
-    return total > 0 ? Math.max(0, Math.min(100, (1 - (b.ocioso - a.ocioso) / total) * 100)) : 0;
+    return usoEntre(antes, lerCpu());
   };
 
   // ─── Vigia dos recursos do servidor ────────────────────────────────────────
@@ -22579,8 +22573,8 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     return totalMem > 0 ? ((totalMem - freemem()) / totalMem) * 100 : 0;
   };
 
-  const medirRecursos = async () => {
-    const cpu = await medirCpuReal();
+  const medirRecursos = async (cpuDoPeriodo?: number) => {
+    const cpu = cpuDoPeriodo ?? await medirCpuReal();
     const memoria = memoriaEmUsoPct();
     let disco = 0;
     try {
@@ -22593,9 +22587,15 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     return { cpu, memoria, disco };
   };
 
+  // O vigia guarda a média dos 5 minutos inteiros. Antes era uma foto de meio
+  // segundo: em 31/12/2026 o painel mostrou 30% com a máquina entre 7% e 9%.
+  let leituraDoVigia = lerCpu();
   const vigiarRecursos = async () => {
     try {
-      const agora = await medirRecursos();
+      const leitura = lerCpu();
+      const cpuDoPeriodo = usoEntre(leituraDoVigia, leitura);
+      leituraDoVigia = leitura;
+      const agora = await medirRecursos(cpuDoPeriodo);
       const fila = filaDeVideo.estado();
       const filaParada = avisoDeFilaParada(fila);
       if (filaParada && Date.now() - (ultimoAviso.fila ?? 0) >= ESPERA_ENTRE_AVISOS_MS) {
