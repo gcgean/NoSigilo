@@ -11,6 +11,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
+import { naoPrecisaPagar } from '@/components/GratisParaMulher';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useToast } from '@/hooks/use-toast';
 import { useSocket } from '@/contexts/SocketContext';
@@ -589,15 +590,15 @@ export default function GroupChat() {
           <button
             type="button"
             onClick={() => navigate('/subscriptions')}
-            aria-label="Acesso bloqueado. Toque para assinar."
+            aria-label={naoPrecisaPagar(user) ? 'Para você, é grátis. Toque para verificar seu perfil.' : 'Acesso bloqueado. Toque para assinar.'}
             className="mb-2 flex w-full items-center justify-between rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-left transition-colors hover:bg-destructive/10 active:scale-[0.99]"
           >
             <div className="flex min-w-0 flex-1 flex-col">
-              <p className="font-medium text-destructive">Acesso bloqueado</p>
-              <p className="text-sm text-muted-foreground">Assine para participar da conversa do grupo.</p>
+              <p className="font-medium text-destructive">{naoPrecisaPagar(user) ? 'Para você, é grátis' : 'Acesso bloqueado'}</p>
+              <p className="text-sm text-muted-foreground">{naoPrecisaPagar(user) ? 'Verifique seu perfil com uma foto' : 'Assine'} para participar da conversa do grupo.</p>
             </div>
             <span className="ml-3 flex shrink-0 items-center gap-1 rounded-full bg-destructive px-3 py-1.5 text-xs font-semibold text-destructive-foreground">
-              Assinar
+              {naoPrecisaPagar(user) ? 'Verificar' : 'Assinar'}
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
           </button>

@@ -6,6 +6,8 @@ import { invitesService } from '@/services/api';
 import SubscribeModal from '@/components/SubscribeModal';
 import InviteModal from '@/components/InviteModal';
 import { registrarFunil } from '@/utils/funil';
+import { useAuth } from '@/contexts/AuthContext';
+import GratisParaMulher, { naoPrecisaPagar } from '@/components/GratisParaMulher';
 
 interface Props {
   open: boolean;
@@ -26,6 +28,8 @@ const INVITE_STEPS = [
 ];
 
 export default function ReferralPaywallModal({ open, onClose, contexto }: Props) {
+  const { user } = useAuth();
+  const gratis = naoPrecisaPagar(user);
   const [validatedCount, setValidatedCount] = useState<number | null>(null);
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -33,6 +37,7 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
   useEffect(() => {
     if (!open) return;
     registrarFunil('bloqueio_viu', contexto ?? null);
+    if (gratis) return;
     invitesService
       .getRewardProgress()
       .then((data) => setValidatedCount(data.validatedCount))
@@ -50,6 +55,8 @@ export default function ReferralPaywallModal({ open, onClose, contexto }: Props)
     onClose();
     setShowInviteModal(true);
   };
+
+  if (gratis) return <GratisParaMulher open={open} onClose={() => { registrarFunil('bloqueio_fechou', contexto ?? null); onClose(); }} />;
 
   const progress = validatedCount ?? 0;
   const target = 3;

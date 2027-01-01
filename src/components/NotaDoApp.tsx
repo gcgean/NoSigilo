@@ -72,7 +72,7 @@ export default function NotaDoApp() {
       setAberto(false);
       toast({
         title: pedidoDeMotivo ? 'Obrigado por contar!' : 'Obrigado pela nota!',
-        description: nota <= 6 ? 'Vamos olhar o que você contou com atenção.' : 'Sua opinião ajuda a melhorar a plataforma.',
+        description: nota <= 6 && (motivos.length || sugestao.trim()) ? 'Respondemos você no chat de suporte.' : 'Sua opinião ajuda a melhorar a plataforma.',
       });
     } catch {
       toast({ title: 'Não foi possível enviar agora', variant: 'destructive' });
@@ -153,13 +153,15 @@ export default function NotaDoApp() {
 
         {nota !== null && (
           <>
+            {nota <= 6 && motivos.includes('outro') && <p className="mt-3 text-sm font-semibold">O que aconteceu?</p>}
             {/* text-base (16 px): abaixo disso o iPhone dá zoom na tela ao tocar. */}
             <textarea
               value={sugestao}
               onChange={(e) => setSugestao(e.target.value.slice(0, 1000))}
               onFocus={(e) => { const alvo = e.currentTarget; window.setTimeout(() => alvo.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); }}
               rows={3}
-              placeholder={nota <= 6 ? 'Quer contar mais? (opcional) Queremos corrigir.' : 'Tem alguma sugestão para a plataforma?'}
+              aria-label={nota <= 6 && motivos.includes('outro') ? 'O que aconteceu?' : 'Comentário'}
+              placeholder={nota <= 6 ? (motivos.includes('outro') ? 'Conte em poucas palavras o que aconteceu.' : 'Quer contar mais? (opcional) Queremos melhorar.') : 'Tem alguma sugestão para a plataforma?'}
               className="mt-3 w-full rounded-xl border border-input bg-background p-3 text-base md:text-sm"
             />
             <button

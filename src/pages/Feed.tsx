@@ -46,6 +46,7 @@ import EventPromoCard from '@/components/EventPromoCard';
 import ConvitePlanos from '@/components/ConvitePlanos';
 import AtalhosDeChegada from '@/components/AtalhosDeChegada';
 import { feedLimpoPara, primeiroDia } from '@/utils/chegada';
+import { primeiroForaDoRaio } from '@/utils/raioDoFeed';
 import { getPushActivationState, enablePushNotifications } from '@/utils/pushNotifications';
 import { getUserProfileHref } from '@/utils/userProfileNavigation';
 import { formatProfileIdentityLine } from '@/utils/profileIdentity';
@@ -580,6 +581,26 @@ export default function Feed() {
     const meuEstado = String((user as any)?.state || '').trim().toUpperCase();
     if (cityOnly && nearbyRadius === null && meuEstado) {
       return visiblePosts.map((post) => ({ type: 'post' as const, id: `post-${post.id}`, post }));
+    }
+
+    // Raio em km: também mantém a ordem do servidor (o reagrupamento abaixo jogava
+    // gente de dentro do raio para depois dos de fora) e marca onde ele termina.
+    // Sem a marca, quem escolhia 50 km achava que o filtro não funcionava (01/01/2027).
+    if (nearbyRadius !== null) {
+      const itens: Array<
+        | { type: 'post'; id: string; post: FeedPost }
+        | { type: 'section'; id: string; title: string; description: string }
+      > = visiblePosts.map((post) => ({ type: 'post', id: `post-${post.id}`, post }));
+      const fora = primeiroForaDoRaio(visiblePosts, nearbyRadius);
+      if (fora >= 0) {
+        itens.splice(fora, 0, {
+          type: 'section',
+          id: 'feed-section-alem-do-raio',
+          title: `Agora também além dos ${nearbyRadius} km`,
+          description: 'Os mais próximos de você aparecem primeiro.',
+        });
+      }
+      return itens;
     }
 
     const primary: FeedPost[] = [];

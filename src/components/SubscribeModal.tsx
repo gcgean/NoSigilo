@@ -15,6 +15,7 @@ import PixParaPagar from '@/components/PixParaPagar';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { mesesDePremium } from '@/utils/planoPix';
+import GratisParaMulher, { naoPrecisaPagar } from '@/components/GratisParaMulher';
 
 type Plan = {
   id: string;
@@ -65,7 +66,12 @@ function getErrorMessage(error: any) {
 
 type Props = { open: boolean; onClose: () => void };
 
-export default function SubscribeModal({ open, onClose }: Props) {
+export default function SubscribeModal(props: Props) {
+  const { user } = useAuth();
+  return naoPrecisaPagar(user) ? <GratisParaMulher {...props} /> : <JanelaDeAssinatura {...props} />;
+}
+
+function JanelaDeAssinatura({ open, onClose }: Props) {
   const { user, updateUser } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();

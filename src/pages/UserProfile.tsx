@@ -34,6 +34,8 @@ import ProfilePostCard, { type PostDoPerfil } from '@/components/ProfilePostCard
 import FollowListDialog, { type TipoDeLista } from '@/components/FollowListDialog';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { hasPremiumAccess } from '@/utils/premium';
+import { naoPrecisaPagar } from '@/components/GratisParaMulher';
+import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
 import SeloAtividade, { faixaDeAtividade } from '@/components/SeloAtividade';
 import { registrarFunil } from '@/utils/funil';
@@ -1335,6 +1337,12 @@ export default function UserProfile() {
             )}
           </div>
 
+          {naoPrecisaPagar(me) ? (
+            <div className="space-y-3 border-t px-5 py-5">
+              <h1 className="text-lg font-bold">Veja {nome ? `o perfil de ${nome}` : 'este perfil'} de graça</h1>
+              <VerificacaoPerfil />
+            </div>
+          ) : (
           <div className="border-t px-5 py-5">
             <h1 className="text-lg font-bold">
               Assine para ver {nome ? `o perfil de ${nome}` : 'este perfil'}
@@ -1402,6 +1410,7 @@ export default function UserProfile() {
               Cancele quando quiser, sem fidelidade.
             </p>
           </div>
+          )}
         </div>
 
         <ReferralPaywallModal open={paywallOpen} contexto={paywallMotivo} onClose={() => { setPaywallOpen(false); setPaywallMotivo(undefined); }} />

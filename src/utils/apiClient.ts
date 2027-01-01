@@ -127,11 +127,11 @@ apiClient.interceptors.response.use(
       const now = Date.now();
       if (now - lastPremiumToastAt > NETWORK_TOAST_COOLDOWN_MS) {
         lastPremiumToastAt = now;
-        toast({
-          title: 'Recurso Premium',
-          description: 'Assine para desbloquear este recurso.',
-          variant: 'destructive',
-        });
+        let mulher = false;
+        try { mulher = JSON.parse(localStorage.getItem('nosigilo_user') || '{}')?.gender === 'Mulher'; } catch { /* segue com o texto geral */ }
+        toast(mulher
+          ? { title: 'Para você, é grátis', description: 'Verifique seu perfil com uma foto para liberar tudo.' }
+          : { title: 'Recurso Premium', description: 'Assine para desbloquear este recurso.', variant: 'destructive' });
       }
     }
     return Promise.reject(error);

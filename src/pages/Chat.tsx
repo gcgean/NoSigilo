@@ -24,6 +24,7 @@ import { useMensagemProntaDoEncontro } from '@/hooks/useMensagemProntaDoEncontro
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { naoPrecisaPagar } from '@/components/GratisParaMulher';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -591,6 +592,9 @@ export default function Chat() {
   // Casal sem assinatura lê o que recebe e responde quem puxou conversa
   // (o servidor confere de novo). Iniciar conversa continua sendo pago.
   const ehCasal = String((user as any)?.gender || '').trim().toLowerCase().startsWith('casal');
+  // Mulher sem verificar segue a mesma regra no servidor; a tela só conhecia o
+  // casal e mostrava a mensagem dela trancada, com preço (01/01/2027).
+  const leEResponde = ehCasal || naoPrecisaPagar(user);
   const { requireFields } = useProfileGate();
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -1193,7 +1197,7 @@ export default function Chat() {
         // Atualiza o preview (última mensagem + hora) em tempo real. Conteúdo
         // recebido fica travado para não-premium (igual à lista do servidor).
         const isMine = msg.senderId === user?.id;
-        const locked = !isMine && !premiumAccess && !ehCasal;
+        const locked = !isMine && !premiumAccess && !leEResponde;
         const lastMessage = {
           senderId: msg.senderId,
           content: locked ? null : (msg.content ?? null),
@@ -1434,7 +1438,7 @@ export default function Chat() {
   // Emite "digitando…" no máx. 1x a cada 2.5s (throttle) e agenda o "parou"
   // automaticamente 3s depois da última tecla — sem precisar de blur explícito.
   const recebeuNestaConversa = messages.some((m) => m.senderId !== user?.id && !String(m.id).startsWith('temp-'));
-  const podeConversar = premiumAccess || (ehCasal && recebeuNestaConversa);
+  const podeConversar = premiumAccess || (leEResponde && recebeuNestaConversa);
   const mensagemPronta = useMensagemProntaDoEncontro({
     conversa: selectedChat, mensagens: messages, carregando: isLoadingMessages, podeConversar, texto: message, setTexto: setMessage,
     souCasal: ehCasal, outroEhCasal: String(activeConversation?.user?.gender ?? '').startsWith('Casal'),
@@ -2500,7 +2504,7 @@ export default function Chat() {
                             <span className="mt-1 block text-xs font-medium text-emerald-600">{LINHA_GRATIS}</span>
                           </span>
                         </button>
-                      ) : (!premiumAccess && !ehCasal && !isMine && !isMutualMatchMessage) ? (
+                      ) : (!premiumAccess && !leEResponde && !isMine && !isMutualMatchMessage) ? (
                         /* Premium gate — blur incoming messages for non-subscribers */
                         <button
                           type="button"
@@ -2841,18 +2845,18 @@ export default function Chat() {
               <button
                 type="button"
                 onClick={() => navigate('/subscriptions')}
-                aria-label={`Assinatura Premium de ${PRECO_MENSAL} por mês. Toque para assinar.`}
+                aria-label={naoPrecisaPagar(user) ? 'Para você, é grátis. Toque para verificar seu perfil.' : `Assinatura Premium de ${PRECO_MENSAL} por mês. Toque para assinar.`}
                 className="mb-2 flex w-full items-center justify-between rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-left transition-colors hover:bg-destructive/10 active:scale-[0.99]"
               >
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <p className="font-medium text-destructive">Premium por só {PRECO_MENSAL}/mês</p>
-                  <p className="text-sm text-muted-foreground">Assinatura mensal: leia e responda todas as conversas. Cerca de {PRECO_POR_DIA}.</p>
+                  <p className="font-medium text-destructive">{naoPrecisaPagar(user) ? 'Para você, é grátis' : `Premium por só ${PRECO_MENSAL}/mês`}</p>
+                  <p className="text-sm text-muted-foreground">{naoPrecisaPagar(user) ? 'Verifique seu perfil com uma foto e converse com todo mundo.' : `Assinatura mensal: leia e responda todas as conversas. Cerca de ${PRECO_POR_DIA}.`}</p>
                 </div>
                 {/* Rotulo e seta explicitos: no celular nao ha hover, e sem eles a
                     caixa lia como aviso morto — a pessoa nem tentava tocar. O
                     cadeado sozinho parece decoracao, nao acao. */}
                 <span className="ml-3 flex shrink-0 items-center gap-1 rounded-full bg-destructive px-3 py-1.5 text-xs font-semibold text-destructive-foreground">
-                  Assinar
+                  {naoPrecisaPagar(user) ? 'Verificar' : 'Assinar'}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </span>
               </button>
@@ -2866,7 +2870,7 @@ export default function Chat() {
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {podeConversar
                     ? `É só responder: a conversa vai para suas Conversas e ${activeConversation.user.name} passa a ver quando você está online.`
-                    : 'Assine para ler e responder. Se não quiser conversar, é só recusar.'}
+                    : `${naoPrecisaPagar(user) ? 'Verifique seu perfil' : 'Assine'} para ler e responder. Se não quiser conversar, é só recusar.`}
                 </p>
                 <Button
                   variant="outline"
@@ -3179,7 +3183,7 @@ export default function Chat() {
                 // nao-assinante tocava na caixa (o gesto mais natural ao abrir
                 // uma conversa) e nada acontecia, nem teclado, nem aviso.
                 readOnly={!podeConversar}
-                aria-label={podeConversar ? undefined : 'Assine para enviar mensagens'}
+                aria-label={podeConversar ? undefined : naoPrecisaPagar(user) ? 'Verifique seu perfil para enviar mensagens' : 'Assine para enviar mensagens'}
                 onClick={() => {
                   if (!podeConversar) redirectToPlans();
                 }}

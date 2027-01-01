@@ -1266,7 +1266,7 @@ export default function Layout() {
             <BannerSlot
               id="verificacao-mulher"
               priority={5}
-              eligible={!isMobileChatRoute && !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/reels') && avisoVerificacaoVisivel && !(location.pathname === '/feed' && primeiroDia(user))}
+              eligible={!isMobileChatRoute && !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/reels') && avisoVerificacaoVisivel && !(location.pathname === '/feed' && primeiroDia(user)) && !(location.pathname.startsWith('/users/') && !hasPremiumAccess(user))}
             >
               <div className="mb-4">
                 {/* Tela baixa (iPhone SE, 667px): versão compacta, sem o texto do meio. Antes

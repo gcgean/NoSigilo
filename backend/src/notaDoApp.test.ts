@@ -3,7 +3,7 @@ import request from 'supertest';
 import path from 'node:path';
 import { unlinkSync, existsSync } from 'node:fs';
 import bcrypt from 'bcryptjs';
-import { initDb, queryOne, run } from './db.js';
+import { initDb, queryAll, queryOne, run } from './db.js';
 import { createApp } from './app.js';
 import type { DbHandle } from './db.js';
 import { entrarNosTestes } from './entrarNosTestes.js';
@@ -71,6 +71,11 @@ describe('motivo da nota baixa do app', () => {
     await request(app).post(`/api/app-rating/${p2.perguntarMotivo.id}/motivo`).set(auth(outro.token))
       .send({ motivos: ['sem_resposta'], sugestao: 'mando oi e ninguém responde' }).expect(200);
     expect((await request(app).get('/api/app-rating/pendente').set(auth(outro.token))).body.perguntarMotivo).toBeUndefined();
+
+    // A Lola responde uma vez cada um que explicou, sem lotar a lista do admin.
+    const lola = (await queryAll(db, "SELECT promoter_user_id, message, automatica FROM promoter_support_messages WHERE sender_id = 'ia'")) as any[];
+    expect(lola.map((m) => m.promoter_user_id).sort()).toEqual([eu.id, outro.id].sort());
+    expect(lola.every((m) => Number(m.automatica) === 1)).toBe(true);
 
     const rel = (await request(app).get('/api/admin/analytics/notas').query({ dias: 30 }).set(auth(admin.token)).expect(200)).body;
     expect(rel.baixasComMotivo).toBe(2);

@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { profileService } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { naoPrecisaPagar } from '@/components/GratisParaMulher';
 import { hasPremiumAccess } from '@/utils/premium';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { getUserProfileHref } from '@/utils/userProfileNavigation';
@@ -94,14 +95,14 @@ export default function ProfileVisitors() {
                 {totalBloqueado === 1 ? 'pessoa já visitou seu perfil' : 'pessoas já visitaram seu perfil'}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Elas viram você. Assine para descobrir quem são e chamar quem te interessou.
+                Elas viram você. {naoPrecisaPagar(user) ? 'Verifique seu perfil, de graça,' : 'Assine'} para descobrir quem são e chamar quem te interessou.
               </p>
             </>
           ) : (
             <>
               <h2 className="text-lg font-bold">Veja quem visitou seu perfil</h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Assine para saber quem passou por aqui e voltar a conversar com quem te interessou.
+                {naoPrecisaPagar(user) ? 'Verifique seu perfil, de graça,' : 'Assine'} para saber quem passou por aqui e voltar a conversar com quem te interessou.
               </p>
             </>
           )}
@@ -111,11 +112,12 @@ export default function ProfileVisitors() {
             onClick={() => navigate('/subscriptions')}
           >
             <Crown className="h-4 w-4" />
-            Assinar e ver quem me visitou
+            {naoPrecisaPagar(user) ? 'Verificar e ver quem me visitou' : 'Assinar e ver quem me visitou'}
           </Button>
 
           <button
             type="button"
+            hidden={naoPrecisaPagar(user)}
             onClick={() => setPaywallOpen(true)}
             className="mt-3 w-full py-2.5 text-sm font-medium text-brand-pink hover:underline"
           >

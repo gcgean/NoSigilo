@@ -58,6 +58,7 @@ import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS
 import { avisarVisita } from './avisoDeVisita.js';
 import { lerCpu, usoEntre } from './usoDeCpu.js';
 import { comissoesDoPix } from './comissoesDoPix.js';
+import { textoParaNotaBaixa } from './respostaDaNota.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -9724,6 +9725,9 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     const ehDaRegiao = (r: any) => {
       const id = String(r.id);
       const d = distanceKmByPostId.get(id);
+      // Com raio escolhido, só quem está dentro dele: o "Sextou" do outro lado do
+      // estado abria o feed de quem tinha pedido 50 km (01/01/2027).
+      if (maxDistanceKm !== null) return typeof d === 'number' && d <= maxDistanceKm;
       return !!sameStateByPostId.get(id) || (typeof d === 'number' && d <= 100);
     };
     const themeFirst = (arr: any[]) => {
@@ -23661,6 +23665,20 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     [...new Set((lista ?? []).filter((m) => ROTULO_MOTIVO.has(m)))].slice(0, 4);
   const lerMotivos = (csv: unknown) =>
     String(csv || '').split(',').filter((m) => ROTULO_MOTIVO.has(m)).map((id) => ({ id, rotulo: ROTULO_MOTIVO.get(id)! }));
+  // A Lola responde na hora, no chat de suporte, quem explicou a nota baixa: em
+  // dezembro/2026, 42 pessoas explicaram e nenhuma teve resposta. Texto fixo por
+  // motivo (sem IA). Sem motivo nem comentário, espera a pergunta do motivo.
+  const responderNotaBaixa = async (userId: string, motivos: string[], sugestao?: string | null) => {
+    try {
+      const comentou = !!String(sugestao || '').trim();
+      if (!motivos.length && !comentou) return;
+      const quem = (await queryOne(db, 'SELECT gender FROM users WHERE id = ?', [userId])) as any;
+      await mensagemAutomaticaAoPromotor(userId, textoParaNotaBaixa({ motivos, comentou, genero: quem?.gender ? String(quem.gender) : null }));
+      await persist();
+    } catch (err) {
+      console.error('[app-rating] resposta da Lola falhou:', err);
+    }
+  };
   const avisarNotaBaixa = async (userId: string, nota: number, motivos: string[], sugestao?: string | null, depois = false) => {
     const quem = (await queryOne(db, 'SELECT name, is_premium FROM users WHERE id = ?', [userId])) as any;
     void notifyAdminsTelegram(
@@ -23718,7 +23736,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       );
       await persist();
       // Nota baixa de quem paga é o alerta mais caro de ignorar.
-      if (parsed.data.nota <= 6) await avisarNotaBaixa(req.auth!.userId, parsed.data.nota, motivos, parsed.data.sugestao);
+      if (parsed.data.nota <= 6) {
+        await avisarNotaBaixa(req.auth!.userId, parsed.data.nota, motivos, parsed.data.sugestao);
+        await responderNotaBaixa(req.auth!.userId, motivos, parsed.data.sugestao);
+      }
       res.json({ ok: true });
     } catch (error) {
       console.error('[app-rating]', error);
@@ -23747,7 +23768,10 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       [motivos.join(',') || null, sugestao, nowIso(), String(nota.id)]
     );
     await persist();
-    if (motivos.length || sugestao) await avisarNotaBaixa(req.auth!.userId, Number(nota.nota), motivos, sugestao, true);
+    if (motivos.length || sugestao) {
+      await avisarNotaBaixa(req.auth!.userId, Number(nota.nota), motivos, sugestao, true);
+      await responderNotaBaixa(req.auth!.userId, motivos, sugestao);
+    }
     res.json({ ok: true });
   });
 
