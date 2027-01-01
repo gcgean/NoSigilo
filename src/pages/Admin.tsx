@@ -5413,14 +5413,18 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
     }
   };
 
+  // A rodinha só aparece na primeira abertura. Nas atualizações a tela continua
+  // montada: trocá-la pela rodinha fazia a página voltar ao topo a cada "Pagar".
+  const cargaAtual = useRef(0);
   const loadAll = async () => {
-    setIsLoading(true);
+    const carga = ++cargaAtual.current;
     try {
       const [pRes, cRes, chatRes] = await Promise.all([
         adminPromoterService.listPromoters(),
         adminPromoterService.listCommissions(commFilter !== 'all' ? commFilter : undefined),
         adminPromoterService.listSupportChats().catch(() => ({ chats: [] })),
       ]);
+      if (carga !== cargaAtual.current) return; // já há uma busca mais nova
       setPromoters(pRes.promoters ?? []);
       if (pRes.minPayoutCents) setMinPayoutCents(pRes.minPayoutCents);
       setCommissions(cRes.commissions ?? []);
@@ -5541,8 +5545,14 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
             r.receiptsSent > 0 ? `🧾 ${r.receiptsSent} recibo(s) enviado(s) por e-mail.` : 'Recibo por e-mail não enviado.',
           ].filter(Boolean).join(' '),
         });
+        // Sai da fila na hora, mesmo que a atualização da lista demore ou falhe.
+        if (promoterUserId) {
+          setPromoters((atual) => atual.map((p) => (p.userId === promoterUserId
+            ? { ...p, paidCents: p.paidCents + p.approvedCents, approvedCents: 0 }
+            : p)));
+        }
       }
-      void loadAll();
+      await loadAll(); // os botões "Pagar" só voltam com a lista já atualizada
     } catch { toast({ title: 'Erro', variant: 'destructive' }); }
     finally { setIsBusy(false); }
   };
