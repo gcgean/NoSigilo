@@ -101,4 +101,30 @@ describe('suporte: Lola lê o print e espera a equipe', () => {
     expect(chamadas).toHaveLength(1);
     expect(chamadas[0].model).toBe('deepseek-v4-pro');
   }, 20_000);
+
+  it('dia 01 no prazo: cobrança do Pix tem resposta pronta, sem IA e sem chamar a equipe; às 20h vai para a IA', async () => {
+    settings.set(CHAVE_ATIVA, '1');
+    respostaFalsa('Passou do prazo, vou chamar a equipe. [[HUMANO]]');
+    const promotorCobrando = async () => {
+      const id = await novoCliente('Nada ainda da comissão', null);
+      const antes = '2026-12-10T00:00:00.000Z';
+      await run(db, "INSERT INTO promoters (id, user_id, full_name, pix_key, status, accepted_terms_at, activated_at, created_at) VALUES (?, ?, 'P', '85987657030', 'active', ?, ?, ?)", [randomUUID(), id, antes, antes, antes]);
+      await run(db, "INSERT INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, period, event_type, created_at) VALUES (?, ?, ?, 990, 5700, 'approved', '2026-12', 'x', ?)", [randomUUID(), id, id, antes]);
+      return id;
+    };
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T17:00:00Z') }); // 14h em Brasília
+    try {
+      const a = await promotorCobrando();
+      agendarRespostaDaIa(deps(), a);
+      expect(await esperarResposta(a)).toBe('Oi! Seu Pix de R$ 57,00 está aprovado e sai hoje, até as 20h, na chave terminada em 7030. Assim que for enviado, o aviso aparece aqui no chat.');
+      expect(chamadas).toHaveLength(0);
+      expect(await conversaComEquipe(deps(), a)).toBe(false);
+
+      vi.setSystemTime(new Date('2027-01-01T23:10:00Z')); // 20h10
+      const b = await promotorCobrando();
+      agendarRespostaDaIa(deps(), b);
+      expect(await esperarResposta(b)).toContain('Passou do prazo');
+      expect(chamadas.length).toBeGreaterThan(0);
+    } finally { vi.useRealTimers(); }
+  }, 30_000);
 });

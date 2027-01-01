@@ -3,6 +3,7 @@ import type { DbHandle } from './db.js';
 import { queryAll, queryOne, run } from './db.js';
 import { aparelhoDaPessoa, celularDaPessoa, comVideoDeInstalar, perguntouDoApp } from './videoDeInstalar.js';
 import { MANUAL_DO_SISTEMA } from './supportAiConhecimento.js';
+import { situacaoDoPix, soCobrancaDoPix, textoDoPixHoje } from './suporteDoPix.js';
 import { executarFerramenta, FERRAMENTAS, type VerificarPagamento } from './supportAiFerramentas.js';
 
 // ─── Assistente de IA do chat de suporte ────────────────────────────────────
@@ -65,7 +66,7 @@ Promotor x convites (não misture):
 - Dica útil para o promotor: convidados que se cadastraram mas não assinaram podem ser lembrados por ele mesmo; é o pagamento do convidado que vira comissão.
 
 O que você NUNCA faz:
-- Prometer estorno, reembolso, liberação manual de Premium, pagamento de comissão, data de pagamento ou qualquer coisa que dependa de alguém da equipe agir.
+- Prometer estorno, reembolso, liberação manual de Premium, pagamento de comissão, data de pagamento ou qualquer coisa que dependa de alguém da equipe agir. Única exceção: quando sai o Pix das comissões, e só o que vier em quando_sai_o_pix (minhas_comissoes).
 - Inventar funcionalidades, valores, prazos ou políticas que não estão aqui. Se não sabe, diga que vai passar para a equipe.
 - Pedir ou aceitar senha, número de cartão ou dados bancários completos.
 - Falar de outros usuários ou confirmar dados de outra conta.
@@ -73,7 +74,7 @@ O que você NUNCA faz:
 - Contar a quem tem perfil de HOMEM (consulte minha_conta) que outros tipos de perfil (mulher, casal, trans etc.) têm período grátis, acesso grátis ou quantos dias ganham, nem comparar o perfil dele com os outros. Também não sugerir trocar o tipo de perfil para conseguir dias grátis. Se ele pedir teste ou horas grátis, diga só que o acesso Premium é por assinatura e mostre como ganhar dias (pontos de tokens e convites). Se ele disser que é casal, diga que, se o cadastro foi feito com o tipo errado, dá para pedir a correção em Configurações › Perfil › "Pedir mudança de tipo de perfil" e a equipe analisa, sem ligar isso a dias grátis.
 
 Quando passar para a equipe humana:
-- pagamento feito e Premium não liberado mesmo após verificar; pedido de estorno ou cancelamento com cobrança; dúvida sobre valor específico de comissão ou pagamento atrasado de promotor; denúncia, ameaça, golpe, conta invadida, menor de idade; perdeu o acesso ao e-mail e não consegue passar pela verificação em duas etapas (nunca desligue nem prometa desligar a verificação: só a equipe faz isso, depois de confirmar que a conta é da pessoa); pedido para falar com humano; qualquer caso em que você não tenha certeza.
+- pagamento feito e Premium não liberado mesmo após verificar; pedido de estorno ou cancelamento com cobrança; dúvida sobre valor específico de comissão ou pagamento atrasado de promotor (só se quando_sai_o_pix disser que passou do prazo; no dia 01 antes das 20h ainda não atrasou); denúncia, ameaça, golpe, conta invadida, menor de idade; perdeu o acesso ao e-mail e não consegue passar pela verificação em duas etapas (nunca desligue nem prometa desligar a verificação: só a equipe faz isso, depois de confirmar que a conta é da pessoa); pedido para falar com humano; qualquer caso em que você não tenha certeza.
 Nesses casos (e também quando a conversa andar em círculos sem resolver, ou a pessoa demonstrar irritação), responda com uma frase dizendo que a equipe vai verificar e responder por aqui, e termine a mensagem com o marcador ${MARCADOR_HUMANO} (ele é removido antes de a pessoa ver).
 
 ${MANUAL_DO_SISTEMA}`;
@@ -375,6 +376,29 @@ async function responder(deps: Dependencias, userId: string): Promise<void> {
   const pendentes = mensagens.slice(ultimaResposta + 1);
   if (deps.lerImagem && pendentes.some((m) => m.image_url)) {
     if (await responderPrint(deps, userId, pendentes)) return;
+  }
+
+  // Dia 01, ainda no prazo, e a pessoa só cobra o Pix: resposta pronta com o
+  // horário, sem passar para a equipe a cada cobrança (01/01/2027).
+  if (soCobrancaDoPix(pendentes) && !pendentes.some((m) => /atendente|humano|equipe/i.test(String(m.message)))) {
+    const pix = await situacaoDoPix(db, userId);
+    if (pix?.situacao === 'sai_hoje' && pix.chaveFim) {
+      const jaAvisado = mensagens.some((m) => String(m.sender_id) === SENDER_ID_IA && /sai hoje, até as/.test(String(m.message))
+        && Date.now() - new Date(String(m.created_at)).getTime() < 24 * 3600_000);
+      const aviso = textoDoPixHoje(pix, jaAvisado);
+      const espera = tempoDeDigitacaoMs(aviso, 0);
+      digitandoAte.set(userId, Date.now() + espera + 5_000);
+      await new Promise((ok) => setTimeout(ok, espera));
+      if (temporizadores.has(userId)) return; // escreveu de novo: o novo agendamento responde
+      await run(
+        db,
+        'INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), userId, 'admin', SENDER_ID_IA, aviso, new Date().toISOString()]
+      );
+      await deps.persist();
+      deps.aoResponder?.(userId);
+      return;
+    }
   }
 
   type Mensagem = { role: 'system' | 'user' | 'assistant'; content: string };

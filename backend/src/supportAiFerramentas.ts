@@ -1,5 +1,6 @@
 import type { DbHandle } from './db.js';
 import { queryAll, queryOne } from './db.js';
+import { situacaoDoPix } from './suporteDoPix.js';
 
 // ─── Consultas que a IA do suporte pode fazer ───────────────────────────────
 //
@@ -176,6 +177,7 @@ async function minhasComissoes(db: DbHandle, userId: string) {
     em_analise: reais(saldo?.pendente),
     aprovada_aguardando_pix: reais(aprovado),
     ja_paga: reais(saldo?.pago),
+    quando_sai_o_pix: (await situacaoDoPix(db, userId))?.explicacao ?? null,
     minimo_para_pix: reais(1000),
     falta_para_o_minimo: aprovado >= 1000 ? reais(0) : reais(1000 - aprovado),
     ultimas_comissoes: ultimas.map((c) => ({

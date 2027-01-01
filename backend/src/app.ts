@@ -59,6 +59,7 @@ import { avisarVisita } from './avisoDeVisita.js';
 import { lerCpu, usoEntre } from './usoDeCpu.js';
 import { comissoesDoPix } from './comissoesDoPix.js';
 import { textoParaNotaBaixa } from './respostaDaNota.js';
+import { encerrarCobrancaPaga, HORA_LIMITE_DO_PIX, inicioDoMesDoPix } from './suporteDoPix.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -7842,6 +7843,8 @@ export function createApp(options: { db: DbHandle; env: Env }) {
             '',
             'Obrigado por divulgar o NoSigilo! Qualquer dúvida sobre este pagamento, é só responder aqui. 💜',
           ].join('\n');
+          // Só estava cobrando este Pix? O chamado se encerra sozinho.
+          await encerrarCobrancaPaga(db, promoterUserId).catch((e: any) => console.error('[batch-pay chamado]', promoterUserId, e?.message));
           await run(
             db,
             'INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -28315,6 +28318,37 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
   };
 
+  // 4b) Dia 01, 18h: avisa de novo só se ainda falta alguém. A Lola promete o
+  // Pix até as 20h (01/01/2027), então o dono precisa saber a tempo.
+  const avisarPagamentoFaltando = async (agora = new Date()) => {
+    try {
+      const br = new Date(agora.getTime() - 3 * 3_600_000);
+      if (br.getUTCDate() !== 1 || br.getUTCHours() < 18 || br.getUTCHours() >= HORA_LIMITE_DO_PIX) return;
+      const chave = `promotores_lembrete_18h:${br.toISOString().slice(0, 7)}`;
+      if (await getSystemSetting(db, chave)) return;
+      const fila = (await queryAll(
+        db,
+        `SELECT p.full_name AS nome, SUM(pc.commission_amount) AS cents
+           FROM promoter_commissions pc JOIN promoters p ON p.user_id = pc.promoter_user_id
+          WHERE pc.status = 'approved' AND pc.created_at < ?
+          GROUP BY p.user_id, p.full_name HAVING SUM(pc.commission_amount) >= ? ORDER BY cents DESC`,
+        [inicioDoMesDoPix(agora), PROMOTER_MIN_PAYOUT_CENTS]
+      )) as any[];
+      if (!fila.length) return; // todos pagos: nenhum aviso
+      await setSystemSetting(db, chave, nowIso());
+      await persist();
+      const reaisDe = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
+      const lista = fila.slice(0, 10).map((r) => `• ${String(r.nome).replace(/[<>&]/g, '')}: ${reaisDe(Number(r.cents))}`).join('\n');
+      void notifyAdminsTelegram(
+        { db, env },
+        `⏰ ${fila.length === 1 ? 'Falta pagar 1 promotor' : `Faltam pagar ${fila.length} promotores`} hoje, total de ${reaisDe(fila.reduce((n, r) => n + Number(r.cents || 0), 0))}. A Lola avisou que o Pix sai até as ${HORA_LIMITE_DO_PIX}h.\n${lista}${fila.length > 10 ? `\n• e mais ${fila.length - 10}` : ''}`,
+        'pagamentos'
+      ).catch(() => {});
+    } catch (err) {
+      console.error('[promotores] aviso das 18h falhou:', err);
+    }
+  };
+
   // 5) E-mails automáticos dos promotores (10/12/2026, pedido do dono). Liga com
   // system_settings.promotor_emails_ativos = 'true' (desligado até aprovar os textos).
   //  - primeiro_passo: 2 dias depois de virar promotor, se o link nunca teve visita (todo dia, 10h).
@@ -28442,10 +28476,11 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     setInterval(() => void enviarBoasVindasPromotores(), 60 * 60 * 1000);
     setInterval(() => void fecharDesafioSemanal(), 30 * 60 * 1000);
     setInterval(() => void lembrarPagamentoDosPromotores(), 30 * 60 * 1000);
+    setInterval(() => void avisarPagamentoFaltando(), 5 * 60 * 1000);
     setInterval(() => void liberarComissoesDoAnual(db).catch((err) => console.error('[plano-anual] comissões:', err)), 60 * 60 * 1000);
   }
   // Os testes chamam as tarefas direto (sem esperar o relógio).
-  app.set('promotoresTarefas', { avisarMaterialNovo, enviarBoasVindasPromotores, fecharDesafioSemanal, lembrarPagamentoDosPromotores, enviarEmailsPromotores });
+  app.set('promotoresTarefas', { avisarMaterialNovo, enviarBoasVindasPromotores, fecharDesafioSemanal, lembrarPagamentoDosPromotores, avisarPagamentoFaltando, enviarEmailsPromotores });
 
   return app;
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
@@ -257,6 +257,40 @@ describe('engajamento dos promotores (rotas e tarefas)', () => {
     expect(await tiposDe(parado.id)).toEqual(['primeiro_passo']);
     expect(await tiposDe(recente.id)).toEqual([]);
     expect(await tiposDe(veterano.id)).toEqual(['reativar']);
+  });
+
+  it('dia 01, 18h: avisa no Telegram só se ainda falta pagar alguém, uma vez', async () => {
+    const env = { FRONTEND_ORIGIN: 'http://localhost:3000', JWT_SECRET: 'test-secret', TRIAL_DAYS: 30, RESEND_API_KEY: '', RESEND_FROM_EMAIL: '', APP_NAME: 'T', BILLING_TEST_EMAILS: '', HUB_BILLING_WEBHOOK_SECRET: SEGREDO, TELEGRAM_BOT_TOKEN: 'token-falso' };
+    const avisar = (createApp({ db, env } as any).get('promotoresTarefas') as any).avisarPagamentoFaltando as (agora: Date) => Promise<void>;
+    const textos: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, i: any) => { textos.push(JSON.parse(i.body).text); return new Response('{}', { status: 200 }); }));
+    try {
+      const admin = await criar('AdminAviso', { admin: true });
+      await run(db, "UPDATE users SET telegram_chat_id = '1' WHERE id = ?", [admin.id]);
+      const p = await criar('PromotorFaltando');
+      await virarPromotor(p.id);
+      const esperar = () => new Promise((r) => setTimeout(r, 150));
+      const comissao = (id: string, cents: number, em: string) => run(db,
+        "INSERT INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, period, event_type, created_at) VALUES (?, ?, ?, 990, ?, 'approved', ?, 'payment', ?)", [id, p.id, id, cents, id, em]);
+
+      await comissao('av-hoje', 5000, '2020-02-01T14:00:00.000Z'); // vendida no próprio dia 01: não conta
+      await avisar(new Date('2020-02-01T21:05:00Z'));
+      await esperar(); expect(textos).toHaveLength(0);
+
+      await comissao('av-antes', 1250, '2020-01-20T14:00:00.000Z');
+      await avisar(new Date('2020-02-01T20:55:00Z')); // 17h55
+      await avisar(new Date('2020-02-01T23:00:00Z')); // 20h
+      await avisar(new Date('2020-02-02T21:05:00Z')); // dia 02
+      await esperar(); expect(textos).toHaveLength(0);
+
+      await avisar(new Date('2020-02-01T21:05:00Z')); // 18h05
+      await avisar(new Date('2020-02-01T21:10:00Z'));
+      await esperar();
+      expect(textos).toEqual(['⏰ Falta pagar 1 promotor hoje, total de R$ 12,50. A Lola avisou que o Pix sai até as 20h.\n• Promotor: R$ 12,50']);
+    } finally {
+      vi.unstubAllGlobals();
+      await run(db, "DELETE FROM promoter_commissions WHERE id LIKE 'av-%'", []);
+    }
   });
 
   it('boas-vindas: promotor novo recebe o dia 1 na hora e o dia 3 só depois', async () => {

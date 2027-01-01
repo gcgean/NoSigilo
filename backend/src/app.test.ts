@@ -4318,10 +4318,19 @@ describe('nosigilo backend', () => {
         [id, String(promotor.user.id), String(assinante.user.id), valor, periodo, evento, agora]);
     }
 
+    // Estava só cobrando o Pix e com chamado aberto: pagar encerra sozinho.
+    const pid = String(promotor.user.id);
+    const chamadoDele = async () => (await queryOne(ctx.db, 'SELECT value FROM system_settings WHERE key = ?', [`support_handoff:${pid}`]) as any)?.value;
+    await run(ctx.db, "INSERT INTO promoter_support_messages (id, promoter_user_id, sender_type, sender_id, message, created_at) VALUES ('cob1', ?, 'promoter', ?, 'Meu pix ainda não caiu', ?)", [pid, pid, agora]);
+    await run(ctx.db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)', [`support_handoff:${pid}`, agora, agora]);
+
     const r = await request(ctx.app).post('/api/admin/promoter-commissions/batch-pay')
       .set({ Authorization: `Bearer ${admin.token}` }).send({ promoterUserId: String(promotor.user.id) }).expect(200);
     expect(r.body.paid).toBe(2);
     expect(r.body.chatAvisos).toBe(1);
+    expect(await chamadoDele()).toBe('');
+    expect(await queryOne(ctx.db, "SELECT 1 AS x FROM promoter_support_messages WHERE id = 'cob1' AND read_at IS NULL", [])).toBeFalsy();
+    await run(ctx.db, "DELETE FROM promoter_support_messages WHERE id = 'cob1'", []);
 
     const msgs = (await queryAll(ctx.db, "SELECT sender_type, message FROM promoter_support_messages WHERE promoter_user_id = ?", [String(promotor.user.id)])) as any[];
     expect(msgs).toHaveLength(1);
