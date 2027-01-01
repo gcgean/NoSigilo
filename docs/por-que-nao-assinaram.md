@@ -51,6 +51,10 @@ etapas fecha com o total de quem não assinou.
   - `lembrete_pix`: lembrete do Pix;
   - `perfil_gratis`: perfil liberado no teste, com o perfil em `detalhe`.
 
+  **Cuidado com `pix_copiou`:** até 29/12/2026 o Pix abria numa página de fora
+  (LivePix) e a cópia não era registrada. Só compare esse evento a partir de
+  30/12/2026, quando o código passou a aparecer dentro do app.
+
 - **`checkout_generations`**: toda cobrança gerada no Hub, com `billing_type`
   `PIX` ou cartão.
 
@@ -78,6 +82,16 @@ Resultado parcial em 26/12 (6 dias, cerca de 560 homens por grupo): perfil grát
 Para ler um teste, compare quantos homens de cada grupo pagaram. Com cerca de
 1.500 homens por grupo por semana, uma diferença menor que 3 pontos ainda pode
 ser acaso: espere 2 semanas.
+
+## Tela do Pix
+
+Desde 01/01/2027 todas as telas de Pix (planos, janela de assinatura, renovação
+pelo e-mail e compra de tokens) usam
+[PixParaPagar.tsx](../src/components/PixParaPagar.tsx): botão de copiar
+primeiro, passo a passo junto dele e, no celular, QR code a um toque.
+
+Base para comparar (30 e 31/12/2026, pessoas por dia): 206 geraram o Pix, 177
+copiaram o código (86%) e 157 tiveram o pagamento confirmado na tela (76%).
 
 ## Lembrete do Pix não pago
 

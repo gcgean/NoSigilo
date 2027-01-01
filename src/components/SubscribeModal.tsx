@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { X, QrCode, Copy, RefreshCw, Crown, CheckCircle2, LifeBuoy, CreditCard, FileText, Repeat } from 'lucide-react';
+import { X, QrCode, RefreshCw, Crown, CheckCircle2, LifeBuoy, CreditCard, FileText, Repeat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import SupportChatDialog from '@/components/SupportChatDialog';
 import { Input } from '@/components/ui/input';
@@ -11,8 +11,10 @@ import { marcarSaidaParaCartao } from '@/utils/saidaParaCartao';
 import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
 import EscolhaDoPagamento, { type MetodoDePagamento } from '@/components/EscolhaDoPagamento';
+import PixParaPagar from '@/components/PixParaPagar';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { mesesDePremium } from '@/utils/planoPix';
 
 type Plan = {
   id: string;
@@ -100,6 +102,7 @@ export default function SubscribeModal({ open, onClose }: Props) {
   const checkoutUrl = String(checkout?.checkoutUrl || '').trim();
   const boletoDirectUrl = String(checkout?.boletoUrl || '').trim();
   const hasInlinePix = !!(pixCode || qrSrc);
+  const planoCobrado = plans.find((p) => p.id === selectedPlanId);
   const useHostedCheckout = !hasInlinePix && !boletoDirectUrl && !!checkoutUrl;
   const hostedCheckoutLabel = checkoutBillingType === 'BOLETO' ? 'Gerar boleto' : 'Pagar agora';
 
@@ -256,12 +259,12 @@ export default function SubscribeModal({ open, onClose }: Props) {
       }
       const me = await authService.getMe();
       updateUser(me);
-      const messages: Record<MetodoDePagamento, string> = {
-        PIX: 'PIX gerado! Escaneie o QR Code ou copie o código.',
+      const messages: Partial<Record<MetodoDePagamento, string>> = {
         CREDIT_CARD: 'Clique em "Pagar agora" para cadastrar o cartão e ativar a recorrência.',
         BOLETO: 'Boleto gerado! Abra o link para visualizar e pagar.',
       };
-      toast({ title: 'Cobrança gerada!', description: messages[metodo] });
+      // No Pix a própria tela já diz o que fazer; o aviso cobriria o botão de copiar.
+      if (metodo !== 'PIX') toast({ title: 'Cobrança gerada!', description: messages[metodo] });
     } catch (error: any) {
       const code = error?.response?.data?.error;
       registrarFunil('cobranca_erro', `${metodo}:${typeof code === 'string' ? code : 'falha'}`);
@@ -295,12 +298,6 @@ export default function SubscribeModal({ open, onClose }: Props) {
   const fechar = () => {
     registrarFunil('planos_fechou', isPaid ? 'pago' : checkout ? `com_cobranca:${checkoutBillingType}` : `sem_cobranca:${billingMethod}`);
     onClose();
-  };
-
-  const copyPix = async () => {
-    registrarFunil('pix_copiou', 'modal');
-    await navigator.clipboard.writeText(pixCode);
-    toast({ title: 'PIX copiado!', description: 'Cole no app do seu banco para pagar.' });
   };
 
   const handlePremiumActivated = () => {
@@ -378,19 +375,13 @@ export default function SubscribeModal({ open, onClose }: Props) {
                         </span>
                       </div>
 
-                      {/* QR Code */}
-                      {qrSrc && (
-                        <div className="flex justify-center">
-                          <img src={qrSrc} alt="QR Code PIX" className="w-48 h-48 rounded-xl border bg-white object-contain p-2" />
-                        </div>
+                      {checkoutBillingType === 'PIX' && planoCobrado && (
+                        <p className="text-base font-bold">{mesesDePremium(planoCobrado.intervalCount)} · R$ {planoCobrado.price.toFixed(2).replace('.', ',')}
+                          <span className="block text-sm font-normal text-muted-foreground">Pagamento único: não renova sozinho.</span>
+                        </p>
                       )}
 
-                      {/* PIX code */}
-                      {pixCode && (
-                        <div className="rounded-xl border bg-background p-3 text-xs break-all leading-relaxed max-h-20 overflow-y-auto text-muted-foreground">
-                          {pixCode}
-                        </div>
-                      )}
+                      {hasInlinePix && <PixParaPagar key={pixCode} codigo={pixCode} qr={qrSrc} onCopiar={() => registrarFunil('pix_copiou', 'modal')} />}
 
                       {/* Actions */}
                       <div className="grid gap-2">
@@ -412,21 +403,17 @@ export default function SubscribeModal({ open, onClose }: Props) {
                             <FileText className="w-5 h-5" /> Abrir boleto
                           </a>
                         )}
-                        {pixCode && (
-                          <Button onClick={copyPix} className="w-full gap-2 bg-primary hover:opacity-90 font-bold">
-                            <Copy className="w-4 h-4" /> Copiar código PIX
-                          </Button>
-                        )}
-                        <Button variant="outline" onClick={() => void refreshStatus()} disabled={isRefreshing} className="w-full gap-2">
+                        <Button variant="outline" onClick={() => void refreshStatus()} disabled={isRefreshing} className="h-11 w-full gap-2">
                           <RefreshCw className={cn('w-4 h-4', isRefreshing && 'animate-spin')} />
                           {isRefreshing ? 'Verificando...' : checkoutBillingType === 'CREDIT_CARD' ? 'Verificar status' : 'Já paguei — verificar'}
                         </Button>
-                        <Button variant="ghost" onClick={() => setSupportOpen(true)} className="w-full gap-2 text-muted-foreground hover:text-foreground">
+                        <Button variant="ghost" onClick={() => setSupportOpen(true)} className="h-11 w-full gap-2 text-muted-foreground hover:text-foreground">
                           <LifeBuoy className="w-4 h-4" />
                           Falar com o suporte
                         </Button>
                       </div>
 
+                      {!hasInlinePix && (
                       <p className="text-xs text-muted-foreground text-center">
                         {checkoutBillingType === 'CREDIT_CARD'
                           ? 'Toque em "Digitar dados do cartão" para abrir a página segura do cartão. A cobrança passa a ser automática todo mês.'
@@ -434,8 +421,9 @@ export default function SubscribeModal({ open, onClose }: Props) {
                             ? 'Clique em "Abrir boleto" para visualizar, imprimir ou copiar o código de barras.'
                             : useHostedCheckout
                               ? `Você será levado para uma página segura para concluir o pagamento. Depois volte aqui e clique em "Verificar status".`
-                              : 'Abra o app do banco → Pix → Pagar → Cole o código ou escaneie o QR'}
+                              : 'Não recebemos o código do Pix. Escolha a forma de pagamento de novo.'}
                       </p>
+                      )}
 
                       <Button type="button" variant="outline" className="h-12 w-full gap-2 border-primary/50 font-bold" disabled={isCheckingOut}
                         onClick={() => escolherMetodo(checkoutBillingType === 'PIX' ? 'CREDIT_CARD' : 'PIX')}>

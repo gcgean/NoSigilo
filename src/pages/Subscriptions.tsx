@@ -1,7 +1,7 @@
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Copy, Crown, Gift, QrCode, Star, Users, Zap, Radar, Video, Calendar, Lock, ExternalLink, RefreshCw, CheckCircle2, ArrowRight, CreditCard, FileText, Repeat } from 'lucide-react';
+import { Crown, Gift, QrCode, Star, Users, Zap, Radar, Video, Calendar, Lock, ExternalLink, RefreshCw, CheckCircle2, ArrowRight, CreditCard, FileText, Repeat } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,10 +13,12 @@ import { registrarFunil } from '@/utils/funil';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { hasPremiumAccess } from '@/utils/premium';
+import { mesesDePremium } from '@/utils/planoPix';
 import { cn } from '@/lib/utils';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { dataCurta, situacaoDoAcesso } from '@/utils/situacaoDoAcesso';
 import EscolhaDoPagamento, { type MetodoDePagamento } from '@/components/EscolhaDoPagamento';
+import PixParaPagar from '@/components/PixParaPagar';
 import OfertaAnual from '@/components/OfertaAnual';
 
 type Plan = {
@@ -156,6 +158,7 @@ export default function Subscriptions() {
   // precisar de checkout hospedado.
   const boletoDirectUrl = String(checkoutResult?.boletoUrl || '').trim();
   const useHostedCheckout = !hasPixCode && !qrImageSrc && !boletoDirectUrl && !!hostedCheckoutUrl;
+  const pixNaTela = hasPixCode || !!qrImageSrc;
   const hostedCheckoutLabel = checkoutBillingType === 'BOLETO' ? 'Gerar boleto' : checkoutBillingType === 'CREDIT_CARD' ? 'Digitar dados do cartão' : 'Pagar agora';
 
   // Load plans and status
@@ -343,12 +346,12 @@ export default function Subscriptions() {
       }
       const me = await authService.getMe();
       updateUser(me);
-      const messages: Record<MetodoDePagamento, string> = {
-        PIX: 'PIX gerado! Escaneie o QR Code ou copie o código.',
+      const messages: Partial<Record<MetodoDePagamento, string>> = {
         CREDIT_CARD: 'Clique em "Pagar agora" para cadastrar o cartão e ativar a recorrência.',
         BOLETO: 'Boleto gerado! Abra o link para visualizar e pagar.',
       };
-      toast({ title: 'Cobrança gerada!', description: messages[metodo] });
+      // No Pix a própria tela já diz o que fazer; o aviso cobriria o botão de copiar.
+      if (metodo !== 'PIX') toast({ title: 'Cobrança gerada!', description: messages[metodo] });
     } catch (error: any) {
       registrarFunil('cobranca_erro', `${metodo}:${String(error?.response?.data?.error || 'falha')}`);
       if (error?.response?.data?.error === 'subscriptions_disabled') updateUser({ subscriptionsEnabled: false });
@@ -392,12 +395,6 @@ export default function Subscriptions() {
   /** Tocar no preço leva à escolha entre Pix e cartão. */
   const pagarPeloPreco = () =>
     (checkoutResult ? pixCardRef : formRef).current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-  const copyPix = async () => {
-    registrarFunil('pix_copiou', 'pagina');
-    await navigator.clipboard.writeText(pixCodeValue);
-    toast({ title: 'PIX copiado!', description: 'Cole o código no app do seu banco para pagar.' });
-  };
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId);
   const paidPlans = plans.filter((p) => p.price > 0);
@@ -665,51 +662,48 @@ export default function Subscriptions() {
                       </span>
                     </div>
 
-                    {cobrancaAnual && anual && (
-                      <p className="mb-3 text-base font-bold">12 meses de Premium · R$ {(anual.precoCents / 100).toFixed(2).replace('.', ',')}</p>
+                    {checkoutBillingType === 'PIX' && (cobrancaAnual ? anual : selectedPlan) && (
+                      <div className="mb-3">
+                        <p className="text-base font-bold">
+                          {cobrancaAnual && anual
+                            ? `12 meses de Premium · R$ ${(anual.precoCents / 100).toFixed(2).replace('.', ',')}`
+                            : selectedPlan && `${mesesDePremium(selectedPlan.intervalCount)} · R$ ${selectedPlan.price.toFixed(2).replace('.', ',')}`}
+                        </p>
+                        <p className="text-sm text-muted-foreground">Pagamento único: não renova sozinho.</p>
+                      </div>
                     )}
-                    <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-                      {/* Left: code + buttons */}
-                      <div className="space-y-3">
-                        {hasPixCode && (
-                          <div className="rounded-xl border bg-background p-3 text-xs break-all leading-relaxed max-h-28 overflow-y-auto">
-                            {pixCodeValue}
-                          </div>
-                        )}
-                        {useHostedCheckout && (
-                          <Button
-                            onClick={() => { window.location.href = hostedCheckoutUrl; }}
-                            className="w-full gap-2 h-12 text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
-                          >
-                            <ExternalLink className="w-5 h-5" /> {hostedCheckoutLabel}
-                          </Button>
-                        )}
-                        {boletoDirectUrl && (
-                          <a
-                            href={boletoDirectUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
-                          >
-                            <FileText className="w-5 h-5" /> Abrir boleto
-                          </a>
-                        )}
-                        <div className="flex flex-wrap gap-2">
-                          {hasPixCode && (
-                            <Button onClick={copyPix} className="gap-2 bg-gradient-primary flex-1 sm:flex-none">
-                              <Copy className="w-4 h-4" /> Copiar código PIX
-                            </Button>
-                          )}
-                          <Button variant="outline" onClick={() => void refreshPaymentStatus()} disabled={isRefreshingStatus} className="gap-2 flex-1 sm:flex-none">
-                            <RefreshCw className={cn('w-4 h-4', isRefreshingStatus && 'animate-spin')} />
-                            {isRefreshingStatus ? 'Verificando...' : checkoutBillingType === 'CREDIT_CARD' ? 'Verificar status' : 'Já paguei'}
-                          </Button>
-                        </div>
-                        {!useHostedCheckout && !boletoDirectUrl && checkoutResult.checkoutUrl && (
-                          <a href={checkoutResult.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-brand-pink hover:underline">
-                            <ExternalLink className="w-3 h-3" /> Abrir página de checkout
-                          </a>
-                        )}
+                    <div className="space-y-3">
+                      {pixNaTela && <PixParaPagar key={pixCodeValue} codigo={pixCodeValue} qr={qrImageSrc} onCopiar={() => registrarFunil('pix_copiou', 'pagina')} />}
+                      {useHostedCheckout && (
+                        <Button
+                          onClick={() => { window.location.href = hostedCheckoutUrl; }}
+                          className="w-full gap-2 h-12 text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                        >
+                          <ExternalLink className="w-5 h-5" /> {hostedCheckoutLabel}
+                        </Button>
+                      )}
+                      {boletoDirectUrl && (
+                        <a
+                          href={boletoDirectUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center justify-center gap-2 w-full h-12 rounded-md text-base font-bold bg-emerald-600 text-white hover:opacity-90 shadow-lg shadow-emerald-500/30"
+                        >
+                          <FileText className="w-5 h-5" /> Abrir boleto
+                        </a>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => void refreshPaymentStatus()} disabled={isRefreshingStatus} className="h-11 w-full gap-2">
+                          <RefreshCw className={cn('w-4 h-4', isRefreshingStatus && 'animate-spin')} />
+                          {isRefreshingStatus ? 'Verificando...' : checkoutBillingType === 'CREDIT_CARD' ? 'Verificar status' : 'Já paguei'}
+                        </Button>
+                      </div>
+                      {!useHostedCheckout && !boletoDirectUrl && checkoutResult.checkoutUrl && (
+                        <a href={checkoutResult.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-brand-pink hover:underline">
+                          <ExternalLink className="w-3 h-3" /> Abrir página de checkout
+                        </a>
+                      )}
+                      {!pixNaTela && (
                         <p className="text-xs text-muted-foreground">
                           {checkoutBillingType === 'CREDIT_CARD'
                             ? `Clique em "${hostedCheckoutLabel}" para cadastrar o cartão. A partir daí a cobrança é automática todo mês, sem precisar gerar nada de novo.`
@@ -717,22 +711,8 @@ export default function Subscriptions() {
                               ? 'Clique em "Abrir boleto" para visualizar, imprimir ou copiar o código de barras.'
                               : useHostedCheckout
                                 ? `Clique em "${hostedCheckoutLabel}" para abrir a página segura de pagamento. Depois volte aqui e clique em "Já paguei".`
-                                : 'Abra o app do seu banco → Pix → Pagar → Cole o código ou escaneie o QR Code.'}
+                                : 'Não recebemos o código do Pix. Escolha a forma de pagamento de novo.'}
                         </p>
-                      </div>
-
-                      {/* Right: QR Code — oculto no checkout hospedado (sem QR inline) */}
-                      {!useHostedCheckout && !boletoDirectUrl && (
-                        <div className="flex items-center justify-center sm:justify-end">
-                          {qrImageSrc ? (
-                            <img src={qrImageSrc} alt="QR Code PIX" className="w-40 h-40 rounded-xl border bg-white object-contain p-1" />
-                          ) : (
-                            <div className="w-40 h-40 rounded-xl border bg-background flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                              <QrCode className="w-10 h-10" />
-                              <span className="text-xs text-center">QR indisponível</span>
-                            </div>
-                          )}
-                        </div>
                       )}
                     </div>
                   </>

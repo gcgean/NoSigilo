@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Check, Copy, CreditCard, Loader2 } from 'lucide-react';
+import { Check, CreditCard, Loader2 } from 'lucide-react';
 import apiClient from '@/utils/apiClient';
 import { Button } from '@/components/ui/button';
 import OfertaAnual from '@/components/OfertaAnual';
+import PixParaPagar from '@/components/PixParaPagar';
 import type { OfertaAnual as Oferta } from '@/services/api';
 
 type Info = {
@@ -59,7 +60,6 @@ export default function Renovar() {
   const [cobrancas, setCobrancas] = useState<Partial<Record<Plano, Checkout | null>>>({});
   const checkout = cobrancas[plano] ?? null;
   const [gerando, setGerando] = useState(false);
-  const [copiado, setCopiado] = useState(false);
   const [renovadoAte, setRenovadoAte] = useState<string | null>(null);
   const licencaInicial = useRef<string | null>(null);
   const gerouUmaVez = useRef(false);
@@ -67,7 +67,6 @@ export default function Renovar() {
   const gerarPix = async (qual: Plano = plano) => {
     setPlano(qual);
     setErro(null);
-    setCopiado(false);
     if (cobrancas[qual]) return;
     setGerando(true);
     try {
@@ -118,14 +117,6 @@ export default function Renovar() {
   const pixCode = checkout?.pixCode || checkout?.pixPayload || '';
   const qr = normalizarQr(checkout?.pixQrCode);
   const hosted = !pixCode && !qr && checkout?.checkoutUrl ? checkout.checkoutUrl : null;
-
-  const copiar = async () => {
-    try {
-      await navigator.clipboard.writeText(pixCode);
-      setCopiado(true);
-      window.setTimeout(() => setCopiado(false), 2500);
-    } catch { /* navegador sem permissão: o código está visível para copiar à mão */ }
-  };
 
   return (
     <div className="min-h-screen bg-background px-4 py-8">
@@ -198,26 +189,7 @@ export default function Renovar() {
                   <a href={hosted}>Pagar {brl(precoCents)} agora</a>
                 </Button>
               ) : (
-                <>
-                  {qr && (
-                    <div className="flex justify-center">
-                      <img src={qr} alt="QR Code do Pix" className={`rounded-xl bg-white p-2 ${info.anual && plano === 'mensal' ? 'h-36 w-36 sm:h-56 sm:w-56' : 'h-56 w-56'}`} />
-                    </div>
-                  )}
-                  {pixCode && (
-                    <div className="space-y-2">
-                      <p className="text-center text-xs text-muted-foreground">Ou copie o código e cole no app do seu banco:</p>
-                      <div className="break-all rounded-xl border bg-secondary/30 p-3 font-mono text-[11px] text-muted-foreground">{pixCode}</div>
-                      <Button onClick={() => void copiar()} className="h-12 w-full gap-2 rounded-xl bg-gradient-primary text-base font-bold">
-                        {copiado ? <Check className="h-5 w-5" /> : <Copy className="h-5 w-5" />}
-                        {copiado ? 'Código copiado!' : 'Copiar código Pix'}
-                      </Button>
-                    </div>
-                  )}
-                  <p className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Esperando o pagamento — esta tela avisa quando cair.
-                  </p>
-                </>
+                <PixParaPagar key={pixCode} codigo={pixCode} qr={qr} aoCair="seu Premium renova na hora" />
               )}
             </div>
 

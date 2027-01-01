@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Coins, Copy, CreditCard, Loader2, QrCode } from 'lucide-react';
+import { Coins, CreditCard, Loader2, QrCode } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import SaibaMais from '@/components/SaibaMais';
+import PixParaPagar from '@/components/PixParaPagar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -41,7 +42,6 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
   const [metodo, setMetodo] = useState<'PIX' | 'CREDIT_CARD' | null>(null);
   const [gerando, setGerando] = useState(false);
   const [compra, setCompra] = useState<{ id: string; pix?: string; qr?: string | null } | null>(null);
-  const [copiado, setCopiado] = useState(false);
   const ancora = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -124,23 +124,8 @@ export default function ComprarTokens({ aoCreditar, novaAba = false }: { aoCredi
 
       {compra && (compra.pix || compra.qr) ? (
         <div className="space-y-3 rounded-xl border bg-background/70 p-4 text-center">
-          {compra.qr && <img src={compra.qr} alt="QR Code do Pix" className="mx-auto h-52 w-52 rounded-xl bg-white p-2" />}
-          {compra.pix && (
-            <>
-              <div className="break-all rounded-lg border bg-secondary/30 p-2 font-mono text-[11px] text-muted-foreground">{compra.pix}</div>
-              <Button
-                className="h-11 w-full gap-2 bg-gradient-primary"
-                onClick={async () => { try { await navigator.clipboard.writeText(compra.pix!); setCopiado(true); window.setTimeout(() => setCopiado(false), 2500); } catch { /* visível para copiar */ } }}
-              >
-                {copiado ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copiado ? 'Código copiado!' : 'Copiar código Pix'}
-              </Button>
-            </>
-          )}
-          <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Esperando o pagamento — os tokens caem sozinhos.
-          </p>
-          <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setCompra(null)}>Escolher outro pacote</button>
+          <PixParaPagar key={compra.id} codigo={compra.pix || ''} qr={compra.qr} aoCair="os tokens caem sozinhos" />
+          <button type="button" className="min-h-11 w-full text-sm text-muted-foreground underline" onClick={() => setCompra(null)}>Escolher outro pacote</button>
         </div>
       ) : compra ? (
         <p className="flex items-center justify-center gap-2 rounded-xl border bg-background/70 p-4 text-sm text-muted-foreground">
