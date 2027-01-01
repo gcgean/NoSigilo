@@ -4331,6 +4331,21 @@ describe('nosigilo backend', () => {
     expect(msgs[0].message).toContain('Carla');
     expect(msgs[0].message).toContain('renovação');
     expect(msgs[0].message).toContain('2 comissões');
+
+    // O Pix foi de R$ 12,00 e uma comissão entrou no meio: ela fica em aberto.
+    const inserir = (id: string, criadaEm: string) => run(ctx.db,
+      "INSERT INTO promoter_commissions (id, promoter_user_id, subscriber_user_id, subscription_amount, commission_amount, status, period, event_type, created_at) VALUES (?, ?, ?, 990, 600, 'approved', ?, 'payment.approved', ?)",
+      [id, String(promotor.user.id), String(assinante.user.id), `2026-1${id.slice(-1)}`, criadaEm]);
+    await inserir('pc-q0', '2026-10-01T00:00:00.000Z');
+    await inserir('pc-q1', '2026-11-01T00:00:00.000Z');
+    await inserir('pc-q2', '2026-12-01T00:00:00.000Z');
+    const pagar = (corpo: object) => request(ctx.app).post('/api/admin/promoter-commissions/batch-pay').set({ Authorization: `Bearer ${admin.token}` }).send(corpo);
+    await pagar({ valorCents: 1200 }).expect(400); // valor sem dizer de quem
+    await pagar({ promoterUserId: String(promotor.user.id), valorCents: 1300 }).expect(409); // não fecha: não marca nada
+    const exato = await pagar({ promoterUserId: String(promotor.user.id), valorCents: 1200 }).expect(200);
+    expect(exato.body.paid).toBe(2);
+    const abertas = (await queryAll(ctx.db, "SELECT id FROM promoter_commissions WHERE promoter_user_id = ? AND status = 'approved'", [String(promotor.user.id)])) as any[];
+    expect(abertas.map((c) => c.id)).toEqual(['pc-q2']);
   });
 
   it('pedidos de contato: homem para mulher vira pedido; responder aceita; excluir esconde só de quem recebeu', async () => {

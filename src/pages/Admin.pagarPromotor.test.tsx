@@ -40,7 +40,6 @@ it('pagar um promotor mantém a fila na tela e tira só ele da lista', async () 
     Promise.resolve({ promoters: [promotor('ana', 'Ana', 5000), promotor('bia', 'Bia', 3000)], minPayoutCents: 1000 }),
     segunda,
   ];
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter><Admin /></MemoryRouter>
@@ -51,13 +50,29 @@ it('pagar um promotor mantém a fila na tela e tira só ele da lista', async () 
   const secao = await screen.findByText(/Fila de pagamento \(2\)/);
 
   fireEvent.click(screen.getByRole('button', { name: /Pagar.*50,00/ }));
-  // A lista nova ainda não chegou: a seção é a mesma e a Ana já saiu.
-  await waitFor(() => expect(screen.queryByRole('button', { name: /Pagar.*50,00/ })).toBeNull());
-  expect(api.batchPay).toHaveBeenCalledWith({ period: undefined, promoterUserId: 'ana' });
+  // Só abre a janela com o QR Code: nada é registrado antes do "Já fiz o Pix".
+  expect(await screen.findByAltText(/QR Code do Pix de R\$.50,00 para Ana/)).toBeInTheDocument();
+  expect(api.batchPay).not.toHaveBeenCalled();
+  const jaFiz = screen.getByRole('button', { name: /Já fiz o Pix/ });
+  fireEvent.click(jaFiz); fireEvent.click(jaFiz); // clique duplo registra uma vez só
+
+  // A lista nova ainda não chegou: a seção é a mesma e a Ana já saiu da fila.
+  await screen.findByText('Pagamento registrado');
+  expect(api.batchPay).toHaveBeenCalledTimes(1);
+  expect(api.batchPay).toHaveBeenCalledWith({ promoterUserId: 'ana', valorCents: 5000 });
+  expect(screen.queryByText(/Pagar.*50,00/)).toBeNull();
   expect(secao.isConnected).toBe(true);
-  expect(screen.getByRole('button', { name: /Pagar.*30,00/ })).toBeDisabled();
 
   await act(async () => { responder({ promoters: [promotor('ana', 'Ana', 0), promotor('bia', 'Bia', 3000)], minPayoutCents: 1000 }); });
-  await waitFor(() => expect(screen.getByRole('button', { name: /Pagar.*30,00/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: /Próximo: Bia/ }));
+  expect(await screen.findByAltText(/30,00 para Bia/)).toBeInTheDocument();
+  expect(api.batchPay).toHaveBeenCalledTimes(1);
+
+  // Se o servidor recusar, a janela continua aberta e a Bia segue na fila.
+  api.batchPay.mockRejectedValueOnce({ response: { data: { message: 'O saldo deste promotor mudou' } } });
+  fireEvent.click(screen.getByRole('button', { name: /Já fiz o Pix/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /Já fiz o Pix/ })).toBeEnabled());
+  expect(screen.queryByText('Pagamento registrado')).toBeNull();
+  expect(screen.getByText(/Pagar.*30,00/)).toBeInTheDocument();
   expect(secao.isConnected).toBe(true);
 }, 30_000);

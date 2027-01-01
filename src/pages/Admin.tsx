@@ -22,6 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Switch } from '@/components/ui/switch';
 import { ResponsiveContainer, BarChart, Bar, Cell, LabelList, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import FormasDePagamento from '@/components/admin/FormasDePagamento';
+import PagarPromotor, { type PromotorAPagar } from '@/components/admin/PagarPromotor';
 import { useAuth } from '@/contexts/AuthContext';
 import { Navigate } from 'react-router-dom';
 import { adminDenunciasIaService, adminService, adminPromoterService, profileService, type SupportMessage, type SubscriptionAnalytics, type MissingStateUser, type PixAbandoner, type ConversionFunnel } from '@/services/api';
@@ -5527,42 +5528,46 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
     finally { setIsBusy(false); }
   };
 
-  const handleBatchPay = async (period?: string, promoterUserId?: string) => {
+  // Registra como pago o saldo aprovado ACUMULADO de um promotor (todos os
+  // períodos), desde que atinja o mínimo, com recibo por e-mail e aviso no chat.
+  // O Pix em si é feito pelo dono, com o QR Code da janela.
+  const [pagando, setPagando] = useState<PromotorAPagar | null>(null);
+  const registrarPagamento = async (alvo: PromotorAPagar): Promise<boolean> => {
     setIsBusy(true);
     try {
-      const r = await adminPromoterService.batchPay({ period, promoterUserId });
-      if (r.paid === 0 && r.skippedBelowThreshold > 0) {
+      const r = await adminPromoterService.batchPay({ promoterUserId: alvo.userId, valorCents: alvo.approvedCents });
+      if (r.paid === 0) {
         toast({
-          title: 'Nenhum pagamento liberado',
-          description: `${r.skippedBelowThreshold} promotor(es) ainda não atingiram o mínimo de ${formatBRLAdmin(minPayoutCents)} acumulado.`,
+          title: 'Nenhum pagamento registrado',
+          description: r.skippedBelowThreshold > 0
+            ? `O saldo está abaixo do mínimo de ${formatBRLAdmin(minPayoutCents)}.`
+            : 'Este promotor não tem comissão em aberto. Talvez já esteja pago.',
           variant: 'destructive',
         });
-      } else {
-        toast({
-          title: `${r.paid} comissão(ões) marcada(s) como paga(s)`,
-          description: [
-            (r.chatAvisos ?? 0) > 0 ? `💬 Aviso do pagamento enviado no chat de suporte de ${r.chatAvisos} promotor(es).` : null,
-            r.receiptsSent > 0 ? `🧾 ${r.receiptsSent} recibo(s) enviado(s) por e-mail.` : 'Recibo por e-mail não enviado.',
-          ].filter(Boolean).join(' '),
-        });
-        // Sai da fila na hora, mesmo que a atualização da lista demore ou falhe.
-        if (promoterUserId) {
-          setPromoters((atual) => atual.map((p) => (p.userId === promoterUserId
-            ? { ...p, paidCents: p.paidCents + p.approvedCents, approvedCents: 0 }
-            : p)));
-        }
+        void loadAll();
+        return false;
       }
-      await loadAll(); // os botões "Pagar" só voltam com a lista já atualizada
-    } catch { toast({ title: 'Erro', variant: 'destructive' }); }
-    finally { setIsBusy(false); }
+      toast({
+        title: `${r.paid} comissão(ões) marcada(s) como paga(s)`,
+        description: [
+          (r.chatAvisos ?? 0) > 0 ? '💬 Aviso enviado no chat de suporte do promotor.' : null,
+          r.receiptsSent > 0 ? '🧾 Recibo enviado por e-mail.' : 'Recibo por e-mail não enviado.',
+        ].filter(Boolean).join(' '),
+      });
+      // Sai da fila na hora, mesmo que a atualização da lista demore ou falhe.
+      setPromoters((atual) => atual.map((p) => (p.userId === alvo.userId
+        ? { ...p, paidCents: p.paidCents + alvo.approvedCents, approvedCents: Math.max(0, p.approvedCents - alvo.approvedCents) }
+        : p)));
+      void loadAll();
+      return true;
+    } catch (e: any) {
+      toast({ title: 'Não foi possível registrar', description: e?.response?.data?.message || 'O Pix não foi marcado como pago. Tente de novo.', variant: 'destructive' });
+      return false;
+    } finally { setIsBusy(false); }
   };
-
-  // Paga o saldo aprovado ACUMULADO de um promotor (todos os períodos), desde
-  // que atinja o mínimo de R$10 — com recibo por e-mail cobrindo o(s) período(s) pagos.
-  const handlePayPromoter = async (promoterUserId: string, promoterName: string, totalLabel: string) => {
-    if (!confirm(`Confirmar pagamento de ${totalLabel} para ${promoterName}?\n\nTodas as comissões aprovadas dele (em todos os períodos) ficarão como pagas e um recibo será enviado por e-mail.`)) return;
-    await handleBatchPay(undefined, promoterUserId);
-  };
+  const proximoAPagar = [...promoters]
+    .filter((p) => p.approvedCents >= minPayoutCents && p.userId !== pagando?.userId)
+    .sort((a, b) => b.approvedCents - a.approvedCents)[0] ?? null;
 
   // Lista pronta pra colar no WhatsApp: nome, chave Pix e valor de cada
   // promotor com comissão aprovada no período — pra quem paga manualmente.
@@ -6059,6 +6064,16 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
       </>)}
 
       {modo === 'promotores' && (<>
+      {pagando && (
+        <PagarPromotor
+          key={pagando.userId}
+          promotor={pagando}
+          proximo={proximoAPagar}
+          onPago={registrarPagamento}
+          onProximo={() => setPagando(proximoAPagar)}
+          onFechar={() => setPagando(null)}
+        />
+      )}
       {/* Fila de pagamento — pagamento é sempre pelo saldo aprovado ACUMULADO
           (todos os períodos) e só é liberado ao atingir o mínimo de minPayoutCents,
           pra acabar com o Pix picado de comissões pequenas. */}
@@ -6080,7 +6095,7 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
             <div className="flex flex-col gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-sm">
                 <strong>{liberados.length}</strong> promotor(es) para pagar agora · total <strong>{formatBRLAdmin(total)}</strong>
-                <span className="block text-xs text-muted-foreground">Faça o Pix para a chave de cada um e depois toque em "Pagar" para registrar e enviar o recibo.</span>
+                <span className="block text-xs text-muted-foreground">Toque em "Pagar" para abrir o QR Code do Pix.</span>
               </p>
               <button type="button" onClick={() => setSoLiberados((v) => !v)}
                 className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-secondary">
@@ -6148,7 +6163,7 @@ function AdminPromotersTab({ modo = 'promotores' }: { modo?: 'promotores' | 'sup
               <div className="flex gap-2 shrink-0">
                 {eligible ? (
                   <button
-                    onClick={() => handlePayPromoter(p.userId, p.fullName, formatBRLAdmin(p.approvedCents))}
+                    onClick={() => setPagando(p)}
                     disabled={isBusy}
                     className="text-xs rounded-lg bg-emerald-500 text-white px-3 py-1.5 hover:bg-emerald-600 disabled:opacity-50 flex items-center gap-1 font-medium"
                   >

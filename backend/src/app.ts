@@ -57,6 +57,7 @@ import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovaca
 import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS, TOKENS_DO_ANUAL, ehPlanoAnual, pagouOAnual, podeVerAnual, type OfertaAnual } from './planoAnual.js';
 import { avisarVisita } from './avisoDeVisita.js';
 import { lerCpu, usoEntre } from './usoDeCpu.js';
+import { comissoesDoPix } from './comissoesDoPix.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -7703,7 +7704,14 @@ export function createApp(options: { db: DbHandle; env: Env }) {
   // o recorte do filtro period/promoterUserId), para realmente zerar a fila.
   app.post('/api/admin/promoter-commissions/batch-pay', requireAuth(env, db), requireAdmin(), async (req, res) => {
     try {
-      const schema = z.object({ period: z.string().regex(/^\d{4}-\d{2}$/).optional(), promoterUserId: z.string().optional() });
+      // valorCents: quanto foi enviado no Pix. Uma comissão que entrou depois de
+      // o valor aparecer na tela fica para o próximo pagamento, em vez de ser
+      // dada como paga sem ter ido no Pix.
+      const schema = z.object({
+        period: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+        promoterUserId: z.string().optional(),
+        valorCents: z.number().int().positive().optional(),
+      }).refine((d) => d.valorCents === undefined || !!d.promoterUserId);
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) { res.status(400).json({ error: 'invalid_input' }); return; }
       const now = nowIso();
@@ -7746,14 +7754,25 @@ export function createApp(options: { db: DbHandle; env: Env }) {
         JOIN users u ON u.id = pc.promoter_user_id
         LEFT JOIN users s ON s.id = pc.subscriber_user_id
         WHERE pc.status = 'approved' AND pc.promoter_user_id IN (${elgPlaceholders})`;
-      const toPay = (await queryAll(db, selectQ, eligibleIds)) as any[];
+      let toPay = (await queryAll(db, selectQ, eligibleIds)) as any[];
+      if (parsed.data.valorCents !== undefined) {
+        const doPix = comissoesDoPix(toPay, parsed.data.valorCents);
+        if (!doPix) {
+          res.status(409).json({ error: 'valor_mudou', message: 'O saldo deste promotor mudou e não bate com o valor do Pix. Atualize a página e confira antes de registrar.' });
+          return;
+        }
+        toPay = doPix;
+      }
 
-      // 4. Marca como pagas.
-      await run(
-        db,
-        `UPDATE promoter_commissions SET status = 'paid', paid_at = ? WHERE status = 'approved' AND promoter_user_id IN (${elgPlaceholders})`,
-        [now, ...eligibleIds]
-      );
+      // 4. Marca como pagas exatamente as comissões lidas acima.
+      for (let i = 0; i < toPay.length; i += 500) {
+        const ids = toPay.slice(i, i + 500).map((r) => String(r.id));
+        await run(
+          db,
+          `UPDATE promoter_commissions SET status = 'paid', paid_at = ? WHERE status = 'approved' AND id IN (${ids.map(() => '?').join(',')})`,
+          [now, ...ids]
+        );
+      }
       await persist();
 
       // 5. Agrupa por promotor e envia um recibo por promotor (pode cobrir vários
