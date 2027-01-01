@@ -55,6 +55,7 @@ import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDo
 import { avisosDosEncontros, lembretesDosPlanos, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS, TOKENS_DO_ANUAL, ehPlanoAnual, pagouOAnual, podeVerAnual, type OfertaAnual } from './planoAnual.js';
+import { avisarVisita } from './avisoDeVisita.js';
 import { localCitaTermo } from './localDoEvento.js';
 import {
   cancelHubSubscription,
@@ -20029,7 +20030,7 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
     }
     const [targetExists, visitor, lastVisit] = await Promise.all([
       queryOne(db, 'SELECT id, notification_visits FROM users WHERE id = ?', [targetUserId]),
-      queryOne(db, 'SELECT id, name, avatar FROM users WHERE id = ? LIMIT 1', [req.auth!.userId]),
+      queryOne(db, 'SELECT id, name, avatar, is_showcase FROM users WHERE id = ? LIMIT 1', [req.auth!.userId]),
       queryOne(
         db,
         'SELECT created_at FROM profile_visits WHERE visitor_user_id = ? AND visited_user_id = ? ORDER BY created_at DESC LIMIT 1',
@@ -20055,21 +20056,24 @@ app.get('/api/feed', requireAuth(env, db), async (req, res) => {
       Number.isFinite(lastVisitAtMs) && Date.now() - lastVisitAtMs < PROFILE_VISIT_NOTIFICATION_COOLDOWN_MS;
 
     if (targetAllowsVisitNotifications && !cooldownActive) {
-      await createNotification(
-        { db, io },
-        {
+      const quem = {
+        userId: targetUserId,
+        actorId: req.auth!.userId,
+        actorName: String((visitor as any)?.name || 'Alguém'),
+        actorAvatar: (visitor as any)?.avatar ? String((visitor as any).avatar) : null,
+      };
+      // Perfil vitrine não entra na conta de pessoas do aviso agrupado.
+      if (Number((visitor as any)?.is_showcase || 0)) {
+        await createNotification({ db, io }, {
           userId: targetUserId,
           type: 'profile.visited',
           title: 'Visitaram seu perfil',
-          description: `${String((visitor as any)?.name || 'Alguém')} visitou seu perfil.`,
-          dataJson: {
-            actorId: req.auth!.userId,
-            actorName: String((visitor as any)?.name || 'Alguém'),
-            actorAvatar: (visitor as any)?.avatar ? String((visitor as any).avatar) : null,
-            visitedAt: createdAt,
-          },
-        }
-      );
+          description: `${quem.actorName} visitou seu perfil.`,
+          dataJson: { actorId: quem.actorId, actorName: quem.actorName, actorAvatar: quem.actorAvatar, visitedAt: createdAt },
+        });
+      } else {
+        await avisarVisita({ db, io }, quem);
+      }
     }
     await persist();
     res.json({ ok: true });

@@ -3,7 +3,8 @@ import { encontrosPendentes, respostasPendentes } from '@/utils/disponibilidade'
 import { abrirJanelaDoDia, casaLiberouAVez } from '@/utils/janelaDoDia';
 import { useAuth } from '@/contexts/AuthContext';
 import { ehPortugal } from '@/components/BandeiraPortugal';
-import { useEffect, useState } from 'react';
+import { primeiroDia } from '@/utils/chegada';
+import { useEffect, useRef, useState } from 'react';
 import { aHora, deHora, fechaHoje, horaEmLisboa, horarioDaCasaEmLisboa, HORARIO_DA_CASA_TEXTO } from '@/utils/horarioDaCasa';
 import { useLocation, useNavigate } from 'react-router-dom';
 import apiClient from '@/utils/apiClient';
@@ -44,6 +45,9 @@ export default function LancamentoDaCasa() {
   const { toast } = useToast();
   const { user } = useAuth();
   const esperandoPrimeirosPassos = usePrimeirosPassosAtivos(user?.id);
+  // Nas primeiras 24 h a janela não abre: o Feed de quem chega já tem o botão "A Casa" (31/12/2026).
+  const acabouDeEntrar = useRef(false);
+  acabouDeEntrar.current = primeiroDia(user);
   const [aberto, setAberto] = useState(false);
   const [reservas, setReservas] = useState(0);
   const [lancamento, setLancamento] = useState(true);
@@ -67,6 +71,7 @@ export default function LancamentoDaCasa() {
     } catch { /* sem storage: mostra */ }
     const t = setTimeout(async () => {
       try {
+        if (acabouDeEntrar.current) return;
         const { data } = await apiClient.get('/casa');
         const naFila = (data?.salas ?? []).some((s: any) => s.posicaoNaFila);
         if (data?.reservado || naFila || data?.aberta) return;

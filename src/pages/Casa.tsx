@@ -442,7 +442,6 @@ export default function Casa() {
     try { localStorage.setItem(CHAVE_DICA_PRIMEIRA, '1'); } catch { /* modo restrito */ }
   };
   const [mostraProximo, setMostraProximo] = useState(false);
-  const [lembrete, setLembrete] = useState(false);
   // Brincadeira que a pessoa dispensou: o cartão do topo some (ela pode votar na mensagem da Lola).
   const [jogosDispensados, setJogosDispensados] = useState<string[]>([]);
   // Card da brincadeira fica recolhido numa linha (abre ao tocar); quem é parte da vez já vê aberto.
@@ -604,7 +603,7 @@ export default function Casa() {
       setInfo((i) => i?.proximoEncontro ? { ...i, proximoEncontro: { ...i.proximoEncontro, reservado: !!data.reservado, reservas: Number(data.reservas || 0), lembrete: avisar } } : i);
       if (reservarLugar) {
         await pedindo;
-        toast({ title: 'Presença confirmada', description: avisar ? 'Você escolheu receber o lembrete pelos canais habilitados na sua conta.' : undefined });
+        toast({ title: avisar ? 'Combinado, a gente te avisa' : 'Presença confirmada', description: avisar ? "Pouco antes d'A Casa abrir." : undefined });
       }
     } catch { toast({ title: 'Não foi possível reservar agora.', variant: 'destructive' }); }
   }, [toast]);
@@ -2632,18 +2631,15 @@ export default function Casa() {
 
         {info?.proximoEncontro && (!info.aberta || mostraProximo) && (
           <div className="space-y-3 rounded-2xl border border-fuchsia-400/30 p-4 text-center">
-            <h2 className="font-bold">Próximo encontro</h2>
-            <p>{new Date(info.proximoEncontro.inicio).toLocaleString('pt-BR', { timeZone: user?.dePortugal ? 'Europe/Lisbon' : 'America/Sao_Paulo', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} · {user?.dePortugal ? 'hora de Lisboa' : 'horário de Brasília'}</p>
+            <p className="font-semibold">🎥 A transmissão ao vivo acontece aqui dentro, com A Casa aberta.</p>
+            {info.proximoEncontro.reservado && info.proximoEncontro.lembrete ? <div>
+              <p className="font-semibold text-emerald-300">Combinado, a gente te avisa ✓</p>
+              <button type="button" className="min-h-[44px] px-3 text-sm underline" onClick={() => void reservar(false)}>Não quero mais o aviso</button>
+            </div> : (
+              <Button className="h-12 w-full bg-gradient-to-r from-rose-600 to-fuchsia-600 text-base font-bold" onClick={() => void reservar(true, true)}>Me avise quando abrir</Button>
+            )}
+            {info.proximoEncontro.reservas > 0 && <p className="text-sm text-white/70">{info.proximoEncontro.reservas} {info.proximoEncontro.reservas === 1 ? 'pessoa já confirmou' : 'pessoas já confirmaram'}</p>}
             <TemaDaProxima tema={info.proximoEncontro.tema} />
-            <p className="text-sm">{info.proximoEncontro.reservas} confirmações</p>
-            {info.proximoEncontro.reservado ? <div className="space-y-2">
-              <p className="font-semibold text-emerald-300">Presença confirmada</p>
-              <button type="button" className="underline text-sm" onClick={() => void reservar(true, !info.proximoEncontro?.lembrete)}>{info.proximoEncontro.lembrete ? 'Desativar lembrete' : 'Ativar lembrete'}</button>
-              <button type="button" className="ml-3 underline text-sm" onClick={() => void reservar(false)}>Cancelar confirmação</button>
-            </div> : <>
-              <label className="flex justify-center items-center gap-2 text-sm"><input type="checkbox" checked={lembrete} onChange={(e) => setLembrete(e.target.checked)} /> Quero receber um lembrete</label>
-              <Button className="w-full" onClick={() => void reservar(true, lembrete)}>Quero participar</Button>
-            </>}
             {mostraProximo && <Button variant="outline" onClick={() => setFeedbackAberto(true)}>O que faltou para sua noite ser melhor?</Button>}
           </div>
         )}

@@ -55,6 +55,8 @@ export function getNotificationHref(notification: any): string | null {
   // Sem actorId é o não-assinante, para quem o backend esconde quem curtiu:
   // leva aos planos, que é o que revela o nome.
   if (type === 'profile.liked') return actorId ? perfil(actorId) : '/subscriptions';
+  // Várias visitas num aviso só: a lista de quem passou abre na própria tela de notificações.
+  if (type === 'profile.visited' && Array.isArray(data?.pessoas) && data.pessoas.length > 1) return '/notifications';
   if (type === 'profile.favorited' || type === 'profile.visited') return actorId ? perfil(actorId) : '/subscriptions';
   if (type === 'match.mutual') {
     if (conversationId) return `/chat?conversationId=${encodeURIComponent(conversationId)}`;

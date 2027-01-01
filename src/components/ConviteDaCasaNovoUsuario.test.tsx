@@ -8,7 +8,8 @@ import { concluirPrimeirosPassos, marcarNovoCadastro } from '@/utils/primeiroAce
 import { esquecerCasaPublico } from '@/utils/casaPublico';
 import { abrirJanelaDoDia, esquecerJanelas } from '@/utils/janelaDoDia';
 
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'novo' } }) }));
+const sessao = vi.hoisted(() => ({ user: { id: 'novo' } as { id: string; createdAt?: string } }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => sessao }));
 vi.mock('@/utils/apiClient', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/utils/pushNotifications', () => ({ enablePushNotifications: vi.fn() }));
@@ -24,6 +25,7 @@ describe('convite da Casa para quem acabou de se cadastrar', () => {
     esquecerCasaPublico(); // cada teste consulta a situação da Casa do zero
     localStorage.clear(); esquecerJanelas();
     marcarNovoCadastro('novo');
+    sessao.user = { id: 'novo' };
     window.history.replaceState({}, '', '/feed');
   });
   afterEach(() => vi.useRealTimers());
@@ -38,6 +40,21 @@ describe('convite da Casa para quem acabou de se cadastrar', () => {
     act(() => concluirPrimeirosPassos('novo'));
     await passar(9_000); // espera os Encontros, que têm a vez no fim de semana
     expect(apiClient.get).toHaveBeenCalledWith('/casa');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('a janela de reserva não abre nas primeiras 24 h e volta no 2º dia', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { salas: [], reservado: false, aberta: false, proximaAbertura: null, reservas: 0 } });
+    concluirPrimeirosPassos('novo');
+    sessao.user = { id: 'novo', createdAt: '2026-11-07T10:00:00Z' };
+    const primeiro = abrir(<LancamentoDaCasa />);
+    await passar(9_000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    primeiro.unmount();
+
+    sessao.user = { id: 'novo', createdAt: '2026-11-06T10:00:00Z' };
+    abrir(<LancamentoDaCasa />);
+    await passar(9_000);
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 

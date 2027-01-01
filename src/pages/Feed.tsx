@@ -44,6 +44,8 @@ import FiltrosContos, { type CategoriaContagem, type LeituraContos, type OrdemCo
 import ReferralPaywallModal from '@/components/ReferralPaywallModal';
 import EventPromoCard from '@/components/EventPromoCard';
 import ConvitePlanos from '@/components/ConvitePlanos';
+import AtalhosDeChegada from '@/components/AtalhosDeChegada';
+import { feedLimpoPara, primeiroDia } from '@/utils/chegada';
 import { getPushActivationState, enablePushNotifications } from '@/utils/pushNotifications';
 import { getUserProfileHref } from '@/utils/userProfileNavigation';
 import { formatProfileIdentityLine } from '@/utils/profileIdentity';
@@ -1998,6 +2000,8 @@ export default function Feed() {
     }
   };
 
+  const feedLimpo = feedLimpoPara(user, feedFilter, nearbyRadius);
+
   return (
     <div className="-mx-3 min-w-0 overflow-x-hidden bg-background px-3 pb-24 sm:mx-0 sm:px-0 md:pb-0">
       {puxar.distancia > 0 || puxar.atualizando ? (
@@ -2052,7 +2056,8 @@ export default function Feed() {
           </Card>
         </div>
       ) : null}
-      {user && !firstAccessPostMode && (
+      {feedLimpo && !firstAccessPostMode && <AtalhosDeChegada />}
+      {user && !firstAccessPostMode && !feedLimpo && (
         <>
           <ConvitePlanos userId={user.id} />
           <EventPromoCard userId={user.id} />
@@ -2066,7 +2071,7 @@ export default function Feed() {
       <BannerSlot
         id="notif-banner"
         priority={20}
-        eligible={Boolean(user) && !firstAccessPostMode && !notifBannerDismissed && !pushEnabled && pushSupported}
+        eligible={Boolean(user) && !firstAccessPostMode && !primeiroDia(user) && !notifBannerDismissed && !pushEnabled && pushSupported}
       >
         <Card className="relative mb-3 flex items-center gap-2.5 overflow-hidden border-primary/20 bg-card px-3 py-2.5 sm:mb-4">
           <Bell className="h-4 w-4 shrink-0 text-primary" />
@@ -2108,12 +2113,12 @@ export default function Feed() {
       {/* Prioridade mais baixa da fila: só aparece quando nenhum aviso mais
           urgente (assinatura, notificações, instalar app) está ocupando o
           slot — é decorativo, não bloqueia nada se ficar de fora hoje. */}
-      <BannerSlot id="feed-greeting" priority={40} eligible={feedFilter !== 'experiences'}>
+      <BannerSlot id="feed-greeting" priority={40} eligible={feedFilter !== 'experiences' && !feedLimpo}>
         <FeedGreeting userName={user?.name} summary={feedInsightsSummary} />
       </BannerSlot>
 
       {/* Top do Dia — posts mais curtidos das últimas 24h */}
-      {feedFilter !== 'experiences' ? <TopDayBar /> : null}
+      {feedFilter !== 'experiences' && !feedLimpo ? <TopDayBar /> : null}
 
       {/* Stories bar — porta de entrada para os Stories de 24h */}
       {feedFilter !== 'experiences' ? <StoriesBar /> : null}
@@ -2585,7 +2590,7 @@ export default function Feed() {
       <div className="grid min-w-0 gap-4 md:grid-cols-3 md:gap-6">
         {/* Posts Feed */}
         <div className="min-w-0 space-y-2 sm:space-y-4 md:col-span-2 md:space-y-6">
-          <Card className="overflow-hidden border-0 bg-transparent py-1 shadow-none">
+          {!feedLimpo && <Card className="overflow-hidden border-0 bg-transparent py-1 shadow-none">
             {/* Tab bar container */}
             <div className="flex min-w-0 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {/* Seletor de aba: só a ativa fica preenchida; as outras têm cara de
@@ -2751,7 +2756,7 @@ export default function Feed() {
               </div>
             ) : null}
             {/* Missões do dia saíram do feed (17/10/2026): poluíam o topo no celular. */}
-          </Card>
+          </Card>}
           {/* Pulso da rede e "Mais chance de encontrar algo agora" (só celular)
               entram depois do 2º post (item 'pulso' em feedItensComSugestoes):
               no topo empurravam o primeiro post para fora da tela. */}

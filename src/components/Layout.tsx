@@ -8,6 +8,7 @@ import AvisoDeAoVivo from '@/components/AvisoDeAoVivo';
 import { useAuth } from '@/contexts/AuthContext';
 import { ehAppInstalado, jaEngajou, registrarVisitaDoDia } from '@/utils/modoDeUso';
 import { appService } from '@/services/api';
+import { primeiroDia } from '@/utils/chegada';
 import { BannerSlot, FeedBannerQueueProvider } from '@/contexts/FeedBannerQueueContext';
 import { Home, Heart, MessageCircle, User, Bell, Search, Clapperboard, LogOut, Settings, Calendar, CalendarHeart, Shield, Star, Crown, Radio, Sparkles, UserPlus, Users, CheckCircle2, Circle, Camera, Send, PartyPopper, X, Gift, Moon, Sun, BadgeDollarSign, Coins, Plus, LifeBuoy, UsersRound, Smartphone, ChevronRight, Martini } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -1249,7 +1250,7 @@ export default function Layout() {
               </div>
             )}
             {/* Uma linha só, e só no Feed: em toda tela ele empurrava o conteúdo para baixo (25/12/2026). */}
-            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={location.pathname === '/feed' && showPwaInstallPrompt}>
+            <BannerSlot id="pwa-install" priority={ehIos ? 20 : 30} eligible={location.pathname === '/feed' && showPwaInstallPrompt && !primeiroDia(user)}>
               <div className="mb-3 flex items-center gap-1 rounded-xl border border-primary/25 bg-primary/10 py-0.5 pl-3">
                 <button type="button" onClick={() => setShowPwaInstallTutorial(true)} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 text-left text-sm font-semibold">
                   <span className="min-w-0 truncate">Instale o app: +20 tokens</span>
@@ -1265,7 +1266,7 @@ export default function Layout() {
             <BannerSlot
               id="verificacao-mulher"
               priority={5}
-              eligible={!isMobileChatRoute && !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/reels') && avisoVerificacaoVisivel}
+              eligible={!isMobileChatRoute && !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/reels') && avisoVerificacaoVisivel && !(location.pathname === '/feed' && primeiroDia(user))}
             >
               <div className="mb-4">
                 {/* Tela baixa (iPhone SE, 667px): versão compacta, sem o texto do meio. Antes

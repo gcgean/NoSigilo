@@ -52,6 +52,7 @@ export interface User {
   contactProfileTypes?: string[];
   /** Tipos de perfil que não encontram o meu (só vem no próprio usuário). */
   ocultoPara?: string[];
+  createdAt?: string | null;
   lastSeenAt?: string | null;
   isOnline?: boolean;
   invitationStatus?: string | null;

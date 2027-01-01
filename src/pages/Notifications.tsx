@@ -10,6 +10,7 @@ import { invitesService, notificationsService, privatePhotosService } from '@/se
 import { useToast } from '@/hooks/use-toast';
 import { getNotificationHref, notificationUnavailableReason } from '@/utils/notificationNavigation';
 import { resolveServerUrl } from '@/utils/serverUrl';
+import { getUserProfileHref } from '@/utils/userProfileNavigation';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 type NotificationItem = {
@@ -56,6 +57,11 @@ function grupoDe(iso: string): 'Hoje' | 'Ontem' | 'Últimos 7 dias' | 'Anteriore
   return 'Anteriores';
 }
 
+/** Quem visitou, quando o aviso junta várias visitas. */
+function visitasDoAviso(n: NotificationItem): Array<{ id: string; name: string }> {
+  return n.type === 'profile.visited' && Array.isArray(n.data?.pessoas) ? n.data.pessoas : [];
+}
+
 function iconeDo(type: string) {
   if (type === 'referral.reward') return Gift;
   if (type.startsWith('casa.')) return Flame;
@@ -84,6 +90,8 @@ export default function Notifications() {
   const [isLoading, setIsLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  // Aviso de visitas agrupado: tocar abre a lista de quem passou, ali mesmo.
+  const [visitasAbertas, setVisitasAbertas] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<'todas' | 'nao_lidas'>('todas');
 
   const unreadCount = useMemo(() => items.filter((n) => !n.isRead).length, [items]);
@@ -157,6 +165,11 @@ export default function Notifications() {
     // Story vencido ou post apagado: avisa em vez de abrir uma tela vazia —
     // era isso que fazia o toque "não funcionar" nesses casos.
     const indisponivel = notificationUnavailableReason(notification);
+    if (visitasDoAviso(notification).length > 1) {
+      setVisitasAbertas((id) => (id === notification.id ? null : notification.id));
+      void markAsRead(notification.id);
+      return;
+    }
     await markAsRead(notification.id);
     if (indisponivel) {
       toast({ title: indisponivel });
@@ -272,7 +285,7 @@ export default function Notifications() {
                     tabIndex={hasInlineActions ? undefined : 0}
                   >
                     {/* Avatar de quem agiu, com o ícone do tipo no canto */}
-                    <div className="relative shrink-0">
+                    <div className={cn('relative shrink-0', visitasAbertas === notification.id && 'self-start')}>
                       {notification.actorAvatar ? (
                         <img
                           src={resolveServerUrl(notification.actorAvatar)}
@@ -315,6 +328,19 @@ export default function Notifications() {
                         {timeAgo(notification.createdAt)}
                         {indisponivel && <span>· {preview?.expired ? 'story expirado' : 'removido'}</span>}
                       </p>
+
+                      {visitasAbertas === notification.id && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {visitasDoAviso(notification).map((p) => (
+                            <button key={p.id} type="button"
+                              className="min-h-[40px] max-w-full truncate rounded-full border border-primary/30 bg-primary/10 px-3.5 text-sm font-medium"
+                              onClick={(e) => { e.stopPropagation(); navigate(getUserProfileHref(p.id, undefined, '/notifications')); }}
+                              onKeyDown={(e) => e.stopPropagation()}>
+                              {p.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       {isPrivateRequest && (
                         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -385,7 +411,7 @@ export default function Notifications() {
                     )}
 
                     {navegavel && !(preview && (preview.imageUrl || preview.isVideo)) && (
-                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <ChevronRight className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', visitasDoAviso(notification).length > 1 && (visitasAbertas === notification.id ? '-rotate-90' : 'rotate-90'))} />
                     )}
                   </div>
                 );
