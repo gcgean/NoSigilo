@@ -25,13 +25,32 @@ export function menuForaDoLugar(m: MedidasDoMenu) {
   return m.alturaDaPagina > m.larguraDaPagina && m.alturaDaPagina < m.alturaDoAparelho * 0.7;
 }
 
+/**
+ * Quanto a tela ficou deslocada para cima em relação à página (print de 02/01/2027,
+ * num perfil: cabeçalho fora da tela e menu no meio). Ao fechar o teclado, o iOS 26
+ * pode guardar o deslocamento dele, e tudo que é fixo sobe junto. Medido dentro da
+ * página o menu parece certo, por isso a conta é com a área visível. Com o teclado
+ * ainda descontado da altura a soma dá zero: aí o menu está mesmo no fim.
+ */
+export function telaDeslocada(vv: { offsetTop: number; height: number; scale: number }, alturaDaPagina: number) {
+  if (vv.scale > 1.01 || vv.offsetTop < 12) return 0; // zoom de pinça ou tudo certo
+  const sobra = Math.round(vv.offsetTop + vv.height - alturaDaPagina);
+  return sobra < 12 ? 0 : Math.min(sobra, Math.round(vv.offsetTop));
+}
+
 export function manterMenuNoLugar(pegarMenu: () => HTMLElement | null) {
   const vv = window.visualViewport;
   if (!vv) return () => {};
-  let timer = 0, tentativas = 0, dedoNaTela = false, ajuste = 0;
+  let timer = 0, tentativas = 0, dedoNaTela = false, ajuste = 0, descida = 0;
 
   const podeMexer = (el: HTMLElement | null): el is HTMLElement =>
     !!el && !dedoNaTela && vv.scale <= 1.05 && !digitando() && !document.fullscreenElement && el.getClientRects().length > 0;
+
+  const descer = (el: HTMLElement, quanto: number) => {
+    if (quanto === descida) return;
+    descida = quanto;
+    el.style.transform = quanto ? `translate3d(0, ${quanto}px, 0)` : '';
+  };
 
   const reposicionar = (el: HTMLElement) => {
     el.style.display = 'none';
@@ -39,18 +58,22 @@ export function manterMenuNoLugar(pegarMenu: () => HTMLElement | null) {
     el.style.display = '';
     // Um ponto de rolagem, ida e volta, faz o Safari medir a tela de novo.
     if (document.body.style.overflow === 'hidden' || document.documentElement.style.overflow === 'hidden') return;
-    const y = window.scrollY;
-    window.scrollTo(0, y > 0 ? y - 1 : 1);
-    window.scrollTo(0, y);
+    // Em dois tempos: no mesmo instante o Safari junta os dois e não faz nada.
+    const y = window.scrollY, alvo = y > 0 ? y - 1 : 1;
+    window.scrollTo(0, alvo);
+    window.setTimeout(() => { if (!dedoNaTela && Math.abs(window.scrollY - alvo) < 2) window.scrollTo(0, y); }, 32);
   };
 
   const conferir = (forcar: boolean) => {
     const el = pegarMenu();
-    if (!podeMexer(el)) return;
-    const fora = menuForaDoLugar({
-      fimDoMenu: el.getBoundingClientRect().bottom, fimVisivel: vv.offsetTop + vv.height,
+    if (!podeMexer(el)) { if (el && digitando()) descer(el, 0); return; }
+    const deslocada = telaDeslocada(vv, window.innerHeight);
+    const fora = deslocada > 0 || menuForaDoLugar({
+      fimDoMenu: el.getBoundingClientRect().bottom - descida, fimVisivel: vv.offsetTop + vv.height,
       alturaDaPagina: window.innerHeight, larguraDaPagina: window.innerWidth, alturaDoAparelho: window.screen.height,
     });
+    // Enquanto o Safari não desfaz o deslocamento, o menu desce o tanto que subiu.
+    descer(el, deslocada);
     if (!fora) tentativas = 0;
     if (forcar || (fora && tentativas++ < MAX_TENTATIVAS)) return reposicionar(el);
     // A medida pode dizer que está certo com o desenho fora do lugar. Mudar a
@@ -76,6 +99,7 @@ export function manterMenuNoLugar(pegarMenu: () => HTMLElement | null) {
   window.addEventListener('touchend', aoSoltar, passivo);
   window.addEventListener('touchcancel', aoSoltar, passivo);
   vv.addEventListener('resize', aoParar);
+  vv.addEventListener('scroll', aoParar);
   // Saiu do vídeo em tela cheia (o evento do iPhone não sobe, por isso a captura),
   // fechou o teclado, girou o aparelho ou voltou de outro app.
   document.addEventListener('webkitendfullscreen', aoVoltar, true);
@@ -93,6 +117,7 @@ export function manterMenuNoLugar(pegarMenu: () => HTMLElement | null) {
     window.removeEventListener('touchend', aoSoltar);
     window.removeEventListener('touchcancel', aoSoltar);
     vv.removeEventListener('resize', aoParar);
+    vv.removeEventListener('scroll', aoParar);
     document.removeEventListener('webkitendfullscreen', aoVoltar, true);
     document.removeEventListener('fullscreenchange', aoVoltar);
     document.removeEventListener('focusout', aoVoltar);

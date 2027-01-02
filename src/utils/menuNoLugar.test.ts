@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { manterMenuNoLugar, menuForaDoLugar } from './menuNoLugar';
+import { manterMenuNoLugar, menuForaDoLugar, telaDeslocada } from './menuNoLugar';
 
 const base = { fimDoMenu: 810, fimVisivel: 852, alturaDaPagina: 852, larguraDaPagina: 393, alturaDoAparelho: 852 };
 
@@ -51,5 +51,24 @@ describe('menu de baixo no meio da tela (iPhone)', () => {
     video.dispatchEvent(new Event('webkitendfullscreen'));
     vi.advanceTimersByTime(400);
     expect(rolar).toHaveBeenCalledTimes(2);
+  });
+
+  it('tela deslocada pelo teclado que já fechou: o menu desce até o fim e volta ao normal', () => {
+    const tela = window.visualViewport as unknown as { offsetTop: number; height: number };
+    tela.offsetTop = 336; rolou();
+    expect(menu.style.transform).toBe('translate3d(0, 336px, 0)');
+    expect(rolar).toHaveBeenCalled(); // e pede ao Safari para medir de novo
+    fim = 810 + 336; for (let i = 0; i < 6; i++) rolou();
+    expect(menu.style.transform).toBe('translate3d(0, 336px, 0)'); // não acumula
+    expect(rolar.mock.calls.length).toBeLessThanOrEqual(6);
+    tela.offsetTop = 0; rolou();
+    expect(menu.style.transform).toBe('');
+  });
+
+  it('teclado aberto e zoom de pinça não contam como tela deslocada', () => {
+    expect(telaDeslocada({ offsetTop: 336, height: 516, scale: 1 }, 852)).toBe(0);
+    expect(telaDeslocada({ offsetTop: 200, height: 700, scale: 1.2 }, 852)).toBe(0);
+    expect(telaDeslocada({ offsetTop: 0, height: 852, scale: 1 }, 700)).toBe(0);
+    expect(telaDeslocada({ offsetTop: 24, height: 852, scale: 1 }, 852)).toBe(24);
   });
 });
