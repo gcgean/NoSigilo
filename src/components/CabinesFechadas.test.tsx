@@ -33,4 +33,14 @@ describe('cabines fechadas na entrada da Casa', () => {
     expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual(['Bia', 'Ana']);
     expect(screen.getByText('+2')).toBeTruthy();
   });
+
+  it('mostra quantas mensagens já trocaram, nas abertas e nas fechadas', () => {
+    const agora = new Date().toISOString();
+    const aberta = (id: string, msgs?: number) => ({ id, aberta: true, pessoas: 2, espiando: 0, tipos: ['homem'], nivel: 0, ultimaFala: agora, msgs });
+    const { rerender } = render(<CabinesAbertas onEspiar={() => {}} salas={[{ id: 'salao', nome: 'Salão', emoji: '🍸', cabines: [aberta('a', 34), aberta('b', 1), aberta('c', 0), aberta('d')] }]} />);
+    for (const t of ['34 msgs', '1 msg', 'sem msgs ainda']) expect(screen.getByText(t)).toBeTruthy();
+    expect(screen.getAllByText(/msg/)).toHaveLength(3); // servidor antigo não manda o número: não inventa zero
+    rerender(<CabinesFechadas pedindo={null} onPedir={() => {}} cabines={[{ id: 'f', sala: 'salao', salaNome: 'Salão', salaEmoji: '🍸', tipos: ['casal'], desde: agora, pedi: false, ultimaFala: agora, msgs: 1250 }]} />);
+    expect(screen.getByText('1.250 msgs')).toBeTruthy();
+  });
 });

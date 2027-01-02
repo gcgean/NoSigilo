@@ -147,3 +147,20 @@ describe('teclado do iPhone na cabine (01/01/2027)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 });
+
+describe('nomes das ações da transa (02/01/2027)', () => {
+  const botoes = async (minha: string, dela: string) => {
+    await abrir(cabine({ quente: true, calor: 100, nivel: 2, nivelLiberado: 2, membros: [{ ...eu, cat: minha }, { ...ela, cat: dela }], mensagens: [lola('m1', 'Oi')] }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir as ações na cabine' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Transa/ }));
+    return screen.getAllByRole('button').map((b) => b.textContent?.trim());
+  };
+  it('casal com casal: cavalgar na pica e dar o cuzinho', async () => {
+    const b = await botoes('casal', 'casal');
+    expect(b).toContain('🔥 Cavalgar na pica'); expect(b).toContain('🍑 Dar o cuzinho'); expect(b).not.toContain('🍑 Anal');
+  });
+  it('homem com mulher: o botão muda de lado', async () => {
+    const b = await botoes('homem', 'mulher');
+    expect(b).toContain('🔥 Cavalgar'); expect(b).toContain('🍑 Comer o cuzinho');
+  });
+});

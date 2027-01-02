@@ -4826,7 +4826,7 @@ describe('nosigilo backend', () => {
       // Quem está fora (ainda na entrada) vê a cabine só com os tipos de perfil.
       const lista = (await request(ctx.app).get('/api/casa').set(auth(fora.token)).expect(200)).body.cabinesFechadas;
       expect(lista).toHaveLength(1);
-      expect(lista[0]).toMatchObject({ id: cabineId, sala: 'salao', pedi: false });
+      expect(lista[0]).toMatchObject({ id: cabineId, sala: 'salao', pedi: false, msgs: 1 });
       expect([...lista[0].tipos].sort()).toEqual(['casal', 'mulher']);
       expect(JSON.stringify(lista)).not.toMatch(/Casal Cabine Fechada|Mulher Cabine Fechada/);
       // Bloqueio e quem está dentro: não aparece.
@@ -4847,6 +4847,17 @@ describe('nosigilo backend', () => {
       expect((await request(ctx.app).get('/api/casa').set(auth(outra.token)).expect(200)).body.cabinesFechadas).toHaveLength(0);
       await request(ctx.app).post('/api/casa/salao/entrar').set(auth(outra.token)).expect(200);
       expect((await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedir`).set(auth(outra.token)).expect(409)).body.error).toBe('sem_pedidos');
+      // Quantas mensagens já trocaram: a Lola não conta e a apagada sai da conta.
+      const msgsDaAberta = async () => (await request(ctx.app).get('/api/casa').set(auth(fora.token)).expect(200)).body.salas
+        .find((s: any) => s.id === 'salao').cabines.find((c: any) => c.id === cabineId).msgs;
+      expect(await msgsDaAberta()).toBe(0);
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(casal.token)).send({ texto: 'oi, tudo bem?' }).expect(200);
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(mulher.token)).send({ texto: 'tudo e vocês?' }).expect(200);
+      expect(await msgsDaAberta()).toBe(2);
+      const conversa = (await request(ctx.app).post(`/api/casa/cabine/${cabineId}/estado`).set(auth(casal.token)).expect(200)).body.cabine.mensagens;
+      const minha = conversa.find((m: any) => m.texto === 'oi, tudo bem?');
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem/${minha.id}/apagar`).set(auth(casal.token)).expect(200);
+      expect(await msgsDaAberta()).toBe(1);
       await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedidos`).set(auth(outra.token)).send({ aceitar: true }).expect(403);
       await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedidos`).set(auth(casal.token)).send({ aceitar: true }).expect(200);
       // Quem já pediu só pede de novo depois de 10 minutos.

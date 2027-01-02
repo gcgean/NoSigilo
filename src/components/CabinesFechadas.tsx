@@ -5,7 +5,7 @@ import { resolveServerUrl } from '@/utils/serverUrl';
  * perfil aparecem (nada de nome nem foto de quem está dentro): dá para saber que
  * tem gente conversando e pedir para entrar, sem expor ninguém.
  */
-export type CabineFechada = { id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean; nivel?: number; ultimaFala?: string };
+export type CabineFechada = { id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean; nivel?: number; ultimaFala?: string; msgs?: number };
 
 /** Clima da cabine (0 conversando, 1 esquentando, 2 pegando fogo), igual ao do salão. */
 const CLIMA = ['💬 conversando', '🔥 esquentando', '🔥🔥 pegando fogo'];
@@ -23,6 +23,8 @@ const ultimaMsg = (iso?: string) => {
   if (!Number.isFinite(min)) return '';
   return min < 1 ? 'última msg agora' : `última msg há ${haQuanto(iso)}`;
 };
+/** "34 msgs": o quanto já conversaram ali dentro (a Lola não conta). */
+const quantasMsgs = (n: number) => (n === 0 ? 'sem msgs ainda' : `${n.toLocaleString('pt-BR')} ${n === 1 ? 'msg' : 'msgs'}`);
 /** Sempre no topo a cabine onde alguém falou por último. */
 const quemFalouPorUltimo = (a: { ultimaFala?: string }, b: { ultimaFala?: string }) => (b.ultimaFala ?? '').localeCompare(a.ultimaFala ?? '');
 
@@ -44,7 +46,7 @@ function haQuanto(iso: string) {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 }
 
-type SalaComCabines = { id: string; nome: string; emoji: string; trancada?: boolean; bloqueadaParaMim?: boolean; cabines?: { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: string[]; nivel?: number; ultimaFala?: string; membros?: { nome: string; avatar: string | null }[] }[] };
+type SalaComCabines = { id: string; nome: string; emoji: string; trancada?: boolean; bloqueadaParaMim?: boolean; cabines?: { id: string; aberta: boolean; pessoas: number; espiando: number; tipos: string[]; nivel?: number; ultimaFala?: string; msgs?: number; membros?: { nome: string; avatar: string | null }[] }[] };
 
 /** As carinhas de quem está na cabine, uma por cima da outra. */
 function Carinhas({ membros }: { membros: { nome: string; avatar: string | null }[] }) {
@@ -69,19 +71,24 @@ export function CabinesAbertas({ salas, onEspiar }: { salas: SalaComCabines[]; o
       <p className="text-sm font-bold">👀 Cabines de porta aberta</p>
       <p className="-mt-1 text-xs text-white/55">Dá para espiar. Entrar e interagir só se quem está dentro deixar.</p>
       {abertas.map(({ s, c }) => (
-        <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-amber-500/10 p-3 ring-1 ring-amber-400/30">
-          {!!c.membros?.length && <Carinhas membros={c.membros} />}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">
-              {c.membros?.length ? c.membros.map((m) => m.nome).join(' & ') : c.tipos.length ? quemEstaDentro(c.tipos) : `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}`}
-            </p>
-            <p className="truncate text-xs text-white/55">{s.emoji} {s.nome}{c.espiando > 0 ? ` · ${c.espiando} espiando` : ''}</p>
-            <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              <SeloClima nivel={c.nivel} />
-              {c.ultimaFala && <p className="truncate text-[11px] text-white/45">{ultimaMsg(c.ultimaFala).replace(/última msg (há )?/, '')}</p>}
+        <div key={c.id} className="rounded-2xl bg-amber-500/10 p-3 ring-1 ring-amber-400/30">
+          <div className="flex items-center gap-3">
+            {!!c.membros?.length && <Carinhas membros={c.membros} />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">
+                {c.membros?.length ? c.membros.map((m) => m.nome).join(' & ') : c.tipos.length ? quemEstaDentro(c.tipos) : `${c.pessoas} pessoa${c.pessoas === 1 ? '' : 's'}`}
+              </p>
+              <p className="truncate text-xs text-white/55">{s.emoji} {s.nome}</p>
             </div>
+            <button type="button" onClick={() => onEspiar(s.id, c.id)} className="min-h-11 shrink-0 rounded-full bg-amber-500 px-3 text-xs font-bold text-black">👀 Espiar</button>
           </div>
-          <button type="button" onClick={() => onEspiar(s.id, c.id)} className="shrink-0 rounded-full bg-amber-500 px-3 py-2 text-xs font-bold text-black">👀 Espiar</button>
+          {/* Linha própria, na largura toda: ao lado do botão os números saíam cortados no celular. */}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/60">
+            <SeloClima nivel={c.nivel} />
+            {c.msgs !== undefined && <span className="whitespace-nowrap font-semibold text-white/85">{quantasMsgs(c.msgs)}</span>}
+            {c.ultimaFala && <span className="whitespace-nowrap">{ultimaMsg(c.ultimaFala).replace(/última msg /, '')}</span>}
+            {c.espiando > 0 && <span className="whitespace-nowrap">{c.espiando} espiando</span>}
+          </div>
         </div>
       ))}
     </div>
@@ -99,19 +106,23 @@ export default function CabinesFechadas({ cabines, pedindo, onPedir }: {
       <p className="text-sm font-bold">🚪 Cabines fechadas rolando agora</p>
       <p className="-mt-1 text-xs text-white/55">Ninguém vê quem pediu além de quem está dentro. Se toparem, você entra na hora.</p>
       {[...cabines].sort(quemFalouPorUltimo).map((c) => (
-        <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
+        <div key={c.id} className="rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{quemEstaDentro(c.tipos)}</p>
-              {c.nivel !== undefined && <SeloClima nivel={c.nivel} />}
+              <p className="truncate text-xs text-white/55">{c.salaEmoji} {c.salaNome}</p>
             </div>
-            <p className="truncate text-xs text-white/55">{c.salaEmoji} {c.salaNome} · aberta há {haQuanto(c.desde)}</p>
-            {c.ultimaFala && <p className="truncate text-[11px] text-white/45">{ultimaMsg(c.ultimaFala)}</p>}
+            <button type="button" disabled={c.pedi || pedindo === c.id} onClick={() => onPedir(c)}
+              className="min-h-11 shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 text-xs font-bold disabled:from-white/10 disabled:to-white/10 disabled:text-white/60">
+              {c.pedi ? 'Pedido enviado' : pedindo === c.id ? 'Pedindo…' : '🙋 Pedir para entrar'}
+            </button>
           </div>
-          <button type="button" disabled={c.pedi || pedindo === c.id} onClick={() => onPedir(c)}
-            className="shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 py-2 text-xs font-bold disabled:from-white/10 disabled:to-white/10 disabled:text-white/60">
-            {c.pedi ? 'Pedido enviado' : pedindo === c.id ? 'Pedindo…' : '🙋 Pedir para entrar'}
-          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/60">
+            {c.nivel !== undefined && <SeloClima nivel={c.nivel} />}
+            {c.msgs !== undefined && <span className="whitespace-nowrap font-semibold text-white/85">{quantasMsgs(c.msgs)}</span>}
+            {c.ultimaFala && <span className="whitespace-nowrap">{ultimaMsg(c.ultimaFala)}</span>}
+            <span className="whitespace-nowrap">aberta há {haQuanto(c.desde)}</span>
+          </div>
         </div>
       ))}
     </div>

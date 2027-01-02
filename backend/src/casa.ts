@@ -689,6 +689,14 @@ export const temaDaProximaNoite: { ler: () => Promise<{ nome: string; descricao:
   ler: async () => null,
 };
 
+/**
+ * "Na pica" e "dar" só valem se quem recebe tem com o quê: com uma mulher, ou de homem para
+ * casal (a esposa), a frase muda de lado, igual ao botão em CabineDaCasa.tsx (02/01/2027).
+ */
+export function fraseDaAcao(acao: { texto: string; textoTrocado?: string }, eu: string, alvo: string) {
+  return ((alvo === 'mulher' || (eu === 'homem' && alvo === 'casal')) && acao.textoTrocado) || acao.texto;
+}
+
 export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const { db } = deps;
 
@@ -726,6 +734,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     lembretesFrios: number;
     /** Tesão da cabine (0–100): sobe com as ações e libera a transa a partir de 40. */
     calor: number; liberouTransa: boolean; ultimaAcao: Map<string, number>;
+    /** Mensagens, fotos e ações de gente desde que abriu (a Lola não conta). `mensagens` guarda só as últimas. */
+    totalMsgs: number;
     /** Última mensagem quente de alguém de dentro (a Lola não interrompe cena rolando). */
     ultimaFalaQuente?: number;
     /** Última vez que alguém de dentro digitou ou estava mandando foto/vídeo. */
@@ -1096,7 +1106,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const msgCabine = (c: Cabine, msg: Omit<Msg, 'id' | 'criadoEm'>, mediaId: string | null = null) => {
     const completa: Msg = { ...msg, id: randomUUID(), criadoEm: new Date().toISOString() };
     c.mensagens.push(completa);
-    if (msg.tipo === 'pessoa' || msg.tipo === 'midia' || msg.tipo === 'acao') c.ultimaFala = Date.now();
+    if (msg.tipo === 'pessoa' || msg.tipo === 'midia' || msg.tipo === 'acao') { c.ultimaFala = Date.now(); c.totalMsgs++; }
     if (c.mensagens.length > MAX_MENSAGENS) c.mensagens.splice(0, c.mensagens.length - MAX_MENSAGENS);
     if (chaveDaNoite) {
       void db.run('INSERT INTO casa_mensagens (id, noite, sala, tipo, autor_id, texto, media_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -1214,7 +1224,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       // privacidade fecha a porta (qualquer um fecha; para reabrir, todos concordam).
       id: randomUUID(), salaId: sala.id, membros: new Map([[a.id, membroDe(a)], [b.id, membroDe(b)]]), porta: new Set([a.id, b.id]), aberta: true,
       espectadores: new Map(), entradas: new Map(), mensagens: [], criadaEm: Date.now(),
-      topamEsquentar: new Set(), quente: false, quenteDesde: 0, ultimaProvocacao: 0, ultimaFala: Date.now(), usadas: new Set(), lembretesFrios: 0,
+      topamEsquentar: new Set(), quente: false, quenteDesde: 0, ultimaProvocacao: 0, ultimaFala: Date.now(), totalMsgs: 0, usadas: new Set(), lembretesFrios: 0,
       calor: 0, liberouTransa: false, ultimaAcao: new Map(), ausentes: new Map(), nivelAnunciado: 0,
       vistoEm: new Map([[a.id, Date.now()], [b.id, Date.now()]]),
       fundadores: new Set([a.id, b.id]),
@@ -3711,6 +3721,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
             nivel: nivelPeloCalor(c),
             // Última mensagem de gente (a Lola não conta): mostra quais estão rolando de verdade.
             ultimaFala: new Date(c.ultimaFala).toISOString(),
+            msgs: c.totalMsgs,
           })),
         };
       }),
@@ -5894,6 +5905,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const msg = c.mensagens.find((x) => x.id === msgId);
     if (!msg || msg.autor?.id !== m.idPublico || (msg.tipo !== 'pessoa' && msg.tipo !== 'midia')) { res.status(403).json({ error: 'nao_e_sua', message: 'Só dá para apagar o que você mandou.' }); return; }
     c.mensagens = c.mensagens.filter((x) => x.id !== msgId);
+    c.totalMsgs = Math.max(0, c.totalMsgs - 1);
     void db.run("UPDATE casa_mensagens SET tipo = 'removida' WHERE id = ?", [msgId]).catch(() => {});
     for (const id of [...c.membros.keys(), ...c.espectadores.keys()]) emitirPara(id, 'casa.cabine.mensagem.removida', { cabineId: c.id, id: msgId });
     res.json({ ok: true });
@@ -6315,7 +6327,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   // Ações da cabine: como numa casa de swing de verdade, do beijo à transa.
   // Etapa 0 sempre; preliminares só com a cabine esquentada (todos toparam);
   // transa quando o tesão da cabine passa de 40.
-  const ACOES_CABINE: Record<string, { etapa: 0 | 1 | 2; calor: number; texto: string; efeito?: string }> = {
+  const ACOES_CABINE: Record<string, { etapa: 0 | 1 | 2; calor: number; texto: string; efeito?: string; textoTrocado?: string }> = {
     beijo: { etapa: 0, calor: 6, texto: '💋 {eu} puxou {alvo} e deu um beijo molhado, demorado' },
     pescoco: { etapa: 0, calor: 6, texto: '😮‍💨 {eu} mordeu o pescoço de {alvo} e sussurrou uma safadeza no ouvido' },
     mao: { etapa: 0, calor: 7, texto: '🤚 {eu} passou a mão no corpo inteiro de {alvo}, sem pressa' },
@@ -6325,13 +6337,13 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     chupar: { etapa: 1, calor: 13, texto: '👅 {eu} caiu de boca em {alvo} e não parou mais' },
     chupar_buceta: { etapa: 1, calor: 14, texto: '👅 {eu} chupou a buceta de {alvo} devagar, até as pernas tremerem' },
     chupar_pica: { etapa: 1, calor: 14, texto: '🍆 {eu} chupou a pica de {alvo} bem gostoso, olhando nos olhos' },
-    cavalgar: { etapa: 2, calor: 15, texto: '🔥 {eu} subiu em {alvo} e cavalgou gostoso' },
+    cavalgar: { etapa: 2, calor: 15, texto: '🔥 {eu} subiu na pica de {alvo} e cavalgou gostoso', textoTrocado: '🔥 {eu} subiu em {alvo} e cavalgou gostoso' },
     quatro: { etapa: 2, calor: 15, texto: '🍑 {eu} e {alvo} foram de quatro, com força' },
     papai: { etapa: 2, calor: 14, texto: '🛏️ {eu} deitou {alvo} na cama e foram no papai e mamãe, olho no olho' },
     gozar: { etapa: 2, calor: 20, texto: '💦 {eu} gozou gostoso com {alvo}' },
     // 05/12/2026: copiadas do que as pessoas faziam escrevendo nas cabines.
     cabecinha: { etapa: 1, calor: 11, efeito: 'tocar', texto: '😏 {eu} esfregou só a cabecinha em {alvo}, provocando, sem colocar' },
-    anal: { etapa: 2, calor: 16, efeito: 'quatro', texto: '🍑 {eu} foi no cuzinho de {alvo}, devagarinho no começo e depois com vontade' },
+    anal: { etapa: 2, calor: 16, efeito: 'quatro', texto: '🍑 {eu} deu o cuzinho pra {alvo}, devagarinho no começo e depois com vontade', textoTrocado: '🍑 {eu} comeu o cuzinho de {alvo}, devagarinho no começo e depois com vontade' },
     devagar: { etapa: 2, calor: 8, efeito: 'papai', texto: '🐢 {eu} diminuiu o ritmo com {alvo}: devagarinho, sentindo cada pedacinho' },
     forte: { etapa: 2, calor: 12, efeito: 'cavalgar', texto: '⚡ {eu} acelerou com {alvo}: mais forte, mais fundo, sem parar' },
   };
@@ -6412,7 +6424,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     msgCabine(c, {
       tipo: 'acao', efeito: cena ? cena.efeito : (ACOES_CABINE[id]?.efeito ?? id),
       autor: { id: eu.idPublico, nome: eu.nome, avatar: eu.avatar, cat: eu.cat },
-      texto: acao.texto.replace('{eu}', eu.nome).replace('{alvo}', alvo.nome),
+      texto: fraseDaAcao(acao, eu.cat, alvo.cat).replace('{eu}', eu.nome).replace('{alvo}', alvo.nome),
     });
     aquecer(c, acao.calor);
     if (id === 'gozar' && c.calor >= 100) {
@@ -6511,7 +6523,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   // Cabines fechadas com conversa rolando, para quem está fora pedir para entrar.
   // Só os tipos de perfil aparecem (nada de nome ou foto de quem está dentro).
   const cabinesFechadasPara = async (userId: string, cat: Categoria | undefined) => {
-    const lista: Array<{ id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean; nivel: number; ultimaFala: string }> = [];
+    const lista: Array<{ id: string; sala: string; salaNome: string; salaEmoji: string; tipos: string[]; desde: string; pedi: boolean; nivel: number; ultimaFala: string; msgs: number }> = [];
     for (const c of cabines.values()) {
       if (c.aberta || c.semPedidos || c.membros.has(userId) || c.membros.size < 2 || c.membros.size >= MAX_NA_CABINE) continue;
       if (Date.now() - c.ultimaFala > CABINE_CONVERSANDO_MS) continue;
@@ -6523,7 +6535,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       lista.push({
         id: c.id, sala: s.id, salaNome: s.nome, salaEmoji: s.emoji,
         tipos: [...c.membros.values()].map((m) => m.cat), desde: new Date(c.criadaEm).toISOString(), pedi: c.entradas.has(userId),
-        nivel: nivelPeloCalor(c), ultimaFala: new Date(c.ultimaFala).toISOString(),
+        nivel: nivelPeloCalor(c), ultimaFala: new Date(c.ultimaFala).toISOString(), msgs: c.totalMsgs,
       });
     }
     // As mais quentes primeiro; no mesmo clima, a que falou por último (30/11/2026).

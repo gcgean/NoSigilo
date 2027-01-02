@@ -53,10 +53,10 @@ const ACOES: { id: string; emoji: string; rotulo: string; etapa: 0 | 1 | 2 }[] =
   { id: 'chupar_buceta', emoji: '👅', rotulo: 'Chupar buceta', etapa: 1 },
   { id: 'chupar_pica', emoji: '🍆', rotulo: 'Chupar pica', etapa: 1 },
   { id: 'cabecinha', emoji: '😏', rotulo: 'Só a cabecinha', etapa: 1 },
-  { id: 'cavalgar', emoji: '🔥', rotulo: 'Cavalgar', etapa: 2 },
+  { id: 'cavalgar', emoji: '🔥', rotulo: 'Cavalgar na pica', etapa: 2 },
   { id: 'quatro', emoji: '🍑', rotulo: 'De quatro', etapa: 2 },
   { id: 'papai', emoji: '🛏️', rotulo: 'Papai e mamãe', etapa: 2 },
-  { id: 'anal', emoji: '🍑', rotulo: 'Anal', etapa: 2 },
+  { id: 'anal', emoji: '🍑', rotulo: 'Dar o cuzinho', etapa: 2 },
   { id: 'devagar', emoji: '🐢', rotulo: 'Mais devagar', etapa: 2 },
   { id: 'forte', emoji: '⚡', rotulo: 'Mais forte', etapa: 2 },
   { id: 'gozar', emoji: '💦', rotulo: 'Gozar', etapa: 2 },
@@ -110,6 +110,11 @@ const combinaCom = (acaoId: string, cat?: string) => !cat || !PRECISA_DO_ALVO[ac
 // E as que dependem do corpo de quem faz (mulher não "esfrega a cabecinha").
 const PRECISA_DE_QUEM: Record<string, string[]> = { cabecinha: ['homem', 'casal', 'outros'] };
 const combinaComigo = (acaoId: string, cat?: string) => !cat || !PRECISA_DE_QUEM[acaoId] || PRECISA_DE_QUEM[acaoId].includes(cat);
+// 02/01/2027: "na pica" e "dar" só valem se quem recebe tem com o quê. Com uma mulher, ou
+// de homem para casal (a esposa), o botão e a frase mudam de lado (igual ao backend).
+const ROTULO_TROCADO: Record<string, string> = { cavalgar: 'Cavalgar', anal: 'Comer o cuzinho' };
+const rotuloDaAcao = (a: { id: string; rotulo: string }, eu?: string, alvo?: string) =>
+  (alvo === 'mulher' || (eu === 'homem' && alvo === 'casal')) ? (ROTULO_TROCADO[a.id] ?? a.rotulo) : a.rotulo;
 // 05/12/2026: respostas de um toque, copiadas do jeito que as pessoas falam nas cabines.
 // Só aparecem quando a conversa já esquentou.
 const RESPOSTAS_QUENTES = ['Vem 😈', 'Manda foto 📸', 'Não para', 'Devagarinho', 'Mais forte', 'Que delícia 🔥', 'Tô quase 💦'];
@@ -811,7 +816,7 @@ export default function CabineDaCasa({
                     {ACOES.filter((a) => a.etapa === etapa && combinaCom(a.id, com?.cat) && combinaComigo(a.id, eu?.cat)).map((a) => (
                       <button key={a.id} type="button" disabled={travada} onClick={() => void agir(a.id)}
                         className={cn('rounded-full px-2.5 py-1.5 text-xs font-semibold', travada ? 'bg-white/5 text-white/30' : 'bg-gradient-to-r from-rose-600 to-red-700 active:scale-95')}>
-                        {a.emoji} {a.rotulo}
+                        {a.emoji} {rotuloDaAcao(a, eu?.cat, com?.cat)}
                       </button>
                     ))}
                   </div>
