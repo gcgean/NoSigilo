@@ -52,7 +52,7 @@ import { sendLembreteRenovacaoEmail, sendVoltaRenovacaoEmail, sendFimDoTesteEmai
 import { ondeParou, linhasDoResumo } from './ondeParou.js';
 import { criarLinkDeEntrada, usarLinkDeEntrada } from './entradaPorLink.js';
 import { combinouParaTela, fimDeSemana, fusoDe, planosLiberados, relogio, tipoDoPerfil } from './planosFds.js';
-import { avisosDosEncontros, lembretesDosPlanos, registrarPlanos } from './planosFdsRotas.js';
+import { avisosDosEncontros, lembrarParesParados, lembretesDosPlanos, registrarPlanos } from './planosFdsRotas.js';
 import { etapaDoAviso, podeReceberAviso, textoRenovacao } from './avisosRenovacao.js';
 import { DIAS_DE_ARREPENDIMENTO, EVENTO_COMISSAO_ANUAL, PRECO_ANUAL_PADRAO_CENTS, TOKENS_DO_ANUAL, ehPlanoAnual, pagouOAnual, podeVerAnual, type OfertaAnual } from './planoAnual.js';
 import { avisarVisita } from './avisoDeVisita.js';
@@ -4110,6 +4110,8 @@ export function startWeekendEngagementScheduler(db: DbHandle, env: Env) {
     void enviarVoltaNoMesmoDia(db, env).catch((err) => console.error('[volta-dia] fatal', err));
     void avisosDosEncontros(db, avisoDePlano(db, env)).catch((err) => console.error('[encontros] aviso', err));
     void lembretesDosPlanos(db, avisoDePlano(db, env), haversineKm).catch((err) => console.error('[encontros] lembrete', err));
+    void lembrarParesParados(db, avisoDePlano(db, env), async (userId, conversa) => (await userHasPremiumAccess(db, userId)) || (await casalPodeResponder(db, userId, conversa)))
+      .catch((err) => console.error('[encontros] par parado', err));
   };
   setInterval(check, 5 * 60 * 1000);
   check(); // já checa no boot (caso o processo reinicie dentro da janela)

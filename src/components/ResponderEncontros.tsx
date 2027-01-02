@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BadgeCheck, Lock, MapPin, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FotoAusente } from '@/components/AvatarDoTipo';
@@ -44,7 +44,10 @@ export default function ResponderEncontros({ dados, onFechar }: { dados: Respost
   const proxima = fotoDe(fila[i + 1]);
   useEffect(() => { if (proxima) new Image().src = proxima; }, [proxima]);
 
+  // Aberta pelo aviso, dentro dos Encontros: fechar já mostra a lista, e voltar do perfil reabre aqui.
+  const nosEncontros = useLocation().pathname === '/planos';
   const ir = (destino: string) => { onFechar(); navigate(destino); };
+  const verPerfil = (id: string) => { const destino = getUserProfileHref(id, user?.id, '/planos'); if (nosEncontros) navigate(destino); else ir(destino); };
   const responder = async (resposta: 'topo' | 'passo') => {
     setEnviando(true);
     try {
@@ -84,7 +87,7 @@ export default function ResponderEncontros({ dados, onFechar }: { dados: Respost
           <>
             {/* Fala da lista, nunca de quem está na foto. */}
             {dados.alguemTopou && fila.length > 1 && <p className="shrink-0 px-4 pb-2.5 text-sm text-primary">Alguém desta lista já topou. {casal ? 'Respondam' : 'Responda'} para descobrir.</p>}
-            <button type="button" onClick={() => ir(getUserProfileHref(p.id, user?.id, '/planos'))} aria-label={`Ver o perfil ${p.name}`}
+            <button type="button" onClick={() => verPerfil(p.id)} aria-label={`Ver o perfil ${p.name}`}
               className="relative block h-[52svh] max-h-[30rem] min-h-0 w-full shrink overflow-hidden bg-muted text-left">
               {foto ? <img key={p.id} src={foto} alt="" className="h-full w-full object-cover" />
                 : <span className="flex h-full w-full items-center justify-center text-7xl"><FotoAusente name={p.name} gender={p.gender ?? undefined} /></span>}
@@ -109,7 +112,7 @@ export default function ResponderEncontros({ dados, onFechar }: { dados: Respost
             <p className="text-[15px] text-muted-foreground">
               {topei ? 'Se toparem também, o chat abre e a gente avisa.' : casal ? 'Vocês continuam na lista. Se aparecer alguém novo, a gente avisa.' : 'Você continua na lista. Se aparecer alguém novo, a gente avisa.'}
             </p>
-            <Button type="button" className="mt-4 h-12 w-full bg-gradient-primary text-base" onClick={() => (restam > 0 ? ir('/planos') : onFechar())}>{restam > 0 ? `Ver mais ${restam}` : 'Fechar'}</Button>
+            <Button type="button" className="mt-4 h-12 w-full bg-gradient-primary text-base" onClick={() => (restam > 0 && !nosEncontros ? ir('/planos') : onFechar())}>{restam > 0 ? `Ver mais ${restam}` : 'Fechar'}</Button>
           </div>
         )}
       </div>

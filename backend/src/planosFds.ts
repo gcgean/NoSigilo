@@ -3,6 +3,8 @@
  * diz quando, com quem, o quê e até onde; só aparece quem combina dos dois lados.
  * "Topamos" fica em segredo até ser dos dois. Regras aqui, rotas em app.ts.
  */
+import { createHash } from 'node:crypto';
+
 export const DIAS_DO_PLANO = ['sexta', 'sabado', 'domingo'] as const;
 export const COM_QUEM = ['casal', 'mulher', 'homem', 'trans'] as const;
 export const O_QUE = ['conhecer', 'casa', 'intimo'] as const;
@@ -76,6 +78,24 @@ export function combinar(
   const dias = a.dias.filter((d) => b.dias.includes(d) && abertos.includes(d));
   const oQue = a.oQue.filter((o) => b.oQue.includes(o));
   return dias.length && oQue.length ? { dias, oQue } : null;
+}
+
+/** Quantos a janela de responder mostra por vez (POR_VEZ em ResponderEncontros.tsx). */
+export const JANELA_DE_RESPOSTA = 5;
+/**
+ * Quem já topou entra nos 5 primeiros (01/01/2027: 18 de 21 casais não respondiam e o "topo"
+ * ficava no fim da lista). Para não entregar quem é, no máximo 3 deles, misturados com outros
+ * sorteados, numa ordem que não segue distância; sem ninguém topando a mistura é a mesma.
+ */
+export function ordenarParaResponder<T>(lista: T[], id: (x: T) => string, toparam: ReadonlySet<string>, semente: string): T[] {
+  if (lista.length <= JANELA_DE_RESPOSTA) return lista;
+  // Um sorteio escolhe, outro põe em ordem: com um só, quem topou ficava sempre no fim.
+  const sorteados = (l: T[], vez: string) => l.map((x) => ({ x, n: createHash('sha1').update(`${vez}:${semente}:${id(x)}`).digest('hex') }))
+    .sort((a, b) => (a.n < b.n ? -1 : 1)).map(({ x }) => x);
+  const janela = new Set(lista.filter((x) => toparam.has(id(x))).slice(0, 3));
+  janela.add(lista[0]); // o mais perto (ou verificado) nunca sai da frente
+  for (const x of sorteados(lista, 'escolha')) { if (janela.size >= JANELA_DE_RESPOSTA) break; janela.add(x); }
+  return [...sorteados([...janela], 'ordem'), ...lista.filter((x) => !janela.has(x))];
 }
 
 /** system_settings 'planos_fds': 'todos', 'UF:SP,RJ' ou 'desligado' (padrão). */

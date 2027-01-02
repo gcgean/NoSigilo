@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { queryAll, queryOne, run, type DbHandle } from './db.js';
 import {
   COM_QUEM, DIAS_DO_PLANO, DIAS_PARA_RESPONDER, HORAS_PARA_PERGUNTAR, LUGARES, O_QUE, RAIOS_KM, combinar, combinouParaTela, encontroParaTela,
-  fimDeSemana, fusoDe, instante, lerPlano, planosLiberados, quandoTexto, relogio, textoDoCombinou, tipoDoPerfil,
+  fimDeSemana, fusoDe, instante, lerPlano, ordenarParaResponder, planosLiberados, quandoTexto, relogio, textoDoCombinou, tipoDoPerfil,
 } from './planosFds.js';
 
 type Aviso = { userId: string; title: string; body: string; url: string; tag: string; /** Mensagem de chat: só o push, sem o sino. */ soPush?: boolean };
@@ -71,6 +71,8 @@ async function maisLonge(db: DbHandle, distanciaKm: Dependencias['distanciaKm'],
 }
 
 const HORA = 3_600_000;
+/** Abre direto nas fotos para responder, não na lista. */
+const URL_RESPONDER = '/planos?responder=1';
 let lembrando = false;
 const vistoEm = new Map<string, number>();
 /**
@@ -106,7 +108,7 @@ export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avi
         const faltam = todos.filter((x) => !respondi.has(String(x.linha.id)));
         const toparam = querTopo ? new Set(((await queryAll(db, "SELECT user_id FROM planos_respostas WHERE fim_de_semana = ? AND alvo_id = ? AND resposta = 'topo' AND avisar = 1", [chave, u.id])) as any[]).map((r) => String(r.user_id))) : new Set<string>();
         // Texto discreto: aparece na tela bloqueada do celular.
-        let aviso: { title: string; body: string } | null = null;
+        let aviso: { title: string; body: string; url?: string } | null = null;
         if (faltam.some((x) => toparam.has(String(x.linha.id))) && todos.filter((x) => respondi.get(String(x.linha.id)) !== 'topo').length > 1) aviso = { title: 'Alguém topou com você neste fim de semana 🤫', body: 'Toque para descobrir quem.' };
         else if (faltam.length && (querLembrete || toparam.size)) aviso = { title: 'Falta a sua resposta', body: faltam.length === 1 ? 'Um perfil quer o mesmo que você neste fim de semana.' : `${faltam.length} perfis querem o mesmo que você neste fim de semana.` };
         else if (!todos.length && querLembrete) {
@@ -116,10 +118,42 @@ export async function lembretesDosPlanos(db: DbHandle, avisar: Dependencias['avi
         if (!aviso) continue;
         await run(db, `UPDATE planos_fds SET avisado_em = ?, lembrado_em = ?${querTopo ? ', topo_avisado_em = ?' : ''} WHERE id = ?`, [t, t, ...(querTopo ? [t] : []), p.id]);
         await db.persist();
-        await avisar({ userId: String(u.id), ...aviso, url: '/planos', tag: 'plano-novo' });
+        await avisar({ userId: String(u.id), url: faltam.length ? URL_RESPONDER : '/planos', ...aviso, tag: 'plano-novo' });
       }
     }
   } finally { lembrando = false; }
+}
+
+/**
+ * Os dois toparam e ninguém escreveu: 3 horas depois, um aviso para cada um, uma vez (01/01/2027:
+ * de 10 pares, 4 nunca trocaram uma palavra). Só enquanto sobra dia em comum.
+ */
+export async function lembrarParesParados(db: DbHandle, avisar: Dependencias['avisar'], podeEscrever: (userId: string, conversationId: string) => Promise<boolean>, agora = new Date()) {
+  const ms = agora.getTime(); const t = agora.toISOString();
+  const pares = (await queryAll(db,
+    `SELECT p.id, p.user_a_id, p.user_b_id, a.state AS uf, c.id AS conversa, m.encontro_json
+       FROM planos_pares p JOIN users a ON a.id = p.user_a_id JOIN users b ON b.id = p.user_b_id
+       JOIN conversations c ON (c.user_a_id = p.user_a_id AND c.user_b_id = p.user_b_id) OR (c.user_a_id = p.user_b_id AND c.user_b_id = p.user_a_id)
+       JOIN messages m ON m.conversation_id = c.id AND m.encontro = 'combinou' AND m.created_at = p.created_at
+      WHERE p.lembrado_em IS NULL AND p.created_at > ? AND p.created_at <= ?
+        AND ${NAO_SAIU.replaceAll('u.', 'a.')} AND ${NAO_SAIU.replaceAll('u.', 'b.')}
+        AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = c.id AND x.created_at > p.created_at)
+        AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_user_id = p.user_a_id AND k.blocked_user_id = p.user_b_id) OR (k.blocker_user_id = p.user_b_id AND k.blocked_user_id = p.user_a_id))`,
+    [new Date(ms - 4 * 24 * HORA).toISOString(), new Date(ms - 3 * HORA).toISOString()])) as any[];
+  if (!pares.length) return;
+  const liberacao = await chaveLiberacao(db);
+  for (const p of pares) {
+    const la = relogio(agora, fusoDe(p.uf));
+    const datas = Object.values(combinouParaTela('combinou', p.encontro_json)?.datas ?? {}) as string[];
+    if (la.hora < 10 || la.hora >= 22 || !datas.some((x) => x >= la.data) || !planosLiberados(liberacao, p.uf)) continue;
+    await run(db, 'UPDATE planos_pares SET lembrado_em = ? WHERE id = ?', [t, p.id]);
+    await db.persist();
+    for (const userId of [String(p.user_a_id), String(p.user_b_id)]) {
+      // Texto discreto: aparece na tela bloqueada. Só quem pode escrever encontra a mensagem pronta no campo.
+      const body = (await podeEscrever(userId, String(p.conversa))) ? 'A mensagem já está escrita. Toque para enviar.' : 'Vocês dois toparam. Toque para ver a conversa.';
+      await avisar({ userId, title: 'Falta só o primeiro oi 😊', body, url: `/chat?conversationId=${encodeURIComponent(p.conversa)}`, tag: `plano:${p.conversa}` });
+    }
+  }
 }
 
 export function registrarPlanos(app: express.Express, d: Dependencias, agora: () => Date = () => new Date()) {
@@ -140,7 +174,7 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
       const hora = relogio(new Date(t), fusoDe(x.state)).hora;
       if (hora < 9 || hora >= 22 || jaResponderam.has(String(x.id)) || (x.avisado_em && String(x.avisado_em) > limite)) continue;
       await run(db, 'UPDATE planos_fds SET avisado_em = ? WHERE fim_de_semana = ? AND user_id = ?', [new Date(t).toISOString(), fds.chave, String(x.id)]);
-      await d.avisar({ userId: String(x.id), title: 'Tem gente nova para o seu fim de semana', body: 'Alguém quer o mesmo que você. Toque para ver.', url: '/planos', tag: 'plano-novo' });
+      await d.avisar({ userId: String(x.id), title: 'Tem gente nova para o seu fim de semana', body: 'Alguém quer o mesmo que você. Toque para ver.', url: URL_RESPONDER, tag: 'plano-novo' });
     }
   };
 
@@ -167,17 +201,16 @@ export function registrarPlanos(app: express.Express, d: Dependencias, agora: ()
       const comPar = new Set(pares.map((p) => (String(p.user_a_id) === String(u.id) ? String(p.user_b_id) : String(p.user_a_id))));
       const cartao = ({ linha: x, km, emComum }: any) => ({ ...d.perfilPublico(x, online(req, String(x.id))), distanceKm: d.arredondarKm(km), vemAteVoce: km > Number(linha.raio_km), emComum, estaraEm: x.cidade ? String(x.cidade) : null });
       const todos = (await combinam(u, linha, fds)).sort((a, b) => Number(!!b.linha.is_verified) - Number(!!a.linha.is_verified) || a.km - b.km);
-      perfis = todos.filter((x) => !respondi.has(String(x.linha.id)) && !comPar.has(String(x.linha.id))).slice(0, 60).map(cartao);
+      const quemTopou = new Set(((await queryAll(db, "SELECT user_id FROM planos_respostas WHERE fim_de_semana = ? AND alvo_id = ? AND resposta = 'topo' AND avisar = 1", [fds.chave, u.id])) as any[]).map((r) => String(r.user_id)));
+      const faltam = todos.filter((x) => !respondi.has(String(x.linha.id)) && !comPar.has(String(x.linha.id)));
+      perfis = ordenarParaResponder(faltam, (x) => String(x.linha.id), quemTopou, `${fds.chave}:${u.id}`).slice(0, 60).map(cartao);
       // Só o que EU respondi: não diz nada sobre a resposta do outro.
       respondidos = todos.filter((x) => respondi.has(String(x.linha.id)) && !comPar.has(String(x.linha.id))).slice(0, 60).map((x) => ({ ...cartao(x), minhaResposta: respondi.get(String(x.linha.id)) }));
       toparam = todos.filter((x) => comPar.has(String(x.linha.id))).map(cartao);
       if (!todos.length) sugestao = await maisLonge(db, d.distanciaKm, u, linha, fds, respondi);
       // Continua valendo depois de passar alguém: se sumisse, mostraria quem era.
       const podeSer = todos.filter((x) => !comPar.has(String(x.linha.id)) && respondi.get(String(x.linha.id)) !== 'topo');
-      if (podeSer.length > 1) {
-        const quem = new Set(((await queryAll(db, "SELECT user_id FROM planos_respostas WHERE fim_de_semana = ? AND alvo_id = ? AND resposta = 'topo' AND avisar = 1", [fds.chave, u.id])) as any[]).map((r) => String(r.user_id)));
-        alguemTopou = podeSer.some((x) => quem.has(String(x.linha.id)));
-      }
+      if (podeSer.length > 1) alguemTopou = podeSer.some((x) => quemTopou.has(String(x.linha.id)));
       for (const t of toparam) t.conversationId = await d.garantirConversa(String(u.id), String(t.id));
     }
     res.json({ ...base, aberto: true, dias: fds.dias, datas: fds.datas, plano, perfis, toparam, respondidos, alguemTopou, sugestao });

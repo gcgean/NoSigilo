@@ -9,7 +9,7 @@ import { createHmac } from 'node:crypto';
 import { initDb, queryAll, queryOne, run } from './db.js';
 import { nearestCity, searchCities, seedPortugalCities } from './seedCities.js';
 import { criarLinkDeEntrada } from './entradaPorLink.js';
-import { avisosDosEncontros, lembretesDosPlanos } from './planosFdsRotas.js';
+import { avisosDosEncontros, lembrarParesParados, lembretesDosPlanos } from './planosFdsRotas.js';
 import { createApp, runVoltaPremium, runConvitePlanos, runAvisoPlanos, ehPlanoPortugal, totalDeVisitas, visitasPor, syncHubAccessForUser, runLembretesRenovacao, runIncentivoStoryMulher, runAvisoStoriesNovos } from './app.js';
 import { calcularPermanencia, escolherFotoDaCabine, inicioDaNoitePortugal, noiteDePortugal, noiteDoHorario, ordenarParaResponder, pessoasDoMapa, quemFoiMarcado } from './casa.js';
 import type { DbHandle } from './db.js';
@@ -2182,7 +2182,7 @@ describe('nosigilo backend', () => {
     await responder(bia, ana, 'topo', true);
     const deAna = await ver(ana);
     expect(deAna.alguemTopou).toBe(true); expect(JSON.stringify(deAna.perfis)).not.toMatch(/topo|avisar/i);
-    expect(await rodar('2026-12-26T14:20:00.000Z')).toMatchObject([{ userId: ana.id, title: expect.stringContaining('Alguém topou'), url: '/planos' }]);
+    expect(await rodar('2026-12-26T14:20:00.000Z')).toMatchObject([{ userId: ana.id, title: expect.stringContaining('Alguém topou'), url: '/planos?responder=1' }]);
     expect(JSON.stringify(avisos)).not.toContain('EncBia');
     expect(await rodar('2026-12-26T14:25:00.000Z')).toEqual([]);
     // Passou quem topou: o recado não some, senão mostraria quem era.
@@ -2208,10 +2208,37 @@ describe('nosigilo backend', () => {
     // Lista vazia: sugere a menor distância com alguém. Quem topa ir mais longe vê e é visto.
     const [fabi, gil] = [await nova('EncFabi', -5, 25), await nova('EncGil', -5.8, 25)];
     expect(await ver(fabi)).toMatchObject({ perfis: [], sugestao: { raioKm: 100, quantos: 1 } });
-    expect((await rodar('2026-12-26T21:00:00.000Z')).find((a) => a.userId === fabi.id)).toMatchObject({ body: 'Um perfil quer o mesmo que você a até 100 km.' });
+    expect((await rodar('2026-12-26T21:00:00.000Z')).find((a) => a.userId === fabi.id)).toMatchObject({ body: 'Um perfil quer o mesmo que você a até 100 km.', url: '/planos' });
     await fabi.marcar(100);
     expect(await ver(fabi)).toMatchObject({ perfis: [{ id: gil.id, vemAteVoce: false }], sugestao: null });
     expect((await ver(gil)).perfis).toMatchObject([{ id: fabi.id, vemAteVoce: true }]);
+
+    // Par que ninguém começou: 3 horas depois, um aviso para cada um, uma vez só e de dia.
+    const parados = async (h: string, pode = async (id: string) => id === fabi.id) => { avisos.length = 0; await lembrarParesParados(ctx.db, async (a) => { avisos.push(a); }, pode, new Date(h)); return avisos; };
+    hora = new Date('2026-12-26T22:00:00.000Z'); // 19h
+    await responder(fabi, gil, 'topo', true);
+    const conversa = (await responder(gil, fabi, 'topo', true)).body.conversationId;
+    expect(await parados('2026-12-26T23:59:00.000Z')).toEqual([]); // ainda não deu 3 horas
+    expect(await parados('2026-12-27T01:30:00.000Z')).toEqual([]); // 22h30
+    await run(ctx.db, "UPDATE planos_pares SET created_at = '2026-12-26T14:00:00.000Z' WHERE user_a_id IN (?, ?) AND user_b_id IN (?, ?)", [fabi.id, gil.id, fabi.id, gil.id]);
+    await run(ctx.db, "UPDATE messages SET created_at = '2026-12-26T14:00:00.000Z' WHERE conversation_id = ?", [conversa]);
+    expect(await parados('2026-12-28T15:00:00.000Z')).toEqual([]); // o sábado já passou
+    await run(ctx.db, "INSERT INTO messages (id, conversation_id, sender_id, content, is_delivered, created_at) VALUES ('oi-par', ?, ?, 'oi', ?, '2026-12-26T15:00:00.000Z')", [conversa, gil.id, 1]);
+    expect(await parados('2026-12-26T18:00:00.000Z')).toEqual([]); // já conversaram
+    await run(ctx.db, "DELETE FROM messages WHERE id = 'oi-par'", []);
+    const doPar = [...(await parados('2026-12-26T18:00:00.000Z'))];
+    expect(doPar).toHaveLength(2);
+    expect(doPar.find((a) => a.userId === fabi.id)).toMatchObject({ body: 'A mensagem já está escrita. Toque para enviar.', url: `/chat?conversationId=${conversa}` });
+    expect(doPar.find((a) => a.userId === gil.id).body).not.toContain('escrita');
+    expect(await parados('2026-12-26T18:05:00.000Z')).toEqual([]);
+
+    // Quem topou de longe entra nos 5 primeiros, sem nada que diga quem é.
+    const centro = await nova('EncCentro', 2, 200);
+    const perto = []; for (let i = 1; i <= 6; i++) perto.push(await nova(`EncPerto${i}`, 2 + i / 100, 200));
+    const longe = await nova('EncLonge', 3, 200);
+    await responder(longe, centro, 'topo', true);
+    const lista = (await ver(centro)).perfis.map((p: any) => p.id);
+    expect(lista).toHaveLength(7); expect(lista.slice(0, 5)).toContain(longe.id); expect(lista.slice(0, 5)).toContain(perto[0].id);
     ctx.app.set('relogioDosPlanos', undefined);
   });
 

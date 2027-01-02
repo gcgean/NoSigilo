@@ -4,6 +4,26 @@ import { describe, expect, it } from 'vitest';
 import { combinar, encontroParaTela, fimDeSemana, instante, planosLiberados, type Plano } from './planosFds.js';
 
 const BR = 'America/Sao_Paulo';
+import { ordenarParaResponder } from './planosFds.js';
+
+describe('ordem de quem falta responder', () => {
+  const lista = Array.from({ length: 30 }, (_, i) => `p${i}`); const id = (x: string) => x;
+  it('quem topou entra nos 5 primeiros; ninguém some nem repete', () => {
+    const r = ordenarParaResponder(lista, id, new Set(['p25', 'p28']), 's:eu');
+    expect(r.slice(0, 5)).toEqual(expect.arrayContaining(['p0', 'p25', 'p28']));
+    expect([...r].sort()).toEqual([...lista].sort());
+    expect(ordenarParaResponder(lista, id, new Set(['p25', 'p28']), 's:eu')).toEqual(r);
+  });
+  it('a ordem não entrega quem topou: no máximo 3, misturados, e a mistura existe mesmo sem ninguém', () => {
+    const muitos = ordenarParaResponder(lista, id, new Set(lista.slice(10)), 's:eu').slice(0, 5);
+    expect(muitos).toContain('p0');
+    const posicoes = new Set(Array.from({ length: 40 }, (_, n) => ordenarParaResponder(lista, id, new Set(['p25']), `s:${n}`).indexOf('p25')));
+    expect(posicoes.size).toBe(5);
+    expect(ordenarParaResponder(lista, id, new Set(), 's:eu').slice(0, 5)).not.toEqual(lista.slice(0, 5));
+    expect(ordenarParaResponder(lista.slice(0, 4), id, new Set(['p3']), 's:eu')).toEqual(lista.slice(0, 4));
+  });
+});
+
 describe('planos do fim de semana', () => {
   it('abre na quinta, fecha no fim do domingo e tira os dias que passaram', () => {
     const em = (s: string, f = BR) => fimDeSemana(new Date(s), f);

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { CitySearch } from '@/components/CitySearch';
 import { FotoAusente } from '@/components/AvatarDoTipo';
 import { UserAvatar } from '@/components/UserAvatar';
+import ResponderEncontros from '@/components/ResponderEncontros';
 import { PerguntaAconteceu } from '@/components/Encontro';
 import DepoimentoDoEncontro from '@/components/DepoimentoDoEncontro';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,7 +24,9 @@ export default function Planos() {
   useDocumentTitle('Encontros do fim de semana');
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // Veio do aviso: abre direto nas fotos para responder. Fechou, aparece a lista atualizada.
+  const querResponder = params.get('responder') === '1';
   const { toast } = useToast();
   const [dados, setDados] = useState<RespostaPlanos | null>(null);
   const [erro, setErro] = useState(false);
@@ -37,7 +40,8 @@ export default function Planos() {
   const carregar = useCallback(async () => {
     try { setDados(await planosService.ver()); setErro(false); } catch { setErro(true); }
   }, []);
-  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => { void carregar(); }, [carregar, querResponder]);
+  const pararDeResponder = useCallback(() => setParams({}, { replace: true }), [setParams]);
 
   const falhou = (e: any) => toast({ title: 'Não deu certo', description: e?.response?.data?.message || 'Tente de novo em instantes.', variant: 'destructive' });
   const salvar = async () => {
@@ -80,7 +84,8 @@ export default function Planos() {
     } catch (erroDaResposta) { falhou(erroDaResposta); } finally { setOcupado(null); }
   };
 
-  const casca = (filho: React.ReactNode) => <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">{filho}{depor && <DepoimentoDoEncontro {...depor} onFechar={() => setDepor(null)} />}</div>;
+  const casca = (filho: React.ReactNode) => <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">{filho}{depor && <DepoimentoDoEncontro {...depor} onFechar={() => setDepor(null)} />}
+    {querResponder && !rascunho && dados?.aberto && dados.plano && !!dados.perfis?.length && <ResponderEncontros dados={dados} onFechar={pararDeResponder} />}</div>;
   if (!dados) {
     return casca(erro
       ? <div className="py-16 text-center"><p className="mb-3">Não consegui abrir os encontros.</p><Button onClick={() => void carregar()}>Tentar de novo</Button></div>
