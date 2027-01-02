@@ -67,9 +67,47 @@ describe('Me exibir ao vivo na sala', () => {
     expect(screen.queryByTestId('minha-exibicao')).toBeNull();
   });
 
-  it('entrar numa cabine, sair da Casa ou o servidor encerrar desligam a câmera', async () => {
+  it('trocar de sala, ir para a entrada ou para uma cabine não tira do ar: quadro à vista e sem som', async () => {
+    const noAr = vi.fn();
     const r = await entrarNoAr();
-    r.rerender(tela({ naCabine: true }));
+    const com = (p: object) => r.rerender(tela({ onNoAr: noAr, nomeDaSala: 'Salão', ...p }));
+    com({ exibicoes: [{ ...doLeo, id: 'e9', minha: true, assistindo: 2 }] });
+    expect(noAr).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Ligar o microfone' }));
+    expect(som.enabled).toBe(true);
+    com({ sala: 'cuckold', exibicoes: [daBia] });
+    expect(som.enabled).toBe(false);
+    expect(video.stop).not.toHaveBeenCalled();
+    expect(pararPub).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('minha-exibicao')).toBeNull();
+    avisa('casa.exibicao.minha', { id: 'outro', assistindo: 50 });
+    avisa('casa.exibicao.minha', { id: 'e9', assistindo: 7 });
+    expect(screen.getByTestId('exibicao-de-fora').textContent).toContain('👀 7');
+    // Na entrada d'A Casa não há sala para desenhar: só o quadro.
+    com({ sala: null, slot: null });
+    expect(screen.getByTestId('exibicao-de-fora')).toBeTruthy();
+    com({ naCabine: true });
+    expect(screen.getByTestId('exibicao-de-fora')).toBeTruthy();
+    com({});
+    expect(screen.queryByTestId('exibicao-de-fora')).toBeNull();
+    expect(screen.getByTestId('minha-exibicao')).toBeTruthy();
+    com({ sala: 'cuckold' });
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar' }));
+    expect(video.stop).toHaveBeenCalled();
+    expect(noAr).toHaveBeenLastCalledWith(false);
+  });
+
+  it('na prévia, trocar de sala desliga a câmera', async () => {
+    const r = render(tela({ pedindo: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entendi' }));
+    await screen.findByRole('button', { name: /Me exibir pra sala/ });
+    r.rerender(tela({ sala: 'cuckold' }));
+    expect(video.stop).toHaveBeenCalled();
+  });
+
+  it('abrir a câmera da cabine, sair da Casa ou o servidor encerrar desligam a câmera', async () => {
+    const r = await entrarNoAr();
+    act(() => { window.dispatchEvent(new Event('casa:camera-da-cabine')); });
     expect(video.stop).toHaveBeenCalledTimes(1);
     r.unmount();
     const r2 = await entrarNoAr();
@@ -119,6 +157,13 @@ describe('Assistir ao vivo da sala', () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Fechar o vídeo' }));
     expect(pararVer).toHaveBeenCalled();
+  });
+
+  it('quem se exibe foi para outra sala: assiste, mas não chama pra cabine', async () => {
+    render(tela({ exibicoes: [{ ...doLeo, fora: true }] }));
+    fireEvent.click(screen.getByTestId('card-exibicao'));
+    await waitFor(() => expect(assistir).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: /Chamar pra cabine/ })).toBeNull();
   });
 
   it('quem não assina vai para a oferta e o vídeo não abre', () => {

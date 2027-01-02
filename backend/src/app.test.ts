@@ -4820,6 +4820,17 @@ describe('nosigilo backend', () => {
       await request(ctx.app).post('/api/casa/salao/entrar').set(auth(mulher.token)).expect(200);
       const convite = (await request(ctx.app).post('/api/casa/salao/convidar').set(auth(casal.token)).send({ para: String(mulher.user.id) }).expect(200)).body;
       const { cabineId } = (await request(ctx.app).post(`/api/casa/convite/${convite.id}/responder`).set(auth(mulher.token)).send({ aceitar: true }).expect(200)).body;
+      // Quantas mensagens já trocaram: a Lola não conta e a apagada sai da conta.
+      const msgsDaAberta = async () => (await request(ctx.app).get('/api/casa').set(auth(fora.token)).expect(200)).body.salas
+        .find((s: any) => s.id === 'salao').cabines.find((c: any) => c.id === cabineId).msgs;
+      expect(await msgsDaAberta()).toBe(0);
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(casal.token)).send({ texto: 'oi, tudo bem?' }).expect(200);
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(mulher.token)).send({ texto: 'tudo e vocês?' }).expect(200);
+      expect(await msgsDaAberta()).toBe(2);
+      const conversa = (await request(ctx.app).post(`/api/casa/cabine/${cabineId}/estado`).set(auth(casal.token)).expect(200)).body.cabine.mensagens;
+      const minha = conversa.find((m: any) => m.texto === 'oi, tudo bem?');
+      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem/${minha.id}/apagar`).set(auth(casal.token)).expect(200);
+      expect(await msgsDaAberta()).toBe(1);
       // A cabine nasce de porta aberta: o casal fecha para virar cabine fechada.
       await request(ctx.app).post(`/api/casa/cabine/${cabineId}/porta`).set(auth(casal.token)).send({ abrir: false }).expect(200);
 
@@ -4847,17 +4858,6 @@ describe('nosigilo backend', () => {
       expect((await request(ctx.app).get('/api/casa').set(auth(outra.token)).expect(200)).body.cabinesFechadas).toHaveLength(0);
       await request(ctx.app).post('/api/casa/salao/entrar').set(auth(outra.token)).expect(200);
       expect((await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedir`).set(auth(outra.token)).expect(409)).body.error).toBe('sem_pedidos');
-      // Quantas mensagens já trocaram: a Lola não conta e a apagada sai da conta.
-      const msgsDaAberta = async () => (await request(ctx.app).get('/api/casa').set(auth(fora.token)).expect(200)).body.salas
-        .find((s: any) => s.id === 'salao').cabines.find((c: any) => c.id === cabineId).msgs;
-      expect(await msgsDaAberta()).toBe(0);
-      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(casal.token)).send({ texto: 'oi, tudo bem?' }).expect(200);
-      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem`).set(auth(mulher.token)).send({ texto: 'tudo e vocês?' }).expect(200);
-      expect(await msgsDaAberta()).toBe(2);
-      const conversa = (await request(ctx.app).post(`/api/casa/cabine/${cabineId}/estado`).set(auth(casal.token)).expect(200)).body.cabine.mensagens;
-      const minha = conversa.find((m: any) => m.texto === 'oi, tudo bem?');
-      await request(ctx.app).post(`/api/casa/cabine/${cabineId}/mensagem/${minha.id}/apagar`).set(auth(casal.token)).expect(200);
-      expect(await msgsDaAberta()).toBe(1);
       await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedidos`).set(auth(outra.token)).send({ aceitar: true }).expect(403);
       await request(ctx.app).post(`/api/casa/cabine/${cabineId}/pedidos`).set(auth(casal.token)).send({ aceitar: true }).expect(200);
       // Quem já pediu só pede de novo depois de 10 minutos.

@@ -23,6 +23,7 @@ import { ToastAction } from '@/components/ui/toast';
 import RadioDaCasa from '@/components/RadioDaCasa';
 import RankingDaCasa from '@/components/RankingDaCasa';
 import DestaqueDaCasa from '@/components/DestaqueDaCasa';
+import AvisoDeAoVivo from '@/components/AvisoDeAoVivo';
 import ExibicaoDaSala, { type Exibicao } from '@/components/ExibicaoDaSala';
 import { temCameraAoVivo } from '@/components/AoVivoDaCabine';
 import CabineDaCasa from '@/components/CabineDaCasa';
@@ -460,6 +461,11 @@ export default function Casa() {
   type DecisaoCabine = { cabineId: string; tipo: 'porta' | 'convite' | 'pedido'; nome: string; alvoNome?: string; alvoPublico?: string; /** A porta abre com a câmera dos dois ligada. */ aoVivo?: boolean };
   const [querExibir, setQuerExibir] = useState(false);
   const [videoNaSala, setVideoNaSala] = useState(false);
+  const [noAr, setNoAr] = useState(false);
+  const noArRef = useRef(false);
+  noArRef.current = noAr;
+  /** Lugar do ao vivo dentro da sala: o componente fica fora dela para não desligar na troca. */
+  const [lugarDoVivo, setLugarDoVivo] = useState<HTMLDivElement | null>(null);
   const fecharPedidoDeExibir = useCallback(() => setQuerExibir(false), []);
   const [decisao, setDecisao] = useState<DecisaoCabine | null>(null);
   const registrarAviso = (n: Omit<NotifCasa, 'id' | 'em'>) => {
@@ -872,6 +878,17 @@ export default function Casa() {
       registrarAviso({ emoji: '🚪', texto: `${d.membros.join(', ')} te chamaram pra cabine deles`, acao: () => setConviteCabine(d), rotuloAcao: 'Responder' });
     };
     const aoAvisoLola = (d: { texto: string }) => toast({ title: d.texto });
+    // A Lola chama quem está mais animado na sala para se exibir (só casal e mulher).
+    const aoConviteDeExibir = (d: { sala: string }) => {
+      if (noArRef.current || estadoRef.current?.sala.id !== d.sala || !estadoRef.current.podeExibir || !temCameraAoVivo()) return;
+      const exibir = () => { if (noArRef.current || !estadoRef.current) return; setCabineAberta(null); setQuerExibir(true); };
+      registrarAviso({ emoji: '🎥', texto: 'A sala está de olho em você. Quer se exibir ao vivo?', acao: exibir, rotuloAcao: 'Me exibir' });
+      toast({
+        title: '💋 Lola: a sala está de olho em você 😈',
+        description: 'Que tal se exibir ao vivo? Você vê a câmera antes e para quando quiser.',
+        action: <ToastAction altText="Me exibir ao vivo" onClick={exibir}>Me exibir</ToastAction>,
+      });
+    };
     const aoRemovida = (d: { sala: string; id: string }) => setEstado((e) => e && e.sala.id === d.sala ? { ...e, mensagens: e.mensagens.filter((m) => m.id !== d.id) } : e);
     const aoExpulso = (d: { motivo: string }) => {
       void tocarSomDaCasa('expulso');
@@ -912,12 +929,12 @@ export default function Casa() {
     on('casa.faixa', aoFaixa);
     const aoDigitando = (d: { sala: string; id: string; nome: string }) => { if (estadoRef.current?.sala.id === d.sala) digitandoRef.current.chegou(d.id, d.nome); };
     on('casa.digitando', aoDigitando);
-    on('casa.exibicao', aoExibicao); on('casa.cabine.decidir', aoDecidir); on('casa.mensagem', aoMsg); on('casa.reacao', aoReacao); on('casa.presentes', aoPresentes); on('casa.jogo', aoJogo); on('casa.fechou', aoFechar);
+    on('casa.exibir.convite', aoConviteDeExibir); on('casa.exibicao', aoExibicao); on('casa.cabine.decidir', aoDecidir); on('casa.mensagem', aoMsg); on('casa.reacao', aoReacao); on('casa.presentes', aoPresentes); on('casa.jogo', aoJogo); on('casa.fechou', aoFechar);
     on('casa.convite', aoConvite); on('casa.convite.resposta', aoResposta); on('casa.cabine', aoCabine); on('casa.aviso', aoAvisoLola); on('casa.mensagem.removida', aoRemovida); on('casa.expulso', aoExpulso); on('casa.cabine.convite', aoConviteCabine); on('casa.cabine.pedido', aoPedidoCabine); on('casa.cabine.recusado', aoRecusadoCabine); on('casa.batida', aoBatida); on('casa.vaga', aoVaga); on('casa.cabine.esquentar', aoEsquentarCabine); on('casa.convite.sala', aoConviteSala); on('casa.chamada.sala', aoChamadaSala); on('casa.revelacao', aoRevelacao); on('casa.olhar', aoOlhar); on('casa.olhares', aoCruzados); on('casa.drink', aoDrink); on('casa.brinde', aoBrinde); on('casa.proposta', aoProposta); on('casa.proposta.aceita', aoPropostaAceita); on('casa.proposta.fim', aoPropostaFim);
     return () => {
       off('casa.faixa', aoFaixa);
       off('casa.digitando', aoDigitando);
-      off('casa.exibicao', aoExibicao); off('casa.cabine.decidir', aoDecidir); off('casa.mensagem', aoMsg); off('casa.reacao', aoReacao); off('casa.presentes', aoPresentes); off('casa.jogo', aoJogo); off('casa.fechou', aoFechar);
+      off('casa.exibir.convite', aoConviteDeExibir); off('casa.exibicao', aoExibicao); off('casa.cabine.decidir', aoDecidir); off('casa.mensagem', aoMsg); off('casa.reacao', aoReacao); off('casa.presentes', aoPresentes); off('casa.jogo', aoJogo); off('casa.fechou', aoFechar);
       off('casa.convite', aoConvite); off('casa.convite.resposta', aoResposta); off('casa.cabine', aoCabine); off('casa.aviso', aoAvisoLola); off('casa.mensagem.removida', aoRemovida); off('casa.expulso', aoExpulso); off('casa.cabine.convite', aoConviteCabine); off('casa.cabine.pedido', aoPedidoCabine); off('casa.cabine.recusado', aoRecusadoCabine); off('casa.batida', aoBatida); off('casa.vaga', aoVaga); off('casa.cabine.esquentar', aoEsquentarCabine); off('casa.convite.sala', aoConviteSala); off('casa.chamada.sala', aoChamadaSala); off('casa.revelacao', aoRevelacao); off('casa.olhar', aoOlhar); off('casa.olhares', aoCruzados); off('casa.drink', aoDrink); off('casa.brinde', aoBrinde); off('casa.proposta', aoProposta); off('casa.proposta.aceita', aoPropostaAceita); off('casa.proposta.fim', aoPropostaFim);
     };
   }, [on, off, toast, navigate, carregar, entrar]);
@@ -1618,7 +1635,7 @@ export default function Casa() {
             )}
           </button>
         )}
-        {estado.podeExibir && !estado.exibicoes?.some((x) => x.minha) && temCameraAoVivo() && (
+        {estado.podeExibir && !noAr && !estado.exibicoes?.some((x) => x.minha) && temCameraAoVivo() && (
           <button type="button" onClick={() => setQuerExibir(true)} aria-label="Me exibir ao vivo" title="Me exibir ao vivo para a sala"
             className="shrink-0 whitespace-nowrap rounded-full bg-gradient-to-r from-red-600 to-fuchsia-600 px-2.5 py-1.5 text-xs font-bold active:scale-95">🎥 Me exibir</button>
         )}
@@ -1738,8 +1755,7 @@ export default function Casa() {
         </div>
       )}
 
-      <ExibicaoDaSala sala={estado.sala.id} exibicoes={estado.exibicoes ?? SEM_EXIBICOES} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
-        soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} abrirVivo={vivoDoAviso} onVivoAberto={vivoAberto} />
+      <div ref={setLugarDoVivo} className="contents" />
 
       {/* Desafio do momento: fica fixo no topo enquanto a conversa corre embaixo. */}
       {estado.jogo && !jogosDispensados.includes(estado.jogo.id)
@@ -2763,6 +2779,10 @@ export default function Casa() {
         </p>
 
       {sala}
+      <ExibicaoDaSala sala={estado?.sala.id ?? null} nomeDaSala={estado?.sala.nome} slot={lugarDoVivo} onNoAr={setNoAr}
+        exibicoes={estado?.exibicoes ?? SEM_EXIBICOES} pedindo={querExibir} onFecharPedido={fecharPedidoDeExibir}
+        soOlhando={soOlhando} onPrecisaAssinar={abrirOferta} meuNome={meuNomeNaSala} naCabine={!!cabineAberta} onChamar={(p) => void convidar(p)} onVideoAberto={setVideoNaSala} abrirVivo={vivoDoAviso} onVivoAberto={vivoAberto} />
+      <AvisoDeAoVivo naCasa escondido={!!cabineAberta} />
       {/* Retirado(a) da noite (27/11/2026): explica o motivo, quanto tempo vale e como falar com a equipe. */}
       <Dialog open={!!expulsao} onOpenChange={(v) => { if (!v) setExpulsao(null); }}>
         <DialogContent className="z-[9996] max-w-sm" data-testid="dialogo-expulsao">

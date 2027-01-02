@@ -131,9 +131,23 @@ describe('A Casa: ao vivo com plateia', () => {
     await post(leo, 'cuckold/sair').expect(200);
     expect((await post(ana, `plateia/${id}/pulso`)).body.assistindo).toBe(0);
     await vi.waitFor(() => expect(cortes()).toHaveLength(1));
-    // Quem se exibe saiu: some da sala na hora, e outra pessoa pode.
+    // Quem se exibe foi para outra sala: o vídeo continua na sala onde começou.
     enviados = [];
+    await post(ana, 'salao/entrar').expect(200);
+    expect(enviados.find((e) => e.para === rui.id && e.evento === 'casa.exibicao')?.dados.exibicoes).toMatchObject([{ id, fora: true, dono: { nome: 'Ana' } }]);
+    await post(rui, `plateia/${id}/assistir`).expect(200);
+    expect(enviados.filter((e) => e.para === ana.id && e.evento === 'casa.exibicao.minha').at(-1)?.dados).toEqual({ id, assistindo: 1 });
+    await post(rui, `plateia/${id}/comentar`, { texto: 'volta' }).expect(200);
+    await post(ana, `plateia/${id}/comentar`, { texto: 'já vou' }).expect(200);
+    await request(app).get(`/api/casa/plateia/${id}/conversa`).set('Authorization', `Bearer ${ana.token}`).expect(200);
+    // Saiu também da outra sala: segue no ar. Voltou: dá para chamar pra cabine de novo.
+    await post(ana, 'salao/sair').expect(200);
+    expect((await post(ana, `plateia/${id}/pulso`).expect(200)).body.assistindo).toBe(1);
+    expect((await post(ana, 'cuckold/entrar')).body.exibicoes[0]).not.toHaveProperty('fora');
     await post(ana, 'cuckold/sair').expect(200);
+    // Encerrou: some da sala na hora, e outra pessoa pode.
+    enviados = [];
+    await post(ana, `plateia/${id}/encerrar`).expect(200);
     expect(enviados.find((e) => e.para === rui.id && e.evento === 'casa.exibicao')?.dados.exibicoes).toEqual([]);
     expect((await post(rui, `plateia/${id}/assistir`)).status).toBe(410);
     const outra = (await publicar(rui, { sala: 'cuckold' }).expect(200)).body.id;
@@ -234,6 +248,87 @@ describe('A Casa: ao vivo com plateia', () => {
     for (const [u, s] of [[star, 'salao'], [dentro, 'cuckold']] as const) await post(u, `${s}/sair`).expect(200);
   }, 60_000);
 
+  it('avisa quem está online, na Casa ou fora, e procura o tipo de perfil; uma vez por noite', async () => {
+    const bia = await criar('Biaon', 'Mulher');
+    const nomes = ['quermulher', 'quercasal', 'semfiltro', 'outrasala', 'mesmasala', 'bloqueado', 'pediuparar'];
+    const u: Record<string, U> = {};
+    for (const n of nomes) u[n] = await criar(n);
+    await run(db, `UPDATE users SET looking_for_json = '["Mulher"]' WHERE id IN (?, ?, ?)`, [u.quermulher.id, u.outrasala.id, u.pediuparar.id]);
+    await run(db, `UPDATE users SET looking_for_json = '["Casal (Ele/Ela)"]' WHERE id = ?`, [u.quercasal.id]);
+    await run(db, 'INSERT INTO blocks (id, blocker_user_id, blocked_user_id, created_at) VALUES (?, ?, ?, ?)', ['b11', bia.id, u.bloqueado.id, new Date().toISOString()]);
+    await run(db, 'INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)', [`casa_convite_off:${u.pediuparar.id}`, '1', new Date().toISOString()]);
+    const todos = [bia, ...Object.values(u)];
+    app.set('presence', { onlineIds: () => todos.map((x) => x.id) });
+    await post(bia, 'cuckold/entrar').expect(200);
+    await post(u.mesmasala, 'cuckold/entrar').expect(200);
+    await post(u.outrasala, 'salao/entrar').expect(200);
+    const exibir = async () => {
+      enviados = [];
+      const { id } = (await publicar(bia, { sala: 'cuckold' }).expect(200)).body;
+      await post(bia, `plateia/${id}/pronta`).expect(200);
+      await new Promise((r) => setTimeout(r, 400));
+      const avisos = enviados.filter((e) => e.evento === 'casa.vivo.aviso');
+      await post(bia, `plateia/${id}/encerrar`).expect(200);
+      return avisos;
+    };
+    const avisos = await exibir();
+    expect(avisos.map((e) => e.para).sort()).toEqual([u.quermulher.id, u.semfiltro.id, u.outrasala.id].sort());
+    expect(avisos[0].dados).toMatchObject({ nome: 'Biaon', motivo: 'procura' });
+    expect(await exibir()).toEqual([]);
+    app.set('presence', undefined);
+    for (const [x, s] of [[bia, 'cuckold'], [u.mesmasala, 'cuckold'], [u.outrasala, 'salao']] as const) await post(x, `${s}/sair`).expect(200);
+  }, 60_000);
+
+  it('a Lola chama para se exibir só casal ou mulher, quem mais fala, uma vez por noite', async () => {
+    const [homem, casal, mulher] = [await criar('Falante'), await criar('Casalon', 'Casal (Ele/Ela)'), await criar('Quietinha', 'Mulher')];
+    for (const x of [homem, casal, mulher]) await post(x, 'cuckold/entrar').expect(200);
+    const relogio = vi.spyOn(Date, 'now');
+    let agora = new Date().getTime();
+    const falar = async (x: U, vezes: number) => { for (let i = 0; i < vezes; i++) { agora += 5000; relogio.mockReturnValue(agora); await post(x, 'cuckold/mensagem', { texto: `boa noite ${i} ${x.nome}` }).expect(200); } };
+    const tick = () => (app.get('casaAvisos') as any).tick();
+    const convites = () => enviados.filter((e) => e.evento === 'casa.exibir.convite').map((e) => e.para);
+    try {
+      await falar(homem, 6); await falar(casal, 4); await falar(mulher, 2);
+      enviados = [];
+      await tick();
+      expect(convites()).toEqual([casal.id]);
+      enviados = [];
+      await tick();
+      expect(convites()).toEqual([]);
+    } finally { relogio.mockRestore(); }
+    for (const x of [homem, casal, mulher]) await post(x, 'cuckold/sair').expect(200);
+  }, 60_000);
+
+  it('cabine de três: com dois topando libera, só entre eles', async () => {
+    const [a, b, d] = [await criar('Trio1', 'Casal (Ele/Ela)'), await criar('Trio2', 'Casal (Ele/Ela)'), await criar('Trio3', 'Casal (Ele/Ela)')];
+    for (const x of [a, b, d]) await post(x, 'cuckold/entrar').expect(200);
+    const convite = (await post(a, 'cuckold/convidar', { para: b.id }).expect(200)).body;
+    const cab = (await post(b, `convite/${convite.id}/responder`, { aceitar: true }).expect(200)).body.cabineId;
+    const na = (x: U, rota: string, corpo: object = {}) => post(x, `cabine/${cab}/${rota}`, corpo);
+    await na(d, 'pedir').expect(200);
+    for (const x of [a, b]) await na(x, `entrada/${d.id}`, { aprovar: true });
+    const estado = async (x: U) => (await na(x, 'estado').expect(200)).body.cabine;
+    expect((await estado(a)).membros).toHaveLength(3);
+    for (const texto of ['que tesão', 'tô molhada', 'quero chupar', 'vem foder', 'delícia de rabo']) { await na(a, 'mensagem', { texto }).expect(200); await na(b, 'mensagem', { texto }).expect(200); }
+    expect((await estado(a)).nivelLiberado).toBeGreaterThanOrEqual(1);
+    expect((await na(a, 'esquentar', { quer: true }).expect(200)).body.quente).toBe(false);
+    expect((await na(a, 'acao', { acao: 'chupar', alvo: b.id })).body.error).toBe('fria');
+    expect((await na(b, 'esquentar', { quer: true }).expect(200)).body.quente).toBe(true);
+    await na(a, 'acao', { acao: 'chupar', alvo: b.id }).expect(200);
+    // Quem não topou não vira alvo, não age e não mexe na brincadeira dos outros.
+    expect((await na(b, 'acao', { acao: 'chupar', alvo: d.id })).body.error).toBe('nao_topou');
+    expect((await na(d, 'acao', { acao: 'chupar', alvo: a.id })).body.error).toBe('fria');
+    expect((await na(d, 'provocacao', { dado: true })).body.error).toBe('fria');
+    expect((await estado(d)).membros.map((m: any) => m.topou)).toEqual([true, true, false]);
+    expect((await na(d, 'esquentar', { quer: false }).expect(200)).body.quente).toBe(true);
+    // Topou depois: entra na hora. Um dos dois parou: continua entre os que sobraram; só um, esfria.
+    await na(d, 'esquentar', { quer: true }).expect(200);
+    await na(d, 'acao', { acao: 'chupar', alvo: b.id }).expect(200);
+    expect((await na(a, 'esquentar', { quer: false }).expect(200)).body.quente).toBe(true);
+    expect((await na(b, 'esquentar', { quer: false }).expect(200)).body.quente).toBe(false);
+    for (const x of [a, b, d]) { await na(x, 'sair'); await post(x, 'cuckold/sair').expect(200); }
+  }, 60_000);
+
   it('vários na mesma sala: miniaturas, um vídeo por vez, contagem no mapa e limite de seis', async () => {
     const olha = await criar('Solha', 'Homem', false);
     const quem: U[] = [];
@@ -282,7 +377,11 @@ describe('A Casa: ao vivo com plateia', () => {
       await post(quem[1], `plateia/${ids[1]}/encerrar`).expect(200);
       await publicar(quem[0], { sala: 'cuckold' }).expect(200);
     } finally { relogio.mockRestore(); }
-    for (const u of quem) await post(u, 'cuckold/sair').expect(200);
+    for (const u of quem) {
+      const minha = (await post(u, 'cuckold/entrar')).body.exibicoes.find((x: any) => x.minha);
+      if (minha) await post(u, `plateia/${minha.id}/encerrar`).expect(200);
+      await post(u, 'cuckold/sair').expect(200);
+    }
   }, 90_000);
 
   it('outra tela da mesma conta (aba esquecida, endereço antigo) não tira da sala quem está ao vivo', async () => {
@@ -297,9 +396,11 @@ describe('A Casa: ao vivo com plateia', () => {
     expect((await post(eva, 'cuckold/entrar', { voltando: true })).body.error).toBe('em_outra_sala');
     expect((await post(eva, `plateia/${id}/pulso`).expect(200)).body.ok).toBe(true);
     expect((await post(eva, 'salao/entrar')).body.exibicoes).toMatchObject([{ id, minha: true }]);
-    // Trocar de sala de propósito continua encerrando o ao vivo.
+    // Trocar de sala de propósito não encerra (02/01/2027); encerrar, sim.
     await post(eva, 'cuckold/entrar').expect(200);
-    expect((await post(eva, `plateia/${id}/pulso`)).status).toBe(410);
+    await post(eva, `plateia/${id}/pulso`).expect(200);
+    await post(eva, `plateia/${id}/encerrar`).expect(200);
+    await post(eva, 'cuckold/sair').expect(200);
   }, 60_000);
 
   it('dois ao mesmo tempo entram; parou enquanto conectava, corta', async () => {

@@ -32,7 +32,7 @@ import { useTeclado } from '@/hooks/useTeclado';
 const CHAVE_FOGO = 'nosigilo:tutorial-cabine-v1';
 const jaTocouNoFogo = () => { try { return localStorage.getItem(CHAVE_FOGO) === '1'; } catch { return true; } };
 
-type Pessoa = { id: string; nome: string; avatar: string | null; cat: string; naCasa?: boolean };
+type Pessoa = { id: string; nome: string; avatar: string | null; cat: string; naCasa?: boolean; topou?: boolean };
 type Msg = { id: string; tipo: 'pessoa' | 'lola' | 'sistema' | 'midia' | 'acao'; autor?: Pessoa; texto: string; criadoEm: string; midia?: { tipo: 'foto' | 'video'; livre?: boolean }; efeito?: string;
   resposta?: { id: string; nome: string; trecho: string }; reacoes?: Record<string, string[]>; legenda?: string;
   /** Botões na mensagem da Lola: ações leves, topar esquentar, dado/provocação. */
@@ -137,6 +137,8 @@ type Cabine = {
   plateiaLiberada?: boolean; cameras?: { id: string; nome: string }[];
 };
 
+/** Topou liberar preliminares e transa (servidor antigo não manda: vale como sim). */
+const topa = (m: { topou?: boolean }) => m.topou !== false;
 const erroDe = (e: unknown, padrao: string) => (e as any)?.response?.data?.message || padrao;
 
 function Foto({ p, tamanho = 'h-8 w-8' }: { p: Pessoa; tamanho?: string }) {
@@ -437,7 +439,8 @@ export default function CabineDaCasa({
     if (await post('provocacao', corpo)) { setEscolhendoProvocacao(false); setProvocacaoEscrita(''); }
   };
   const agir = async (acao: string) => {
-    const outros = (cab?.membros ?? []).filter((m) => m.id !== meuIdPublico);
+    const quente = ((ACOES.find((a) => a.id === acao) ?? CENAS.find((a) => a.id === acao))?.etapa ?? 0) >= 1;
+    const outros = (cab?.membros ?? []).filter((m) => m.id !== meuIdPublico && (!quente || topa(m)));
     const com = outros.length === 1 ? outros[0].id : outros.some((o) => o.id === alvo) ? alvo : null;
     // Mais de uma pessoa e ninguém escolhido: pergunta com quem, já com as fotos.
     if (!com) { setAcoesAbertas(true); setEscolhendoPara(acao); return; }
@@ -649,11 +652,14 @@ export default function CabineDaCasa({
               if (m.convite === 'voltar') return (
                 <button type="button" onClick={() => void sair()} className={cn('mt-2', chip)}>↩️ Voltar pra sala</button>
               );
-              if (m.convite === 'liberar' && !cab.quente) return (
+              if (m.convite === 'liberar' && !(cab.quente && cab.voteiQuente)) return (
                 <button type="button" disabled={cab.voteiQuente} onClick={() => { setAcoesAbertas(true); void post('esquentar', { quer: true }); }}
                   className={cn('mt-2', chip, cab.voteiQuente && 'opacity-60')}>
                   {cab.voteiQuente ? `⏳ Você topou · ${cab.votosQuente}/${cab.membros.length}` : `🔓 Topo esquentar (${cab.votosQuente}/${cab.membros.length})`}
                 </button>
+              );
+              if (m.convite === 'jogos' && cab.quente && !cab.voteiQuente) return (
+                <button type="button" onClick={() => { setAcoesAbertas(true); void post('esquentar', { quer: true }); }} className={cn('mt-2', chip)}>🔓 Topo também</button>
               );
               if (m.convite === 'jogos' && cab.quente) return (
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -730,6 +736,8 @@ export default function CabineDaCasa({
       {cab.souMembro && acoesVisiveis && (() => {
         const calor = cab.calor ?? 0;
         const outros = cab.membros.filter((m) => m.id !== meuIdPublico);
+        const acaoQuente = ((ACOES.find((a) => a.id === escolhendoPara) ?? CENAS.find((a) => a.id === escolhendoPara))?.etapa ?? 0) >= 1;
+        const paraEscolher = outros.length > 1 ? outros.filter((o) => !acaoQuente || topa(o)) : [];
         return (
           <div className="relative max-h-[38vh] space-y-2 overflow-y-auto border-t border-rose-500/30 bg-black/50 px-3 py-2">
             <div className="flex items-center gap-2 text-[11px]">
@@ -739,18 +747,18 @@ export default function CabineDaCasa({
               </div>
               <span className="w-8 text-right">{calor}%</span>
             </div>
-            {cab.quente && (
+            {cab.quente && cab.voteiQuente && (
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => void abrirProvocacoes()} className="rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold active:scale-95">😈 Provocação</button>
                 <button type="button" onClick={() => void post('provocacao', { dado: true })} className="rounded-full bg-fuchsia-600 px-3 py-1.5 text-xs font-semibold active:scale-95">🎲 Dado</button>
                 <button type="button" onClick={() => void post('esquentar', { quer: false })} className="ml-auto rounded-full px-2 py-1.5 text-[11px] text-white/60">🧊 Esfriar</button>
               </div>
             )}
-            {escolhendoPara && outros.length > 1 && (
+            {escolhendoPara && paraEscolher.length > 0 && (
               <div className="space-y-1.5 rounded-xl bg-amber-500/15 p-2 ring-1 ring-amber-400/60">
                 <p className="text-xs font-bold">Com quem? 😏</p>
                 <div className="flex gap-2 overflow-x-auto">
-                  {outros.map((o) => (
+                  {paraEscolher.map((o) => (
                     <button key={o.id} type="button"
                       onClick={() => { const acao = escolhendoPara; setEscolhendoPara(null); setAlvo(o.id); void post('acao', { acao, alvo: o.id }); }}
                       className="flex w-16 shrink-0 flex-col items-center gap-1">
@@ -767,7 +775,7 @@ export default function CabineDaCasa({
                 <span className="shrink-0 py-1 text-[11px] text-white/60">Com:</span>
                 {outros.map((o) => (
                   <button key={o.id} type="button" onClick={() => setAlvo(o.id)}
-                    className={cn('shrink-0 rounded-full px-2 py-1 text-[11px]', alvo === o.id ? 'bg-rose-600 font-bold' : 'bg-white/10')}>{o.nome}</button>
+                    className={cn('shrink-0 rounded-full px-2 py-1 text-[11px]', alvo === o.id ? 'bg-rose-600 font-bold' : 'bg-white/10', aba >= 1 && cab.quente && !topa(o) && 'opacity-50')}>{aba >= 1 && cab.quente && !topa(o) && '🔒 '}{o.nome}</button>
                 ))}
               </div>
             )}
@@ -784,23 +792,25 @@ export default function CabineDaCasa({
                 </span>
               )}
             </div>
-            {aba >= 1 && !cab.quente && (
+            {aba >= 1 && !(cab.quente && cab.voteiQuente) && (
               <button type="button" disabled={cab.voteiQuente} onClick={() => void post('esquentar', { quer: true })}
                 className={cn('w-full rounded-xl px-3 py-2 text-sm font-bold', cab.voteiQuente ? 'bg-rose-900/60 text-white/70' : 'bg-gradient-to-r from-amber-500 via-rose-600 to-red-700 shadow-[0_0_18px_rgba(225,29,72,0.5)]')}>
                 {cab.voteiQuente
-                  ? `⏳ Você topou · esperando os outros (${cab.votosQuente}/${cab.membros.length})`
+                  ? cab.membros.length > 2 ? '⏳ Você topou · falta mais uma pessoa topar' : '⏳ Você topou · esperando a outra pessoa'
                   : `🔓 Liberar preliminares e transa (${cab.votosQuente}/${cab.membros.length} toparam)`}
               </button>
             )}
             {ETAPAS.map((nome, etapa) => {
               if (etapa !== aba) return null;
-              const travada = etapa >= 1 && !cab.quente;
+              const liberada = cab.quente && cab.voteiQuente;
               const eu = cab.membros.find((m) => m.id === meuIdPublico);
               const com = outros.length === 1 ? outros[0] : outros.find((o) => o.id === alvo);
+              const semTopar = etapa >= 1 && liberada && !!com && !topa(com);
+              const travada = etapa >= 1 && (!liberada || semTopar);
               const cenas = eu && com ? CENAS.filter((x) => x.etapa === etapa && x.quem === eu.cat && x.alvo === com.cat) : [];
               return (
                 <div key={nome}>
-                  {travada && <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-white/60">🔒 todos tocam em "Liberar"</p>}
+                  {travada && <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-white/60">🔒 {semTopar ? `${com!.nome} ainda não topou` : outros.length > 1 ? 'com dois topando já libera, só entre quem topou' : 'os dois tocam em "Liberar"'}</p>}
                   {cenas.length > 0 && (
                     <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] font-bold text-amber-200">🎭 {TITULO_CENA[`${eu!.cat}-${com!.cat}`]}:</span>
@@ -826,7 +836,7 @@ export default function CabineDaCasa({
           </div>
         );
       })()}
-      {cab.souMembro && pedidoEsquentar && !cab.quente && !cab.voteiQuente && (
+      {cab.souMembro && pedidoEsquentar && !cab.voteiQuente && (
         <div className="flex items-center gap-2 border-t border-amber-400/50 bg-amber-500/15 px-3 py-2">
           <p className="min-w-0 flex-1 text-sm font-semibold">🔥 <b>{pedidoEsquentar}</b> quer esquentar. Topa?</p>
           <button type="button" onClick={() => { setPedidoEsquentar(null); void post('esquentar', { quer: false }); }} className="shrink-0 rounded-full px-3 py-1.5 text-xs text-white/70">Agora não</button>

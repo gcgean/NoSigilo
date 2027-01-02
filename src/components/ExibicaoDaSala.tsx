@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Maximize2, Mic, MicOff, Minimize2, RefreshCw, X, Zap, ZapOff } from 'lucide-react';
 import { useSocket } from '@/contexts/SocketContext';
 import { useToast } from '@/hooks/use-toast';
@@ -6,13 +7,13 @@ import { cn } from '@/lib/utils';
 import apiClient from '@/utils/apiClient';
 import { resolveServerUrl } from '@/utils/serverUrl';
 import { publicar, type Publicacao } from '@/utils/plateia';
-import { abrirCamera } from '@/components/AoVivoDaCabine';
+import { abrirCamera, EVENTO_CAMERA_DA_CABINE } from '@/components/AoVivoDaCabine';
 import VerAoVivo from '@/components/VerAoVivo';
 import { useMusicaBaixa } from '@/utils/musicaDaCasa';
 import { ehCelular, ligarFlash, temFlash } from '@/utils/flash';
 import { CampoDaLive, ComentariosDaLive, useConversaDaLive } from '@/components/ConversaDaLive';
 
-export type Exibicao = { id: string; minha: boolean; dono: { id: string; nome: string; avatar: string | null; cat: string }; ate: number; assistindo: number };
+export type Exibicao = { id: string; minha: boolean; dono: { id: string; nome: string; avatar: string | null; cat: string }; ate: number; assistindo: number; /** Quem se exibe foi para outra sala: não dá para chamar pra cabine. */ fora?: boolean };
 const OCULTO_MS = 20_000;
 /** Igual ao servidor (MAX_EXIBINDO_SALA): só para avisar antes de abrir a câmera. */
 const MAX_EXIBINDO = 6;
@@ -36,10 +37,19 @@ function tirarMiniatura(v: HTMLVideoElement | null): string | null {
  * "Me exibir ao vivo" na sala (backend: casaPlateia.ts): até 6 ao mesmo tempo.
  * Aviso → prévia → no ar. Quem está na sala vê as miniaturas, toca numa e ela abre grande
  * (um vídeo por vez), com o chat embaixo ou em tela cheia. Dá para comentar e
- * chamar para a cabine. Entrou numa cabine, a exibição termina (ninguém fica no ar sem ver).
+ * chamar para a cabine.
+ *
+ * Trocou de sala, entrou numa cabine ou voltou para a entrada: o ao vivo continua na sala onde
+ * começou (pedido do dono, 02/01/2027), sem som e com um quadro sempre à vista, para ninguém
+ * ficar no ar sem ver. Sair da página d'A Casa encerra.
  */
-export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedido, soOlhando, onPrecisaAssinar, meuNome, naCabine, onChamar, onVideoAberto, abrirVivo, onVivoAberto }: {
-  sala: string;
+export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedido, soOlhando, onPrecisaAssinar, meuNome, naCabine, onChamar, onVideoAberto, abrirVivo, onVivoAberto, nomeDaSala, slot, onNoAr }: {
+  /** null = na entrada d'A Casa, fora das salas. */
+  sala: string | null;
+  nomeDaSala?: string;
+  /** Onde desenhar dentro da sala (o componente mora fora dela para não desligar na troca). Sem isto, desenha no lugar. */
+  slot?: HTMLElement | null;
+  onNoAr?: (noAr: boolean) => void;
   exibicoes: Exibicao[];
   pedindo: boolean;
   onFecharPedido: () => void;
@@ -65,6 +75,10 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   const [vendo, setVendo] = useState<string | null>(null);
   const [cheio, setCheio] = useState(false);
   const [fotos, setFotos] = useState<Record<string, string>>({});
+  /** Sala onde o ao vivo começou. */
+  const [origem, setOrigem] = useState<{ id: string; nome: string } | null>(null);
+  const [assistindoDeFora, setAssistindoDeFora] = useState<number | null>(null);
+  const [ladoEsquerdo, setLadoEsquerdo] = useState(false);
   const minha = useRef<MediaStream | null>(null);
   const pub = useRef<Publicacao | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -86,6 +100,11 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   }, [toast]);
   const pararRef = useRef(parar);
   pararRef.current = parar;
+  const passoRef = useRef(passo);
+  passoRef.current = passo;
+  const noAr = passo === 'noar';
+  /** No ar, mas olhando para outro lugar: outra sala, uma cabine ou a entrada. */
+  const deFora = noAr && (naCabine || sala !== origem?.id);
 
   const minhaExibicao = exibicoes.find((x) => x.minha);
   const outras = exibicoes.filter((x) => !x.minha);
@@ -96,14 +115,25 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
     else setPasso((p) => (p === 'nada' ? 'aviso' : p));
     onFecharPedido();
   }, [pedindo, onFecharPedido, lotada, toast]);
-  // Trocou de sala ou saiu da Casa: desliga tudo.
-  useEffect(() => () => pararRef.current(), [sala]);
-  useEffect(() => { setVendo(null); }, [sala]);
-  useEffect(() => { if (naCabine) { setVendo(null); pararRef.current('Seu ao vivo na sala terminou porque você foi pra cabine.'); } }, [naCabine]);
+  // Saiu da página d'A Casa: desliga tudo. Só trocou de sala ou entrou numa cabine: quem já está
+  // no ar continua; quem ainda estava na prévia ou conectando, para.
+  useEffect(() => () => pararRef.current(), []);
+  useEffect(() => { setVendo(null); if (passoRef.current !== 'noar' && passoRef.current !== 'nada') pararRef.current(); }, [sala, naCabine]);
+  // Longe da sala, o que a pessoa fala é com outra gente: o microfone desliga.
+  useEffect(() => {
+    if (!deFora) return;
+    minha.current?.getAudioTracks().forEach((t) => { t.enabled = false; });
+    setSom(false);
+  }, [deFora]);
+  useEffect(() => { onNoAr?.(noAr); if (!noAr) { setOrigem(null); setAssistindoDeFora(null); } }, [noAr, onNoAr]);
   useEffect(() => {
     const aoFim = (d: { id: string }) => { if (pub.current?.id === d.id) pararRef.current('Seu ao vivo terminou.'); };
-    on('casa.plateia.fim', aoFim);
-    return () => off('casa.plateia.fim', aoFim);
+    const aoMinha = (d: { id: string; assistindo: number }) => { if (pub.current?.id === d.id) setAssistindoDeFora(d.assistindo); };
+    // No iPhone só uma câmera abre por vez: a da cabine fica com a vez.
+    const aoUsarCamera = () => pararRef.current('Seu ao vivo na sala terminou para abrir a câmera da cabine.');
+    on('casa.plateia.fim', aoFim); on('casa.exibicao.minha', aoMinha);
+    window.addEventListener(EVENTO_CAMERA_DA_CABINE, aoUsarCamera);
+    return () => { off('casa.plateia.fim', aoFim); off('casa.exibicao.minha', aoMinha); window.removeEventListener(EVENTO_CAMERA_DA_CABINE, aoUsarCamera); };
   }, [on, off]);
   // Saiu da tela: a imagem some na hora; passou de 20 s, o ao vivo termina.
   useEffect(() => {
@@ -171,7 +201,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   );
   const entrarNoAr = async (avisar = false) => {
     const stream = minha.current;
-    if (!stream) return;
+    if (!stream || !sala) return;
     const minhaVez = vez.current;
     setPasso('entrando');
     try {
@@ -181,6 +211,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
       // Trocou de câmera enquanto conectava: manda a de agora.
       const v = stream.getVideoTracks()[0];
       if (v) p.trocarVideo(v);
+      setOrigem({ id: sala, nome: nomeDaSala ?? '' });
       setPasso('noar');
     } catch (e) {
       if (minhaVez !== vez.current) return;
@@ -195,12 +226,13 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
 
   const vendo_ = soOlhando ? undefined : outras.find((x) => x.id === vendo);
   const conversa = useConversaDaLive(vendo_?.id ?? null);
-  const minhaConversa = useConversaDaLive(passo === 'noar' ? minhaExibicao?.id ?? null : null);
+  const minhaConversa = useConversaDaLive(noAr ? minhaExibicao?.id ?? null : null);
   const chegou = !!abrirVivo && !soOlhando && outras.some((x) => x.id === abrirVivo);
   useEffect(() => { if (chegou && abrirVivo) { setVendo(abrirVivo); onVivoAberto?.(); } }, [chegou, abrirVivo, onVivoAberto]);
   const miniaturas = outras.filter((x) => x !== vendo_);
-  const videoAberto = passo === 'noar' || !!vendo_;
-  useMusicaBaixa(passo === 'noar' && som, 'microfone');
+  const noArAqui = noAr && !deFora;
+  const videoAberto = noArAqui || !!vendo_;
+  useMusicaBaixa(noAr && som, 'microfone');
   const assistindo = !!vendo_;
   // O vídeo fechou ou terminou: a próxima miniatura abre no tamanho normal.
   useEffect(() => { if (!assistindo) setCheio(false); }, [assistindo]);
@@ -226,7 +258,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   }, [passo]);
   const quais = miniaturas.map((x) => x.id).join();
   useEffect(() => {
-    if (!quais || soOlhando || naCabine) return;
+    if (!quais || soOlhando || naCabine || !sala) return;
     let vivo = true;
     const buscar = () => {
       if (document.visibilityState === 'hidden') return;
@@ -241,13 +273,28 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
   useEffect(() => { onVideoAberto?.(videoAberto); }, [videoAberto, onVideoAberto]);
   const redondo = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white active:scale-95';
 
-  return (
+  const assistem = minhaExibicao?.assistindo ?? assistindoDeFora ?? 0;
+  const quadro = deFora && createPortal(
+    <div className={cn('fixed z-[9997] w-28 overflow-hidden rounded-2xl bg-black text-white shadow-2xl ring-2 ring-red-500', ladoEsquerdo ? 'left-2' : 'right-2')}
+      style={{ top: 'calc(env(safe-area-inset-top, 0px) + 9rem)' }} data-testid="exibicao-de-fora">
+      <button type="button" onClick={() => setLadoEsquerdo((v) => !v)} aria-label="Mudar o quadro de lado" className="relative block h-36 w-full">
+        <video ref={mostrarMinha} autoPlay muted playsInline className={cn('h-full w-full object-cover', frente && '-scale-x-100')} />
+        <span className="absolute left-1 top-1 rounded-full bg-red-600 px-1.5 text-[10px] font-black leading-4">● AO VIVO</span>
+        <span className="absolute right-1 top-1 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold leading-4">👀 {assistem}</span>
+        {origem?.nome && <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/90 to-transparent px-1 pb-0.5 pt-3 text-[10px] font-bold">{origem.nome}</span>}
+      </button>
+      <button type="button" onClick={() => parar()} className="h-11 w-full bg-red-600 text-sm font-bold active:bg-red-700">Encerrar</button>
+    </div>,
+    document.body,
+  );
+
+  const dentro = (
     <>
-      {passo === 'noar' && (
+      {noArAqui && (
         <div className={cn('relative w-full shrink-0 overflow-hidden bg-black', vendo_ ? 'h-[20dvh]' : 'h-[34dvh]')} data-testid="minha-exibicao">
           <video ref={mostrarMinha} autoPlay muted playsInline className={cn('h-full w-full object-contain', frente && '-scale-x-100')} />
           <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-black">● VOCÊ ESTÁ AO VIVO</span>
-          <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold">👀 {minhaExibicao?.assistindo ?? 0} assistindo{minhaConversa.curtidas > 0 && ` · 💜 ${minhaConversa.curtidas}`}</span>
+          <span className="absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold">👀 {assistem} assistindo{minhaConversa.curtidas > 0 && ` · 💜 ${minhaConversa.curtidas}`}</span>
           <ComentariosDaLive conversa={minhaConversa} souDono className="bottom-14" />
           <div className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2">
             {temSom && <button type="button" onClick={alternarSom} aria-label={som ? 'Desligar o microfone' : 'Ligar o microfone'} className={cn(redondo, som && 'bg-white text-black')}>{som ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</button>}
@@ -257,12 +304,12 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
           </div>
         </div>
       )}
-      {passo === 'noar' && (!vendo_ || !!minhaConversa.respondendo) && <CampoDaLive conversa={minhaConversa} souDono />}
+      {noArAqui && (!vendo_ || !!minhaConversa.respondendo) && <CampoDaLive conversa={minhaConversa} souDono />}
 
       {vendo_ && (
         <div className={cn(cheio ? 'fixed inset-0 z-[9994] flex flex-col bg-black text-white' : 'shrink-0 border-b border-red-500/40')}
           style={cheio ? { paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' } : undefined} data-testid="video-aberto">
-          <div className={cn('relative w-full', cheio ? 'min-h-0 flex-1' : passo === 'noar' ? 'h-[26dvh]' : 'h-[34dvh]')}>
+          <div className={cn('relative w-full', cheio ? 'min-h-0 flex-1' : noArAqui ? 'h-[26dvh]' : 'h-[34dvh]')}>
             <VerAoVivo key={vendo_.id} id={vendo_.id} nome={vendo_.dono.nome} meuNome={meuNome} className="h-full w-full" />
             <span className="absolute left-1/2 top-2 -translate-x-1/2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold">👀 {vendo_.assistindo} assistindo{conversa.curtidas > 0 && ` · 💜 ${conversa.curtidas}`}</span>
             <ComentariosDaLive conversa={conversa} souDono={false} className="bottom-2" />
@@ -270,7 +317,7 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
               className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 active:scale-95">{cheio ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}</button>
           </div>
           <CampoDaLive key={vendo_.id} conversa={conversa} souDono={false} nome={vendo_.dono.nome}>
-            <button type="button" onClick={() => { setCheio(false); onChamar(vendo_.dono); }} aria-label="Chamar pra cabine" className="min-h-11 shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 text-xs font-bold active:scale-95">🚪 Cabine</button>
+            {!vendo_.fora && <button type="button" onClick={() => { setCheio(false); onChamar(vendo_.dono); }} aria-label="Chamar pra cabine" className="min-h-11 shrink-0 rounded-full bg-gradient-to-r from-rose-600 to-fuchsia-600 px-3 text-xs font-bold active:scale-95">🚪 Cabine</button>}
             <button type="button" onClick={() => setVendo(null)} aria-label="Fechar o vídeo" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10"><X className="h-4 w-4" /></button>
           </CampoDaLive>
         </div>
@@ -319,6 +366,8 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
                 <p className="text-lg font-black">🎥 Antes de se exibir</p>
                 <ul className="space-y-2.5 text-sm leading-snug">
                   <li>👀 <b>Quem está na sala pode assistir</b> e comentar.</li>
+                  <li>📣 Quem está online e <b>procura o seu tipo de perfil</b> recebe um aviso.</li>
+                  <li>🎥 Trocou de sala ou foi pra cabine? <b>Você continua no ar</b>, sem som, até tocar em Encerrar.</li>
                   <li>🙈 <b>Não mostre o rosto</b> nem nada que identifique vocês.</li>
                   <li>📵 Não gravamos, mas <b>alguém pode filmar a tela</b>.</li>
                   <li>🔞 Só maiores de 18, e só quem topou aparecer.</li>
@@ -348,4 +397,6 @@ export default function ExibicaoDaSala({ sala, exibicoes, pedindo, onFecharPedid
       )}
     </>
   );
+  // `slot` ainda não montado (entrada d'A Casa): só o quadro aparece.
+  return <>{slot === undefined ? dentro : slot && sala ? createPortal(dentro, slot) : null}{quadro}</>;
 }

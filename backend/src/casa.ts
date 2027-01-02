@@ -35,9 +35,10 @@ import {
   cancelarSenha, configDeVideo, gbDoUso, lerModoDoVivo, lerUso, limparSinal, marcoDoUso, somarUso, temVideo,
   VIVO_CONVITE_MS, VIVO_ESPERA_RECUSA_MS, VIVO_LIMITE_GB, VIVO_MAX_MS, VIVO_MAX_SENHAS, type UsoDoVivo, type Vivo,
 } from './casaAoVivo.js';
-import { comentarioPublico, criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, ESPACO_AVISOS_DE_VIVO_MS, ESPERA_COMENTARIO_MS, EXIBIR_MAX_MS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_AVISADOS, MAX_AVISOS_DE_VIVO, MAX_COMENTARIOS, MAX_CORACOES_POR_PESSOA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, reacaoValida, type ComentarioDaLive, type Transmissao } from './casaPlateia.js';
+import { comentarioPublico, criarRetransmissor, limparFaixas, sdpValido, segundosNaTrava, temPlateia, type DonoDaLive, ESPACO_AVISOS_DE_VIVO_MS, ESPACO_INCENTIVO_MS, ESPERA_COMENTARIO_MS, EXIBIR_MAX_MS, INCENTIVO_MIN_FALAS, MAX_ASSISTINDO_CABINE, MAX_ASSISTINDO_SALA, MAX_AVISADOS, MAX_AVISOS_DE_VIVO, MAX_COMENTARIOS, MAX_CORACOES_POR_PESSOA, MAX_EXIBINDO_SALA, miniaturaValida, PULSO_EXPIRA_MS, reacaoValida, type ComentarioDaLive, type Transmissao } from './casaPlateia.js';
 import { limparVontades, oQueCombina, vontadesPara } from './casaVontades.js';
 import { MAX_PARA_CASAIS, ordenarParaCasais } from './casaParaCasais.js';
+import { combinaComOQueProcura, lerLookingFor } from './novosNaRegiao.js';
 import { apurar, CATEGORIAS_DESTAQUE, DESTAQUE_DIAS, DESTAQUE_MIN_MINUTOS, DESTAQUE_TOKENS, NOME_DO_DESTAQUE, semanaDaNoite, semanaFechouEm, type CategoriaDestaque } from './casaDestaque.js';
 
 /** Pulseira da noite, como nas casas de swing de verdade. */
@@ -882,13 +883,15 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   };
   const exibicoesDa = (sala: Sala) => [...transmissoes.values()].filter((t) => t.salaId === sala.id && !t.cabineId);
   const exibicoesPara = (sala: Sala, userId: string) => exibicoesDa(sala).flatMap((t) => {
-    const dono = sala.presentes.get(t.donoId);
+    const dono = t.dono;
     if (!dono || (!t.pronta && t.donoId !== userId) || t.bloqueados.has(userId)) return [];
-    return [{ id: t.id, minha: t.donoId === userId, dono: { id: dono.idPublico, nome: dono.nome, avatar: dono.avatar, cat: dono.cat }, ate: t.desde + EXIBIR_MAX_MS, assistindo: t.plateia.size }];
+    return [{ id: t.id, minha: t.donoId === userId, dono: { id: dono.idPublico, nome: dono.nome, avatar: dono.avatar, cat: dono.cat }, ate: t.desde + EXIBIR_MAX_MS, assistindo: t.plateia.size, ...(sala.presentes.has(t.donoId) ? {} : { fora: true }) }];
   });
   const podeExibir = (sala: Sala, p: Presente | null) => !!p?.podeFalar && !sala.anonima && plateiaLiberada([p.id]);
   const avisarExibicao = (sala: Sala) => {
     for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.exibicao', { sala: sala.id, exibicoes: exibicoesPara(sala, id) });
+    // Quem se exibe e foi para outra sala continua sabendo quantos assistem.
+    for (const t of exibicoesDa(sala)) if (!sala.presentes.has(t.donoId)) emitirPara(t.donoId, 'casa.exibicao.minha', { id: t.id, assistindo: t.plateia.size });
   };
   const encerrarTransmissao = (t: Transmissao, texto?: string) => {
     if (!transmissoes.delete(t.id)) return;
@@ -913,7 +916,9 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       const c = t.cabineId ? cabines.get(t.cabineId) : null;
       const donoPode = t.cabineId
         ? !!c && c.aberta && c.vivo?.fase === 'ligado' && !!c.vivo.plateia && c.membros.has(t.donoId)
-        : !!sala?.presentes.get(t.donoId)?.podeFalar;
+        // Sair da sala não encerra (pedido do dono, 02/01/2027): o vídeo segue na sala onde
+        // começou até a pessoa encerrar, fechar A Casa (sem pulso), expulsão ou os 15 min.
+        : !!sala && !!t.dono && !estaExpulso(t.donoId);
       if (!donoPode || !chaveDaNoite || agora - t.ultimoPulso > PULSO_EXPIRA_MS) { encerrarTransmissao(t); if (c) avisarCabine(c); continue; }
       if (!t.cabineId && agora - t.desde > EXIBIR_MAX_MS) { encerrarTransmissao(t, '🎥 O ao vivo da sala terminou. Quem é o próximo? 😈'); continue; }
       for (const [id, q] of [...t.plateia]) {
@@ -940,9 +945,10 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     const acao = String(req.params.acao);
     const corpo = (req.body ?? {}) as any;
     if (!['comentar', 'reagir', 'reagir-comentario', 'apagar-comentario', 'tirar'].includes(acao)) return false;
-    const p = sala.presentes.get(userId);
     const meu = t.donoId === userId;
-    if (t.cabineId || !t.pronta || !p?.podeFalar || (!meu && !t.plateia.has(userId))) { res.status(403).json({ error: 'nao_pode', message: 'Abra o vídeo para participar 😉' }); return true; }
+    const naSala = sala.presentes.get(userId);
+    const p = meu ? t.dono : naSala?.podeFalar ? naSala : null;
+    if (t.cabineId || !t.pronta || !p || (!meu && !t.plateia.has(userId))) { res.status(403).json({ error: 'nao_pode', message: 'Abra o vídeo para participar 😉' }); return true; }
     if (acao === 'reagir') {
       if (!reacaoValida(corpo.reacao)) { res.status(400).json({ error: 'reacao' }); return true; }
       const tem = t.coracoes.get(userId) ?? 0;
@@ -1010,7 +1016,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   // poucos avisos por pessoa, para não virar spam (pedido do dono, 26/12/2026).
   const jaAvisouFas = new Set<string>();
   const avisosDeVivo = new Map<string, { n: number; em: number }>();
-  const avisarQuemCurtiu = async (sala: Sala, t: Transmissao, p: Presente) => {
+  const avisarQuemCurtiu = async (sala: Sala, t: Transmissao, p: DonoDaLive) => {
     const noite = await noiteAtual();
     if (!noite || sala.anonima) return;
     const vez = `${noite.chave}|${t.donoId}`;
@@ -1039,12 +1045,76 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       avisosDeVivo.set(chave, { n: (antes?.n ?? 0) + 1, em: Date.now() });
       t.avisados.add(id);
       n++;
-      emitirPara(id, 'casa.vivo.aviso', { id: t.id, nome: p.nome, avatar: p.avatar, sala: sala.nome, url });
+      emitirPara(id, 'casa.vivo.aviso', { id: t.id, nome: p.nome, avatar: p.avatar, sala: sala.nome, url, motivo: 'curtiu' });
       const titulo = `🎥 ${p.nome} está ao vivo n'A Casa`;
       void deps.push(id, { title: titulo, body: 'Você curtiu esse perfil. Toque para ver agora 🔥', url, tag: 'casa-vivo' }).catch(() => {});
       if (deps.notificar) await deps.notificar(id, { title: titulo, description: `${titulo} · Você curtiu esse perfil. Toque para ver agora 🔥`, url }).catch(() => {});
     }
     if (n > 0) emitirPara(t.donoId, 'casa.aviso', { texto: n === 1 ? '📣 Avisamos 1 pessoa que já curtiu você' : `📣 Avisamos ${n} pessoas que já curtiram você` });
+  };
+  /**
+   * Quem está com o site aberto agora (na Casa ou fora dela) e procura o tipo de perfil de quem
+   * se exibe recebe a faixa "está ao vivo" (pedido do dono, 02/01/2027). Só na tela: sem push e sem
+   * sino. Uma vez por noite para cada um que se exibe, dentro do mesmo teto por pessoa.
+   */
+  const jaAvisouOnline = new Set<string>();
+  const avisarQuemEstaOnline = async (sala: Sala, t: Transmissao, p: DonoDaLive) => {
+    const noite = await noiteAtual();
+    const online = deps.onlineIds?.() ?? [];
+    if (!noite || sala.anonima || online.length === 0) return;
+    const vez = `${noite.chave}|${t.donoId}`;
+    if (!noite.teste && jaAvisouOnline.has(vez)) return;
+    jaAvisouOnline.add(vez);
+    const naoQuerem = await naoQueremConvite();
+    const naCabine = new Set([...cabines.values()].flatMap((c) => [...c.membros.keys(), ...c.espectadores.keys()]));
+    const noAr = new Set([...transmissoes.values()].map((x) => x.donoId));
+    const url = `/casa?sala=${sala.id}&vivo=${t.id}`;
+    let n = 0;
+    for (let i = 0; i < online.length && n < MAX_AVISADOS; i += 200) {
+      const ids = online.slice(i, i + 200);
+      const perfis = (await db.queryAll(
+        `SELECT id, gender, looking_for_json FROM users WHERE id IN (${ids.map(() => '?').join(',')})
+            AND COALESCE(is_showcase,0) = 0 AND COALESCE(is_banned,0) = 0 AND COALESCE(is_deactivated,0) = 0 AND deleted_at IS NULL`, ids)) as any[];
+      for (const u of perfis) {
+        const id = String(u.id);
+        if (n >= MAX_AVISADOS || !transmissoes.has(t.id)) return;
+        if (id === t.donoId || t.bloqueados.has(id) || t.avisados.has(id) || naoQuerem.has(id) || naCabine.has(id) || noAr.has(id) || estaExpulso(id)) continue;
+        if (sala.presentes.has(id) || sala.espiando.has(id)) continue; // já está vendo na sala
+        if (!combinaComOQueProcura(lerLookingFor(u.looking_for_json), p.genero)) continue;
+        // Homem só é chamado se puder entrar agora.
+        if (categoria(u.gender) === 'homem' && (sala.semHomens || contagem(sala).homem >= limiteDeHomens(sala))) continue;
+        const chave = `${noite.chave}|${id}`;
+        const antes = avisosDeVivo.get(chave);
+        if (!noite.teste && antes && (antes.n >= MAX_AVISOS_DE_VIVO || Date.now() - antes.em < ESPACO_AVISOS_DE_VIVO_MS)) continue;
+        if ((noite.teste || noite.portugal) && !(await noitePara(id))) continue;
+        avisosDeVivo.set(chave, { n: (antes?.n ?? 0) + 1, em: Date.now() });
+        t.avisados.add(id);
+        n++;
+        emitirPara(id, 'casa.vivo.aviso', { id: t.id, nome: p.nome, avatar: p.avatar, sala: sala.nome, url, motivo: 'procura' });
+      }
+    }
+    if (n > 0) console.log(`[casa] ao vivo em ${sala.nome}: ${n} pessoa(s) online avisada(s)`);
+  };
+
+  // "Quer se exibir?": a Lola chama o casal ou a mulher que mais fala na sala. Homem pode se
+  // exibir, mas não é chamado: quem traz audiência é casal e mulher (dono, 02/01/2027).
+  const incentivados = new Set<string>();
+  const ultimoIncentivo = new Map<SalaId, number>();
+  const incentivarExibicao = (sala: Sala, agora: number) => {
+    if (sala.anonima || guardada(sala) || exibicoesDa(sala).length >= MAX_EXIBINDO_SALA) return;
+    if (agora - (ultimoIncentivo.get(sala.id) ?? 0) < ESPACO_INCENTIVO_MS) return;
+    const falas = new Map<string, number>();
+    for (const a of atividadeDaSala.get(sala.id) ?? []) if (agora - a.em < FOGO_JANELA_MS) falas.set(a.autor, (falas.get(a.autor) ?? 0) + 1);
+    const noAr = new Set([...transmissoes.values()].map((x) => x.donoId));
+    const escolhida = [...falas].sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ p: sala.presentes.get(id), n })).find(({ p, n }) =>
+      !!p && n >= INCENTIVO_MIN_FALAS && (p.cat === 'casal' || p.cat === 'mulher') && !p.foraDaTela && !p.semSinal
+      && !incentivados.has(`${chaveDaNoite}|${p.id}`) && !noAr.has(p.id) && !pausaAtiva(p.id) && (semExibirAte.get(p.id) ?? 0) <= agora
+      && ![...cabines.values()].some((c) => c.membros.has(p.id) || c.espectadores.has(p.id)) && podeExibir(sala, p))?.p;
+    if (!escolhida) return;
+    incentivados.add(`${chaveDaNoite}|${escolhida.id}`);
+    ultimoIncentivo.set(sala.id, agora);
+    registrarEvento(sala.id, 'exibir_convite', escolhida.id);
+    emitirPara(escolhida.id, 'casa.exibir.convite', { sala: sala.id });
   };
 
   const cabinePublica = (c: Cabine, userId: string) => {
@@ -1058,7 +1128,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       precisam: decidem.length,
       salaId: c.salaId,
       fundo: c.fundo ? { url: `/api/casa/fundo/${c.fundo.arquivo}`, intensidade: c.fundo.intensidade } : null,
-      membros: [...c.membros.values()].map((m) => ({ id: m.idPublico, nome: m.nome, avatar: m.avatar, cat: m.cat, naCasa: presenteNaCabine(c, m.id) })),
+      membros: [...c.membros.values()].map((m) => ({ id: m.idPublico, nome: m.nome, avatar: m.avatar, cat: m.cat, naCasa: presenteNaCabine(c, m.id), topou: c.topamEsquentar.has(m.id) })),
       aberta: c.aberta,
       semPedidos: c.semPedidos,
       votosPorta: c.porta.size,
@@ -1080,7 +1150,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
         : [],
       pedi: c.entradas.has(userId),
       quente: c.quente,
-      votosQuente: [...c.membros.keys()].filter((id) => c.topamEsquentar.has(id)).length,
+      votosQuente: quemTopou(c).length,
       voteiQuente: c.topamEsquentar.has(userId),
       nivel: c.quente ? nivelDaCabine(c) : 0,
       calor: c.calor,
@@ -1123,7 +1193,8 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
   const provocar = (c: Cabine, dado = false) => {
     c.ultimaProvocacao = Date.now();
     if (dado) {
-      const nomes = [...c.membros.values()].map((m) => m.nome);
+      // Só quem topou entra no sorteio.
+      const nomes = quemTopou(c).map((m) => m.nome);
       const quem = nomes[Math.floor(Math.random() * nomes.length)];
       msgCabine(c, { tipo: 'lola', texto: `🎲 DADO DO PRAZER: ${quem}, ${sortear(DADO_ACOES)} ${sortear(DADO_PARTES)}… e mostra na câmera (visualização única) 😈` });
       return;
@@ -1204,16 +1275,17 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
       return;
     }
     const texto = c.lembretesFrios >= 3
-      ? '😈 Querem apimentar? Toquem no 🔥 aqui embaixo. Só esquenta se todos toparem.'
+      ? '😈 Querem apimentar? Toquem no 🔥 aqui embaixo. Com dois topando já libera, só entre quem topou.'
       : calados ? sortear(QUEBRA_GELO_CABINE) : sortear(APIMENTA_CABINE);
     msgCabine(c, { tipo: 'lola', texto });
   };
-  // Quem entra depois ainda não topou: a cabine esfria até todos toparem de novo.
+  // Com dois topando já libera, só entre quem topou (pedido do dono, 02/01/2027: numa cabine de
+  // três, um que saiu do app travava os outros dois). Quem não topou não age nem vira alvo.
+  const quemTopou = (c: Cabine) => [...c.membros.values()].filter((m) => c.topamEsquentar.has(m.id));
   const conferirQuente = (c: Cabine) => {
-    const todos = c.membros.size >= 2 && [...c.membros.keys()].every((id) => c.topamEsquentar.has(id));
-    if (c.quente && !todos) {
+    if (c.quente && quemTopou(c).length < 2) {
       c.quente = false;
-      msgCabine(c, { tipo: 'sistema', texto: '🧊 A cabine esfriou: para esquentar de novo, todos aqui dentro precisam topar.' });
+      msgCabine(c, { tipo: 'sistema', texto: '🧊 A cabine esfriou: para esquentar de novo, pelo menos dois aqui dentro precisam topar.' });
     }
   };
 
@@ -1293,7 +1365,7 @@ export function registrarCasa(app: express.Express, deps: DependenciasDaCasa) {
     if (mudou) avisarCabine(c);
   };
   // A Lola libera os níveis da cabine conforme o clima: ações e conversa quente sobem o tesão.
-  // 25% abre as preliminares; 55%, a transa (e todos de dentro ainda precisam topar).
+  // 25% abre as preliminares; 55%, a transa (e só entre quem topou).
   const nivelPeloCalor = (c: Cabine) => (c.calor >= 55 ? 2 : c.calor >= 25 ? 1 : 0);
   // 05/12/2026: ampliada com o vocabulário real das cabines (metendo, cuzinho, cabecinha…),
   // que antes não contava e deixava cabine pegando fogo com Tesão baixo.
@@ -1761,6 +1833,10 @@ Atenção: julgue a MENSAGEM usando a conversa anterior como contexto. Números 
     // Quem se exibia ou assistia saiu: o vídeo é cortado e a vaga abre na hora.
     if (transmissoes.size) conferirPlateias();
     for (const id of [...sala.presentes.keys(), ...sala.espiando.keys()]) emitirPara(id, 'casa.presentes', resumoPresentes(sala, id));
+    // Quem se exibe saiu da sala ou voltou: o vídeo fica, só o convite para a cabine muda.
+    let mudou = false;
+    for (const t of exibicoesDa(sala)) { const fora = !sala.presentes.has(t.donoId); if (t.fora !== fora) { t.fora = fora; mudou = true; } }
+    if (mudou) avisarExibicao(sala);
   };
 
   const contagem = (sala: Sala) => {
@@ -2947,6 +3023,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         if (temPalco(sala)) abrirPalco(sala);
         else await iniciarJogo(sala, brincantes(sala).length >= 2 && falantes(sala).length >= 3 ? 'duelo_toque' : 'relampago');
       }
+      incentivarExibicao(sala, agora);
       if (sala.jogo && agora >= sala.jogo.fimEm) await encerrarJogo(sala, 'tempo');
       // O palco tem relógio próprio: abre mesmo com a conversa rolando (é o que o Cuckold mais gosta).
       if (sala.jogo?.tipo === 'palco' && !sala.jogo.aberto && agora >= sala.jogo.abreEm) { sala.jogo.aberto = true; avisarJogo(sala); }
@@ -6131,12 +6208,14 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
       const bloqueadosDele = await lerBloqueadosDe(userId);
       const r = await retransmissor.publicar(corpo.sdp, faixas);
       if (!r) { res.status(503).json({ error: 'indisponivel', message: 'Não consegui abrir o ao vivo agora. Tente de novo.' }); return; }
-      const t: Transmissao = { id: randomUUID(), salaId: sala.id, cabineId: c?.id ?? null, donoId: userId, sessao: r.sessao, faixas, pronta: false,
+      const t: Transmissao = { id: randomUUID(), salaId: sala.id, cabineId: c?.id ?? null, donoId: userId, fora: false,
+        dono: !c && p ? { idPublico: p.idPublico, nome: p.nome, avatar: p.avatar, cat: p.cat, genero: p.genero } : null, sessao: r.sessao, faixas, pronta: false,
         desde: Date.now(), ultimoPulso: Date.now(), plateia: new Map(), bloqueados: bloqueadosDele, denuncias: new Set(), tentativas: new Map(),
         comentarios: [], ultimoComentario: new Map(), coracoes: new Map(), curtidas: 0, avisados: new Set() };
       transmissoes.set(t.id, t);
       if (!c) semExibirAte.delete(userId);
       // Saiu da sala, fechou a porta ou parou enquanto a Cloudflare respondia: corta aqui mesmo.
+      if (!c && !sala.presentes.has(userId)) encerrarTransmissao(t);
       conferirPlateias();
       if (!transmissoes.has(t.id)) { res.status(410).json({ error: 'acabou' }); return; }
       res.json({ id: t.id, sdp: r.sdp });
@@ -6158,7 +6237,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const t = transmissoes.get(String(req.params.id));
     res.set('Cache-Control', 'no-store');
     if (!t || t.cabineId || t.bloqueados.has(userId)) { res.status(410).json({ error: 'acabou' }); return; }
-    if (!salas.get(t.salaId as SalaId)?.presentes.get(userId)?.podeFalar) { res.status(403).json({ error: 'nao_pode' }); return; }
+    if (t.donoId !== userId && !salas.get(t.salaId as SalaId)?.presentes.get(userId)?.podeFalar) { res.status(403).json({ error: 'nao_pode' }); return; }
     const meus = bloqueiosDe.get(userId);
     res.json({ curtidas: t.curtidas, comentarios: t.comentarios.filter((c) => !meus?.has(c.autorId)).slice(-30).map((c) => comentarioPublico(t, c, userId)) });
   });
@@ -6182,11 +6261,15 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
           t.pronta = true; t.ultimoPulso = Date.now();
           if (c) avisarCabine(c);
           else {
-            const p = sala.presentes.get(userId)!;
+            const p = t.dono!;
             registrarEvento(sala.id, 'exibir', userId);
             publicarMsg(sala, { tipo: 'sistema', texto: `🎥🔥 ${p.nome} está se exibindo ao vivo na sala!` });
             avisarExibicao(sala);
-            if (corpo.avisar === true) void avisarQuemCurtiu(sala, t, p).catch((e) => console.error('[casa] aviso de ao vivo:', e));
+            void (async () => {
+              // Quem já curtiu vem primeiro: o aviso dele diz isso e chega também no celular.
+              if (corpo.avisar === true) await avisarQuemCurtiu(sala, t, p);
+              await avisarQuemEstaOnline(sala, t, p);
+            })().catch((e) => console.error('[casa] aviso de ao vivo:', e));
           }
         }
         res.json({ ok: true }); return;
@@ -6285,7 +6368,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     emitirPara(idReal, 'casa.cabine', { cabineId: c.id, com: 'a cabine' });
   };
 
-  // Esquentar a cabine (sexo virtual guiado pela Lola): todos de dentro precisam topar.
+  // Esquentar a cabine (sexo virtual guiado pela Lola): com dois topando libera, só entre eles.
   app.post('/api/casa/cabine/:id/esquentar', deps.requireAuth, async (req, res) => {
     const c = cabineDe(req);
     const userId = userDe(req);
@@ -6293,8 +6376,10 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (!c || !m) { res.status(403).json({ error: 'so_quem_esta_dentro' }); return; }
     const quer = !!(req.body as any)?.quer;
     if (!quer) {
-      c.topamEsquentar.delete(userId);
-      if (c.quente) {
+      const topava = c.topamEsquentar.delete(userId);
+      if (c.quente && quemTopou(c).length >= 2) {
+        msgCabine(c, { tipo: 'sistema', texto: `🧊 ${m.nome} ${topava ? 'parou por aqui' : 'prefere ir com calma por enquanto'}. Quem topou continua 😉` });
+      } else if (c.quente) {
         c.quente = false;
         msgCabine(c, { tipo: 'sistema', texto: `🧊 ${m.nome} esfriou a cabine. Tudo bem, aqui o limite de cada um manda.` });
       } else if (c.topamEsquentar.size > 0) {
@@ -6302,18 +6387,23 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
         msgCabine(c, { tipo: 'sistema', texto: `🧊 ${m.nome} prefere ir com calma por enquanto. Continuem no clima 😉` });
       }
       avisarCabine(c);
-      res.json({ ok: true, quente: false });
+      res.json({ ok: true, quente: c.quente });
       return;
     }
+    const jaTopava = c.topamEsquentar.has(userId);
     c.topamEsquentar.add(userId);
-    const todos = c.membros.size >= 2 && [...c.membros.keys()].every((id) => c.topamEsquentar.has(id));
-    if (todos && !c.quente) {
+    const n = quemTopou(c).length;
+    const todos = n === c.membros.size;
+    if (n >= 2 && !c.quente) {
       c.quente = true;
       c.quenteDesde = Date.now();
-      msgCabine(c, { tipo: 'lola', texto: '🔥 Todos toparam! Quanto mais esquenta, mais eu libero no 🔥 😈', convite: 'jogos' });
+      msgCabine(c, { tipo: 'lola', texto: todos
+        ? '🔥 Todos toparam! Quanto mais esquenta, mais eu libero no 🔥 😈'
+        : `🔥 Liberado entre ${quemTopou(c).map((x) => x.nome).join(' e ')}! Quem mais quiser, é só tocar em "Liberar" no 🔥 😈`, convite: 'jogos' });
       provocar(c);
-    } else if (!todos) {
-      const n = [...c.membros.keys()].filter((id) => c.topamEsquentar.has(id)).length;
+    } else if (c.quente) {
+      if (!jaTopava) msgCabine(c, { tipo: 'sistema', texto: `🔥 ${m.nome} também topou!` });
+    } else {
       msgCabine(c, { tipo: 'sistema', texto: `🔥 ${m.nome} quer esquentar a cabine (${n}/${c.membros.size})` });
       // Quem ainda não topou recebe o convite na hora (dentro da cabine abre o painel; fora, aviso).
       for (const id of c.membros.keys()) {
@@ -6325,7 +6415,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
   });
 
   // Ações da cabine: como numa casa de swing de verdade, do beijo à transa.
-  // Etapa 0 sempre; preliminares só com a cabine esquentada (todos toparam);
+  // Etapa 0 sempre; preliminares só com a cabine esquentada (dois ou mais toparam, e só entre eles);
   // transa quando o tesão da cabine passa de 40.
   const ACOES_CABINE: Record<string, { etapa: 0 | 1 | 2; calor: number; texto: string; efeito?: string; textoTrocado?: string }> = {
     beijo: { etapa: 0, calor: 6, texto: '💋 {eu} puxou {alvo} e deu um beijo molhado, demorado' },
@@ -6416,9 +6506,11 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     if (cena && (cena.quem !== eu.cat || cena.alvo !== alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa cena não combina com quem está na cabine.' }); return; }
     if (!cena && PRECISA_DO_ALVO[id] && !PRECISA_DO_ALVO[id].includes(alvo.cat)) { res.status(400).json({ error: 'cena', message: 'Essa ação não combina com essa pessoa.' }); return; }
     if (!cena && PRECISA_DE_QUEM[id] && !PRECISA_DE_QUEM[id].includes(eu.cat)) { res.status(400).json({ error: 'cena', message: 'Essa ação não combina com você.' }); return; }
-    // Nível: a Lola libera conforme o clima; e preliminares/transa pedem que todos topem.
+    // Nível: a Lola libera conforme o clima; e preliminares/transa só valem entre quem topou.
     if (acao.etapa > nivelPeloCalor(c)) { res.status(409).json({ error: 'cedo', message: 'A Lola ainda não liberou esse nível: esquentem a conversa 😈' }); return; }
-    if (acao.etapa >= 1 && !c.quente) { res.status(409).json({ error: 'fria', message: 'Para liberar, todos aqui dentro tocam em "Liberar" 🔥' }); return; }
+    if (acao.etapa >= 1 && !c.quente) { res.status(409).json({ error: 'fria', message: 'Para liberar, pelo menos dois aqui dentro tocam em "Liberar" 🔥' }); return; }
+    if (acao.etapa >= 1 && !c.topamEsquentar.has(userId)) { res.status(409).json({ error: 'fria', message: 'Toque em "Liberar" para participar 🔥' }); return; }
+    if (acao.etapa >= 1 && !c.topamEsquentar.has(alvo.id)) { res.status(409).json({ error: 'nao_topou', message: `${alvo.nome} ainda não topou. Escolha quem já topou 😉` }); return; }
     if (Date.now() - (c.ultimaAcao.get(userId) ?? 0) < 2500) { res.status(429).json({ error: 'devagar' }); return; }
     c.ultimaAcao.set(userId, Date.now());
     msgCabine(c, {
@@ -6439,7 +6531,7 @@ Responda SOMENTE com a mensagem, sem aspas e sem o nome de quem fala, no máximo
     const c = cabineDe(req);
     const userId = userDe(req);
     if (!c || !c.membros.has(userId)) { res.status(403).json({ error: 'so_quem_esta_dentro' }); return; }
-    if (!c.quente) { res.status(409).json({ error: 'fria', message: 'Esquentem a cabine primeiro (todos precisam topar).' }); return; }
+    if (!c.quente || !c.topamEsquentar.has(userId)) { res.status(409).json({ error: 'fria', message: 'Toque em "Liberar" primeiro: com dois topando já abre 🔥' }); return; }
     if (Date.now() - c.ultimaProvocacao < 15_000) { res.status(429).json({ error: 'devagar', message: 'Calma… cumpram essa primeiro 😏' }); return; }
     const quem = c.membros.get(userId)!;
     const escrita = String((req.body as any)?.texto || '').replace(/\s+/g, ' ').trim().slice(0, 240);

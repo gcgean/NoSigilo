@@ -22,6 +22,8 @@ const ESPERA_VOLTAR_MS = 12_000;
 const MAX_BITS_VIDEO = 1_000_000;
 const MOTIVOS = ['Mostrou outra pessoa ou o rosto de alguém', 'Parece ser menor de idade', 'Fez algo que eu não aceitei', 'Vídeo falso, não é a pessoa'];
 
+/** A câmera da cabine vai abrir: quem estiver no ar na sala solta a dela (ExibicaoDaSala). */
+export const EVENTO_CAMERA_DA_CABINE = 'casa:camera-da-cabine';
 export const temCameraAoVivo = () =>
   typeof RTCPeerConnection !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
@@ -141,6 +143,7 @@ export default function AoVivoDaCabine({ cabineId, vivo, pedindo, onFecharPedido
   };
 
   const irParaPrevia = async () => {
+    window.dispatchEvent(new Event(EVENTO_CAMERA_DA_CABINE));
     setAbrindo(true);
     try {
       const s = await abrirCamera(frente, true);

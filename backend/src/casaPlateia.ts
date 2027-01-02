@@ -34,6 +34,9 @@ export const ESPERA_COMENTARIO_MS = 1500;
 export const MAX_AVISADOS = 300;
 export const MAX_AVISOS_DE_VIVO = 3;
 export const ESPACO_AVISOS_DE_VIVO_MS = 20 * 60_000;
+/** A Lola chama para se exibir só casal e mulher (pedido do dono, 02/01/2027): 1 vez por pessoa na noite. */
+export const ESPACO_INCENTIVO_MS = 10 * 60_000;
+export const INCENTIVO_MIN_FALAS = 3;
 /** As mesmas reações do feed (src/lib/reactions.ts). */
 export const REACOES_DA_LIVE = ['heart', 'love', 'wow', 'devil', 'fire', 'splash'] as const;
 export type ReacaoDaLive = (typeof REACOES_DA_LIVE)[number];
@@ -67,12 +70,18 @@ const BASE = 'https://rtc.live.cloudflare.com/v1';
 type Ambiente = Record<string, string | undefined>;
 export type Faixa = { mid: string; tipo: 'video' | 'audio' };
 export type QuemAssiste = { sessao: string | null; mids: string[]; ultimoPulso: number; contadoEm: number };
+/** Retrato de quem se exibe na sala: vale mesmo depois que a pessoa sai dela (02/01/2027). */
+export type DonoDaLive = { idPublico: string; nome: string; avatar: string | null; cat: string; genero: string };
 export type Transmissao = {
   id: string;
   salaId: string;
   /** null = na sala; senão, a câmera de um dos dois da cabine. */
   cabineId: string | null;
   donoId: string;
+  /** null = câmera da cabine. */
+  dono: DonoDaLive | null;
+  /** Quem se exibe foi para outra sala: o vídeo continua na sala onde começou. */
+  fora: boolean;
   sessao: string;
   faixas: Faixa[];
   /** Só aparece para os outros depois que a imagem conectou. */

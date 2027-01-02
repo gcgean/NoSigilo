@@ -23,9 +23,20 @@ describe('aviso de quem está ao vivo, fora da Casa', () => {
     chega('casa.vivo.fim', { id: 'e1' });
     expect(screen.queryByRole('status')).toBeNull();
   });
-  it("dentro d'A Casa não aparece", () => {
-    render(<AvisoDeAoVivo escondido />);
+  it('escondido não aparece, nem depois; quem procura o tipo de perfil lê outro texto', () => {
+    const r = render(<AvisoDeAoVivo escondido />);
     chega('casa.vivo.aviso', aviso);
     expect(screen.queryByRole('status')).toBeNull();
+    r.rerender(<AvisoDeAoVivo />);
+    expect(screen.queryByRole('status')).toBeNull();
+    chega('casa.vivo.aviso', { ...aviso, motivo: 'procura' });
+    expect(screen.getByText(/Se exibindo agora/)).toBeTruthy();
+    expect(screen.queryByText(/Você curtiu/)).toBeNull();
+  });
+  it("dentro d'A Casa a faixa sai do bloco da entrada, que some quando a pessoa entra na sala", () => {
+    const { container } = render(<div hidden><AvisoDeAoVivo naCasa /></div>);
+    chega('casa.vivo.aviso', aviso);
+    expect(container.textContent).toBe('');
+    expect(screen.getByRole('status').parentElement).toBe(document.body);
   });
 });

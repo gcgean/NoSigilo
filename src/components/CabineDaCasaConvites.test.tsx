@@ -57,7 +57,7 @@ describe('Convites da Lola dentro da cabine', () => {
   });
 
   it('convite "jogos" mostra dado e provocação com a cabine quente', async () => {
-    await abrir(cabine({ quente: true, mensagens: [lola('m1', 'Todos toparam', 'jogos')] }));
+    await abrir(cabine({ quente: true, voteiQuente: true, mensagens: [lola('m1', 'Todos toparam', 'jogos')] }));
     fireEvent.click(await screen.findByRole('button', { name: /Jogar o dado/i }));
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/casa/cabine/c1/provocacao', { dado: true }));
     // Dado/provocação não ficam mais na barra do topo.
@@ -150,7 +150,7 @@ describe('teclado do iPhone na cabine (01/01/2027)', () => {
 
 describe('nomes das ações da transa (02/01/2027)', () => {
   const botoes = async (minha: string, dela: string) => {
-    await abrir(cabine({ quente: true, calor: 100, nivel: 2, nivelLiberado: 2, membros: [{ ...eu, cat: minha }, { ...ela, cat: dela }], mensagens: [lola('m1', 'Oi')] }));
+    await abrir(cabine({ quente: true, voteiQuente: true, calor: 100, nivel: 2, nivelLiberado: 2, membros: [{ ...eu, cat: minha }, { ...ela, cat: dela }], mensagens: [lola('m1', 'Oi')] }));
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir as ações na cabine' }));
     fireEvent.click(await screen.findByRole('button', { name: /Transa/ }));
     return screen.getAllByRole('button').map((b) => b.textContent?.trim());
@@ -162,5 +162,29 @@ describe('nomes das ações da transa (02/01/2027)', () => {
   it('homem com mulher: o botão muda de lado', async () => {
     const b = await botoes('homem', 'mulher');
     expect(b).toContain('🔥 Cavalgar'); expect(b).toContain('🍑 Comer o cuzinho');
+  });
+});
+
+describe('com dois topando já libera, só entre quem topou (02/01/2027)', () => {
+  const leo = { id: 'leo', nome: 'Leo', avatar: null, cat: 'homem' };
+  const tres = (eu_: boolean) => cabine({ quente: true, votosQuente: 2, voteiQuente: eu_, calor: 100, nivel: 2, nivelLiberado: 2,
+    membros: [{ ...eu, topou: eu_ }, { ...ela, topou: true }, { ...leo, topou: !eu_ }], mensagens: [lola('m1', 'Oi')] });
+  const abrirAcoes = async () => fireEvent.click(await screen.findByRole('button', { name: 'Abrir as ações na cabine' }));
+  const quentes = () => vi.mocked(apiClient.post).mock.calls.filter((x) => String(x[0]).endsWith('/acao')).map((x) => x[1]);
+
+  it('topei: a ação vai direto para quem topou; quem não topou fica com cadeado', async () => {
+    await abrir(tres(true)); await abrirAcoes();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Cavalgar/ })); });
+    expect(quentes()).toEqual([{ acao: 'cavalgar', alvo: 'ela' }]);
+    fireEvent.click(screen.getByRole('button', { name: '🔒 Leo' }));
+    expect(screen.getByText(/Leo ainda não topou/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Cavalgar/ })).toHaveProperty('disabled', true);
+  });
+  it('não topei: nada liberado para mim até tocar em Liberar', async () => {
+    await abrir(tres(false)); await abrirAcoes();
+    expect(screen.getByRole('button', { name: /Cavalgar/ })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: /Dado/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Liberar preliminares e transa/ }));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/casa/cabine/c1/esquentar', { quer: true }));
   });
 });
