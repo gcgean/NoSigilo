@@ -1587,7 +1587,7 @@ export default function Casa() {
       <div className={cn('pointer-events-none absolute -left-20 top-0 h-80 w-80 rounded-full blur-3xl', temaDaSala(estado.sala.id).foco1)} style={{ animation: 'nsFoco1 14s ease-in-out infinite' }} />
       <div className={cn('pointer-events-none absolute -right-20 top-1/3 h-80 w-80 rounded-full blur-3xl', temaDaSala(estado.sala.id).foco2)} style={{ animation: 'nsFoco2 18s ease-in-out infinite' }} />
 
-      <div className="relative flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="relative flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 px-3 pb-2 pt-2">
         <button type="button" onClick={() => void sair()} className="rounded-full p-2 hover:bg-white/10" aria-label="Sair da sala">
           <ArrowLeft className="h-5 w-5" />
         </button>
