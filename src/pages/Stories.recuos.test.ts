@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcularRecuos } from './Stories';
+import { calcularRecuos } from '@/utils/recuosDaTela';
 
 const base = { innerHeight: 800, vvHeight: 800, vvOffsetTop: 0, vvScale: 1, digitando: false, piso: 0 };
 

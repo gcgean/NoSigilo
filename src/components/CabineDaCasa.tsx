@@ -20,6 +20,7 @@ import CenaDaSala, { type FotoDeFundo } from '@/components/CenaDaSala';
 import { tocarSomDaCasa } from '@/utils/somDaCasa';
 import { ArrastaParaResponder, BotoesDeNovas, Citacao, LinhaNaoLidas, SugestoesDeMencao, TextoComMencoes } from '@/components/ChatDaCasaUi';
 import { useRolagemDoChat } from '@/hooks/useRolagemDoChat';
+import { useTeclado } from '@/hooks/useTeclado';
 
 /**
  * Cabine d'A Casa (backend: rotas /api/casa/cabine/*).
@@ -290,6 +291,8 @@ export default function CabineDaCasa({
   // @menções: só quem está dentro da cabine.
   const meuNomeNaCabine = cab?.membros?.find((x) => x.id === meuIdPublico)?.nome;
   const nomesNaCabine = (cab?.membros ?? []).map((x) => x.nome);
+  const teclado = useTeclado();
+  const acoesVisiveis = acoesAbertas && !teclado.aberto;
   const rolagem = useRolagemDoChat({ chave: `cab:${cabineId}`, mensagens: cab?.mensagens, meuId: meuIdPublico ?? '', meuNome: meuNomeNaCabine });
   const irParaCitada = (id: string) => {
     if (!rolagem.irPara(id)) toast({ title: 'Essa mensagem já saiu do histórico da cabine.' });
@@ -462,7 +465,7 @@ export default function CabineDaCasa({
       {cab.fundo && <CenaDaSala salaId="quarto" foto={cab.fundo} />}
     </FundoAteABorda>
     <div className="fixed inset-0 z-[9993] flex flex-col text-white"
-      style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      style={teclado.estilo ?? { paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       onTouchStart={(e) => { toque.current = podePular && !vendo && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
       onTouchEnd={(e) => {
         const de = toque.current; toque.current = null;
@@ -718,7 +721,8 @@ export default function CabineDaCasa({
       />
       </div>
 
-      {cab.souMembro && acoesAbertas && (() => {
+      {/* Com o teclado aberto as ações saem: juntas, não sobrava lugar para ler a conversa. */}
+      {cab.souMembro && acoesVisiveis && (() => {
         const calor = cab.calor ?? 0;
         const outros = cab.membros.filter((m) => m.id !== meuIdPublico);
         return (
@@ -824,7 +828,7 @@ export default function CabineDaCasa({
           <button type="button" onClick={() => { setPedidoEsquentar(null); setAcoesAbertas(true); void post('esquentar', { quer: true }); }} className="shrink-0 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 px-3 py-1.5 text-xs font-bold active:scale-95">Topo 🔥</button>
         </div>
       )}
-      {cab.souMembro && !acoesAbertas && !respondendo && enviando === null && (cab.calor ?? 0) >= 25 && (
+      {cab.souMembro && !acoesAbertas && !teclado.aberto && !respondendo && enviando === null && (cab.calor ?? 0) >= 25 && (
         <div className="flex gap-1.5 overflow-x-auto border-t border-rose-500/20 px-3 py-1.5" data-testid="respostas-quentes">
           {RESPOSTAS_QUENTES.map((r) => (
             <button key={r} type="button" onClick={() => void post('mensagem', { texto: r })}
@@ -834,9 +838,9 @@ export default function CabineDaCasa({
       )}
       {cab.souMembro ? (
         <form className="relative flex items-center gap-2 border-t border-rose-500/30 px-3 py-2" onSubmit={(e) => { e.preventDefault(); void enviar(); }}>
-          <button type="button" onClick={() => { setAcoesAbertas((v) => !v); setFogoPiscando(false); try { localStorage.setItem(CHAVE_FOGO, '1'); } catch { /* modo restrito */ } }}
-            className={cn('flex h-10 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold', acoesAbertas ? 'bg-rose-600' : 'bg-gradient-to-r from-rose-700 to-red-700', fogoPiscando && !acoesAbertas && 'animate-pulse ring-2 ring-amber-300')}
-            aria-label={acoesAbertas ? 'Fechar as ações' : 'Abrir as ações na cabine'}>{acoesAbertas ? <X className="h-5 w-5" /> : '🔥'}</button>
+          <button type="button" onClick={() => { if (teclado.aberto) { (document.activeElement as HTMLElement | null)?.blur(); setAcoesAbertas(true); } else setAcoesAbertas((v) => !v); setFogoPiscando(false); try { localStorage.setItem(CHAVE_FOGO, '1'); } catch { /* modo restrito */ } }}
+            className={cn('flex h-10 shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold', acoesVisiveis ? 'bg-rose-600' : 'bg-gradient-to-r from-rose-700 to-red-700', fogoPiscando && !acoesVisiveis && 'animate-pulse ring-2 ring-amber-300')}
+            aria-label={acoesVisiveis ? 'Fechar as ações' : 'Abrir as ações na cabine'}>{acoesVisiveis ? <X className="h-5 w-5" /> : '🔥'}</button>
           <input ref={camera} type="file" accept="image/*,video/*" capture="user" className="hidden" onChange={(e) => void enviarMidia(e.target.files?.[0])} />
           <button type="button" onClick={() => setCameraAberta(true)} disabled={enviando !== null}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 disabled:opacity-50" aria-label="Foto ou vídeo de agora">
@@ -929,8 +933,8 @@ export default function CabineDaCasa({
         </div>
       )}
       {escolhendoProvocacao && (
-        <div className="fixed inset-0 z-[9995] flex items-end justify-center bg-black/70 sm:items-center" onClick={() => setEscolhendoProvocacao(false)}>
-          <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-gradient-to-b from-[#2a0010] to-black p-4 ring-1 ring-rose-500/40 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[9995] flex items-end justify-center bg-black/70 sm:items-center" style={teclado.estilo} onClick={() => setEscolhendoProvocacao(false)}>
+          <div className="max-h-[min(85vh,100%)] w-full max-w-md overflow-y-auto rounded-t-3xl bg-gradient-to-b from-[#2a0010] to-black p-4 ring-1 ring-rose-500/40 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <p className="text-lg font-black">😈 Escolha a provocação</p>
               <button type="button" onClick={() => setEscolhendoProvocacao(false)} aria-label="Fechar"><X className="h-5 w-5" /></button>
@@ -958,7 +962,7 @@ export default function CabineDaCasa({
         </div>
       )}
       {vendo && (
-        <div className="fixed inset-0 z-[9996] flex flex-col bg-black" onContextMenu={(e) => e.preventDefault()}>
+        <div className="fixed inset-0 z-[9996] flex flex-col bg-black" style={teclado.estilo} onContextMenu={(e) => e.preventDefault()}>
           <button type="button" onClick={() => setVendo(null)} className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-10 flex items-center gap-1 rounded-full bg-black/75 px-3 py-2 text-sm font-semibold text-white shadow-lg ring-1 ring-white/50" aria-label="Fechar"><X className="h-4 w-4" /> Fechar</button>
           <div className="flex min-h-0 flex-1 items-center justify-center">
             {vendo.mime?.startsWith('video/')

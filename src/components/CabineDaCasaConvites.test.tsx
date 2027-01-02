@@ -126,3 +126,24 @@ describe('Cabine com pouco texto e porta aberta', () => {
     expect(saiu).not.toHaveBeenCalled();
   });
 });
+
+describe('teclado do iPhone na cabine (01/01/2027)', () => {
+  it('sobe o campo de escrever, esconde as ações e volta ao normal ao fechar', async () => {
+    const vv = Object.assign(new EventTarget(), { height: 932, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', vv); vi.stubGlobal('innerHeight', 932);
+    try {
+      await abrir(cabine({ calor: 30, mensagens: [lola('m1', 'Oi')] }));
+      const campo = await screen.findByPlaceholderText(/Escreva/);
+      const tela = campo.closest('.fixed') as HTMLElement;
+      expect(screen.getByTestId('respostas-quentes')).toBeTruthy();
+      act(() => { campo.focus(); vv.height = 590; vv.dispatchEvent(new Event('resize')); });
+      expect(tela.style.paddingBottom).toBe('342px');
+      expect(screen.queryByTestId('respostas-quentes')).toBeNull();
+      // O iPhone deslocou a área visível: o recuo se divide entre cima e baixo.
+      act(() => { vv.offsetTop = 100; vv.dispatchEvent(new Event('scroll')); });
+      expect(tela.style.paddingBottom).toBe('242px');
+      act(() => { campo.blur(); vv.height = 932; vv.offsetTop = 0; vv.dispatchEvent(new Event('resize')); });
+      expect(screen.getByTestId('respostas-quentes')).toBeTruthy();
+    } finally { vi.unstubAllGlobals(); }
+  });
+});

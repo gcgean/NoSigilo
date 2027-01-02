@@ -47,6 +47,7 @@ import SaibaMais from '@/components/SaibaMais';
 import TemaDaProxima from '@/components/TemaDaProxima';
 import CabinesFechadas, { CabinesAbertas, type CabineFechada } from '@/components/CabinesFechadas';
 import { BarraDasSalas, ResumoDasCabines, contarCabines } from '@/components/NavegacaoDaCasa';
+import { useTeclado } from '@/hooks/useTeclado';
 const SalaoPorDentro = lazy(() => import('@/components/SalaoPorDentro'));
 const FundoDaSala3D = lazy(() => import('@/components/SalaoPorDentro').then((m) => ({ default: m.FundoDaSala3D })));
 const CHAVE_FUNDO_3D = 'nosigilo:casa-fundo3d';
@@ -1527,6 +1528,7 @@ export default function Casa() {
   // abrir/fechar o teclado rolava a página de trás e o ranking surgia embaixo do
   // chat (15/11/2026). Também para o mapa 3D de desenhar escondido.
   const dentroDaSala = !!estado;
+  const teclado = useTeclado();
   useEffect(() => {
     if (!dentroDaSala) return;
     const html = document.documentElement, body = document.body;
@@ -1544,7 +1546,7 @@ export default function Casa() {
     </FundoAteABorda>
     <div
       className="fixed inset-0 z-[9990] flex flex-col overflow-hidden text-white"
-      style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      style={teclado.estilo ?? { paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       {/* Sala com foto configurada pelo admin: a foto é o fundo, o 3D não a cobre. */}
       {salaDoFundo && !estado.sala.fundo && (
@@ -1944,7 +1946,7 @@ export default function Casa() {
       )}
       {(() => {
         const jaFalei = estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico);
-        if (!estado.eu.podeFalar || !estado.eu.primeiraNoite || dicaPrimeiraFechada || jaFalei || texto || respondendo) return null;
+        if (!estado.eu.podeFalar || !estado.eu.primeiraNoite || dicaPrimeiraFechada || jaFalei || texto || respondendo || teclado.aberto) return null;
         if (tourPasso !== null || escolhendoPulseira || marcandoVontades) return null;
         const eu = estado.presentes.find((x) => x.id === estado.eu.idPublico);
         const cat: Categoria = eu?.cat ?? 'outros';
@@ -1970,7 +1972,7 @@ export default function Casa() {
       })()}
       {estado.eu.podeFalar && !estado.sala_anonima && minhasCabines.length === 0 && estado.presentes.find((x) => x.id === estado.eu.idPublico)?.cat === 'casal' && (
         <CasaisNaCasa sala={estado.sala.id} vontades={(estado.eu.vontades ?? []).join()} avatar={(p, mini) => <Avatar p={p} tamanho={mini ? 'h-7 w-7' : 'h-14 w-14'} />} onChamar={convidar} onVerPerfil={setPerfilAberto}
-          escondido={!!texto || !!respondendo || videoNaSala || tourPasso !== null || (estado.eu.primeiraNoite && !dicaPrimeiraFechada && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico))} />
+          escondido={!!texto || !!respondendo || teclado.aberto || videoNaSala || tourPasso !== null || (estado.eu.primeiraNoite && !dicaPrimeiraFechada && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico))} />
       )}
       {estado.eu.podeFalar && !texto && !respondendo && !(estado.eu.primeiraNoite && !dicaPrimeiraFechada) && !estado.mensagens.some((m) => m.tipo === 'pessoa' && m.autor?.id === estado.eu.idPublico) && (
         <div className="flex gap-1.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none]">
@@ -2390,7 +2392,7 @@ export default function Casa() {
       </Dialog>
 
       {vendo && (
-        <div className="fixed inset-0 z-[9996] flex flex-col bg-black" onContextMenu={(e) => e.preventDefault()}>
+        <div className="fixed inset-0 z-[9996] flex flex-col bg-black" style={teclado.estilo} onContextMenu={(e) => e.preventDefault()}>
           <button type="button" onClick={() => setVendo(null)} className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-10 flex items-center gap-1 rounded-full bg-black/75 px-3 py-2 text-sm font-semibold text-white shadow-lg ring-1 ring-white/50" aria-label="Fechar">
             <X className="h-4 w-4" /> Fechar
           </button>
