@@ -72,6 +72,7 @@ import { syncPushSubscription } from '@/utils/pushNotifications';
 import PwaInstallTutorial from '@/components/PwaInstallTutorial';
 import VerificacaoPerfil from '@/components/VerificacaoPerfil';
 import { useLocalizacaoAutomatica } from '@/utils/useLocalizacaoAutomatica';
+import { manterMenuNoLugar } from '@/utils/menuNoLugar';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -285,39 +286,10 @@ export default function Layout() {
     return () => window.removeEventListener('scroll', aoRolar);
   }, [iosNoMenu]);
   useEffect(() => { setMenuCompacto(false); }, [location.pathname]);
-  // Rede de segurança (iOS): quando a rolagem para, confere se a barra está
-  // mesmo no fim da área visível. Se o Safari a deixou perdida no meio da tela,
-  // tira e põe de volta no próximo quadro, o que o obriga a reposicionar.
+  // Rede de segurança (iOS): se o Safari deixar a barra perdida no meio da tela,
+  // devolve ao fim dela. O porquê de cada caso está em utils/menuNoLugar.
   const menuBaixoRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!iosNoMenu) return;
-    let timer = 0;
-    const conferir = () => {
-      const el = menuBaixoRef.current;
-      const vv = window.visualViewport;
-      if (!el || !vv || vv.scale > 1.05 || el.offsetParent === null) return;
-      const fimVisivel = vv.offsetTop + vv.height;
-      const fimDaBarra = el.getBoundingClientRect().bottom;
-      // Folga: margem de 0.5rem + área segura do iPhone (até ~34px).
-      if (Math.abs(fimVisivel - fimDaBarra) > 60) {
-        el.style.display = 'none';
-        void el.offsetHeight;
-        requestAnimationFrame(() => { el.style.display = ''; });
-      }
-    };
-    const agendar = () => { window.clearTimeout(timer); timer = window.setTimeout(conferir, 180); };
-    window.addEventListener('scroll', agendar, { passive: true });
-    window.addEventListener('touchend', agendar, { passive: true });
-    window.visualViewport?.addEventListener('resize', agendar);
-    const intervalo = window.setInterval(conferir, 2000);
-    return () => {
-      window.clearTimeout(timer);
-      window.clearInterval(intervalo);
-      window.removeEventListener('scroll', agendar);
-      window.removeEventListener('touchend', agendar);
-      window.visualViewport?.removeEventListener('resize', agendar);
-    };
-  }, [iosNoMenu]);
+  useEffect(() => (iosNoMenu ? manterMenuNoLugar(() => menuBaixoRef.current) : undefined), [iosNoMenu]);
   const shouldHideMobileNav = (isMobileChatRoute && isChatConvOpen) || isMobileGroupChatRoute || isMobileReelsMaximized || telaComZoom;
 
   // Track when Chat.tsx sets data-chat-open on body (conversation selected on mobile)
